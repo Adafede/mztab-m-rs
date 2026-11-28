@@ -104,6 +104,48 @@ task_site-serve() {
     python3 -m http.server --bind 127.0.0.1 "$port" --directory target/site
 }
 
+build_r_tarball() {
+    command -v R >/dev/null || die "R is required for R bindings"
+    command -v Rscript >/dev/null || die "Rscript is required for R bindings"
+    local rstage="$PWD/target/rstage/mztabm"
+    local rtar="$PWD/target/rtar"
+    mkdir -p "$rtar"
+    rm -rf "$PWD/target/rstage" "$rtar"/mztabm_*.tar.gz
+    mkdir -p "$rstage"
+    (
+        trap 'rm -rf "$PWD/target/rstage" "$PWD/bindings/r/src/rust/crates"' EXIT
+        Rscript bindings/r/bootstrap.R
+        COPYFILE_DISABLE=1 tar \
+            --exclude='./src/rust/target' \
+            --exclude='./src/Makevars' \
+            --exclude='./src/*.o' \
+            --exclude='./src/*.so' \
+            --exclude='./src/*.dll' \
+            -cf - -C bindings/r . | tar -xf - -C "$rstage"
+        (cd "$rtar" && R CMD build --no-build-vignettes --no-manual "$rstage")
+    )
+}
+
+task_bindings-deny() {
+    need cargo-deny
+    cargo deny --config deny.toml --manifest-path bindings/python/Cargo.toml check
+    cargo deny --config bindings/r/src/rust/deny.toml --manifest-path bindings/r/src/rust/Cargo.toml check
+}
+
+task_r-check() {
+    local rcheck="$PWD/target/rcheck"
+    rm -rf "$rcheck"
+    mkdir -p "$rcheck"
+    (
+        trap 'rm -rf "$PWD/target/rcheck"' EXIT
+        build_r_tarball
+        CARGO_TARGET_DIR="$PWD/bindings/r/src/rust/target" \
+            R CMD check --no-manual --no-build-vignettes -o "$rcheck" "$PWD/target/rtar"/mztabm_*.tar.gz
+        grep -q '^Status: OK$' "$rcheck/mztabm.Rcheck/00check.log" ||
+            die "R CMD check did not report Status: OK"
+    )
+}
+
 task_bindings() {
     local target="${1:-all}"
     case "$target" in
@@ -111,39 +153,34 @@ task_bindings() {
         *) die "usage: ./mk bindings [all|python|r]" ;;
     esac
     if [ "$target" = all ] || [ "$target" = python ]; then
-        command -v python3 >/dev/null || die "python3 is required for Python bindings"
+        local py
+        if command -v python3 >/dev/null; then
+            py="python3"
+        elif command -v python >/dev/null; then
+            py="python"
+        else
+            die "python3 or python is required for Python bindings"
+        fi
         local venv="$PWD/target/venv"
         local wheels="$PWD/target/wheels"
         mkdir -p "$wheels"
         rm -f "$wheels"/*.whl
-        python3 -m venv "$venv"
-        "$venv/bin/pip" install --quiet 'maturin==1.16.0'
-        VIRTUAL_ENV="$venv" "$venv/bin/maturin" build --release --out "$wheels"
-        "$venv/bin/pip" install --quiet --force-reinstall "$wheels"/*.whl
-        "$venv/bin/python" -m unittest discover -s bindings/python/tests -v
-        "$venv/bin/python" -c "import doctest, mztab_m, sys; sys.exit(doctest.testmod(mztab_m).failed)"
+        "$py" -m venv "$venv"
+        local venv_bin="$venv/bin"
+        if [ ! -d "$venv_bin" ] && [ -d "$venv/Scripts" ]; then
+            venv_bin="$venv/Scripts"
+        fi
+        "$venv_bin/python" -m pip install --quiet 'maturin==1.16.0'
+        VIRTUAL_ENV="$venv" "$venv_bin/maturin" build --release --out "$wheels"
+        "$venv_bin/python" -m pip install --quiet --force-reinstall "$wheels"/*.whl
+        "$venv_bin/python" -m unittest discover -s bindings/python/tests -v
+        "$venv_bin/python" -c "import doctest, mztab_m, sys; sys.exit(doctest.testmod(mztab_m).failed)"
     fi
     if [ "$target" = all ] || [ "$target" = r ]; then
-        command -v R >/dev/null || die "R is required for R bindings"
-        command -v Rscript >/dev/null || die "Rscript is required for R bindings"
-        local rstage="$PWD/target/rstage/mztabm"
-        local rtar="$PWD/target/rtar"
-        mkdir -p target/rlib "$rtar"
-        rm -rf "$PWD/target/rstage" "$rtar"/mztabm_*.tar.gz
-        mkdir -p "$rstage"
-        (
-            trap 'rm -rf "$PWD/target/rstage" "$PWD/bindings/r/src/rust/crates"' EXIT
-            Rscript bindings/r/bootstrap.R
-            COPYFILE_DISABLE=1 tar \
-                --exclude='./src/rust/target' \
-                --exclude='./src/*.o' \
-                --exclude='./src/*.so' \
-                --exclude='./src/*.dll' \
-                -cf - -C bindings/r . | tar -xf - -C "$rstage"
-            (cd "$rtar" && R CMD build --no-build-vignettes --no-manual "$rstage")
-            CARGO_TARGET_DIR="$PWD/bindings/r/src/rust/target" \
-                R CMD INSTALL --no-docs --library=target/rlib "$rtar"/mztabm_*.tar.gz
-        )
+        mkdir -p target/rlib
+        build_r_tarball
+        CARGO_TARGET_DIR="$PWD/bindings/r/src/rust/target" \
+            R CMD INSTALL --no-docs --library=target/rlib "$PWD/target/rtar"/mztabm_*.tar.gz
         R_LIBS=target/rlib Rscript -e 'library(testthat); library(mztabm); test_dir("bindings/r/tests/testthat", stop_on_failure = TRUE)'
     fi
 }

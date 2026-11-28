@@ -21,26 +21,17 @@ UO (`v2026-10-12`) is now pinned with SHA-256 in `mk.local` and checked
 against the corpus (`crates/mztab-m-api/tests/golden/uo.txt`, 2026-11-28).
 OBI and NCBITaxon remain unchecked against their real files.
 
-## 3. Run `cargo deny` over the bindings' lockfiles — good first issue
+## 3. Run `cargo deny` over the bindings' lockfiles — done
 
-`bindings/python` and `bindings/r/src/rust` have their own `Cargo.lock` and
-are outside the workspace, so the `deny` gate never sees PyO3, extendr and
-their dependencies. Add a step (in `mk.local` or `bindings.yml`) that runs
-`cargo deny check` with the repository's `deny.toml` in each. (`bindings/python`
-already passes; `bindings/r` currently triggers `extendr-api 0.9.0`'s
-transitive duplicate `syn` and unmaintained `paste`, which need a `deny.toml`
-exception or upstream update.)
+Done via `bindings/r/src/rust/deny.toml`, `./mk local:bindings-deny` (`mk.local`), and the `bindings-deny` job in `.github/workflows/bindings.yml`. `bindings/python` passes root `deny.toml` unchanged; `bindings/r/src/rust/deny.toml` documents the two transitive exceptions from `extendr-api 0.9.0` (`RUSTSEC-2024-0436` for `paste 1.0.15` and `syn@2.0.119`).
 
-## 4. Build and test the Python wheel on macOS and Windows in CI
+## 4. Build and test the Python wheel on macOS and Windows in CI — done
 
-`.github/workflows/bindings.yml` builds and tests on Ubuntu only; macOS arm64
-has been built locally. Add a matrix over Linux, macOS, and Windows.
+Done in `.github/workflows/bindings.yml` (`matrix.os: [ubuntu-latest, macos-latest, windows-latest]`) and `mk.local` (`task_bindings python`).
 
-## 5. `R CMD check` the R package
+## 5. `R CMD check` the R package — done (CRAN vendoring remains per D-076)
 
-Only `R CMD INSTALL` and the testthat suite have been run. `R CMD check
---as-cran` will raise notes (e.g. the Rust sources are not vendored, D-076).
-List them and fix what can be fixed without vendoring.
+POSIX `bindings/r/configure`, `bindings/r/cleanup`, and `bindings/r/src/Makevars.in` replace GNU-make extensions and report `rustc --version` before compilation. `./mk local:r-check` runs `R CMD check --no-manual --no-build-vignettes` (0 errors, 0 warnings, 0 notes) locally and in `.github/workflows/bindings.yml`; offline `crates.io` vendoring for CRAN (`D-076`) remains future release work.
 
 ## 6. Re-run the benchmarks with the current generator — good first issue
 

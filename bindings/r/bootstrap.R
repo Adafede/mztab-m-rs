@@ -1,7 +1,7 @@
 # Stage the workspace crates `mztab-m`, `mztab-m-obo`, and `mztab-m-api` inside
 # `src/rust/crates/` when building a self-contained R source tarball (e.g. via
 # `devtools::install()`, `pkgbuild::build()`, or `pak`). Direct checkouts
-# compile `../../../../crates/` directly via `bindings/r/src/Makevars` and do
+# compile `../../../../crates/` directly via `bindings/r/src/Makevars.in` and do
 # not need this directory committed.
 
 TOML_HEADER_RE <- "^\\s*(\\[\\[?)([^\\]]+)(\\]\\]?)\\s*(#.*)?$"

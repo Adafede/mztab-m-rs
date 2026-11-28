@@ -1,16 +1,5 @@
-ifeq ($(CARGO_TARGET_DIR),)
-  TARGET_DIR = ./rust/target
-else
-  TARGET_DIR = $(CARGO_TARGET_DIR)
-endif
 LIBDIR = $(TARGET_DIR)/release
 STATLIB = $(LIBDIR)/libmztabm.a
-
-ifeq ($(shell uname -s),Darwin)
-  SYS_LIBS = -framework CoreFoundation -liconv
-else
-  SYS_LIBS = -lpthread -ldl -lm
-endif
 
 PKG_LIBS = -L$(LIBDIR) -lmztabm $(SYS_LIBS)
 
@@ -20,8 +9,10 @@ all: $(SHLIB)
 
 $(SHLIB): $(STATLIB)
 
-# Strip R's Makeconf compiler/LTO env vars so Cargo uses its native toolchain.
+# Print rustc/cargo versions in a prior command for CRAN checks, then strip R's
+# Makeconf compiler/LTO env vars so Cargo uses its native toolchain.
 $(STATLIB): FORCE
+	rustc --version && cargo --version
 	set -eu; \
 	if [ -f ../../../Cargo.toml ] && [ -f ../../../crates/mztab-m/Cargo.toml ]; then \
 		:; \

@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+target_dir="${CARGO_TARGET_DIR:-./rust/target}"
+case "$(uname -s)" in
+    Darwin)
+        sys_libs="-framework CoreFoundation -liconv"
+        ;;
+    *)
+        sys_libs="-lpthread -ldl -lm"
+        ;;
+esac
+
+if [ ! -f src/Makevars.in ]; then
+    printf '%s\n' "error: src/Makevars.in not found; run configure from bindings/r/" >&2
+    exit 1
+fi
+
+{
+    printf 'TARGET_DIR = %s\n' "$target_dir"
+    printf 'SYS_LIBS = %s\n' "$sys_libs"
+    cat src/Makevars.in
+} > src/Makevars
