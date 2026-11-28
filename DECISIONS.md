@@ -1013,3 +1013,18 @@ place in `validate/` to change if you decide otherwise.
   the six columns remain allowed; `null` elements inside a `|`-list count
   toward the list length.
 - **Corpus check:** zero corpus files trigger `MZT-T039`.
+
+### D-079: The corpus against the real UO vocabulary — PROPOSED
+
+- **Pinned release:** Units of Measurement Ontology (`bio-ontology-research-group/unit-ontology`)
+  `v2026-10-12` (`uo.obo`, SHA-256 `ade7be5a…70c2846`, 574 `[Term]` stanzas,
+  `data-version: releases/2026-10-12`). `./mk local:vocab` downloads and
+  checksums both PSI-MS and UO into `target/vocab/` and runs
+  `crates/mztab-m-api/tests/vocabulary.rs`, comparing UO semantic codes
+  against `tests/golden/uo.txt`.
+- **What it finds:** all seven `UO:` terms across the corpus (`UO:0000010`
+  second, `UO:0000031` minute, `UO:0000033` day, `UO:0000072` picomolal,
+  `UO:0000169` parts per million, `UO:0000186` dimensionless unit,
+  `UO:0000221` dalton) resolve with matching names and non-obsolete status;
+  files declaring a `cv[n]` for `UO` report `MZT-X010` against
+  `releases/2026-10-12`.

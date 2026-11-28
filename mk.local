@@ -148,24 +148,38 @@ task_bindings() {
     fi
 }
 
-# The corpus against the real PSI-MS vocabulary (D-077): downloads the pinned
-# release (verified by SHA-256) into target/vocab and runs the golden test.
-# Nightly, so a pull request never depends on the network beyond crates.
+# The corpus against the real PSI-MS and UO vocabularies (D-077, D-079):
+# downloads the pinned releases (verified by SHA-256) into target/vocab and
+# runs the golden tests. Nightly, so a pull request never depends on the
+# network beyond crates.
 PSI_MS_VERSION="v4.2.17"
 PSI_MS_SHA256="354b666d5f7277686f0c340d6d583f43021157563bde9ff61eb704d3566ffcf8"
+UO_VERSION="v2026-10-12"
+UO_SHA256="ade7be5a515551d3d653bda8ad256563df322e83c96b41da4f848e8a470c2846"
 LOCAL_NIGHTLY_GATES=(vocab)
 
-task_vocab() {
-    local obo="target/vocab/psi-ms-${PSI_MS_VERSION}.obo"
-    mkdir -p target/vocab
-    if [ ! -f "$obo" ]; then
-        curl -fsSL -A "mztab-m-rs-vocab" -o "$obo.part" \
-            "https://raw.githubusercontent.com/HUPO-PSI/psi-ms-CV/${PSI_MS_VERSION}/psi-ms.obo"
-        mv "$obo.part" "$obo"
+download_vocab() {
+    local out="$1" url="$2" sha256="$3"
+    if [ ! -f "$out" ]; then
+        curl -fsSL -A "mztab-m-rs-vocab" -o "${out}.part" "$url"
+        mv "${out}.part" "$out"
     fi
-    echo "$PSI_MS_SHA256  $obo" | shasum -a 256 -c - >/dev/null ||
-        die "$obo does not match the pinned SHA-256"
-    PSI_MS_OBO="$PWD/$obo" cargo test -p mztab-m-api --test vocabulary --locked -- --ignored
+    echo "$sha256  $out" | shasum -a 256 -c - >/dev/null ||
+        die "$out does not match the pinned SHA-256"
+}
+
+task_vocab() {
+    local psi_obo="target/vocab/psi-ms-${PSI_MS_VERSION}.obo"
+    local uo_obo="target/vocab/uo-${UO_VERSION}.obo"
+    mkdir -p target/vocab
+    download_vocab "$psi_obo" \
+        "https://raw.githubusercontent.com/HUPO-PSI/psi-ms-CV/${PSI_MS_VERSION}/psi-ms.obo" \
+        "$PSI_MS_SHA256"
+    download_vocab "$uo_obo" \
+        "https://raw.githubusercontent.com/bio-ontology-research-group/unit-ontology/${UO_VERSION}/uo.obo" \
+        "$UO_SHA256"
+    PSI_MS_OBO="$PWD/$psi_obo" UO_OBO="$PWD/$uo_obo" \
+        cargo test -p mztab-m-api --test vocabulary --locked -- --ignored
 }
 
 task_miri() {

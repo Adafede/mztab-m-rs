@@ -52,7 +52,7 @@
 | Post-M9 | Remaining format checks, `mztab-m-api`, Python/R packages, PSI-MS 4.2.17 check, scientific & debt audit passes | done | M0–M9 | `5eb36a0`..`463adfb` |
 | M10 | SML parallel identification list length validation (`MZT-T039`, jmzTab-m `2046`) | done | M4 | Slice 1 (`GAP-02`) |
 | M11 | jmzTab-m oracle outputs committed and `tests/oracle.rs` enabled | done | M4 | Slice 2 (`GAP-01`) |
-| M12 | Pin and validate UO ontology against corpus (`uo.txt`) | todo | M5 | Slice 3 (`GAP-03`) |
+| M12 | Pin and validate UO ontology against corpus (`uo.txt`) | done | M5 | Slice 3 (`GAP-03`) |
 | M13 | Bindings `cargo deny` gates, `R CMD check` hardening, Python OS CI matrix | todo | Post-M9 | Slice 4 (`GAP-04`, `GAP-05`) |
 | M14 | Throughput benchmark refresh (`docs/BENCHMARKS.md`) and status sync | todo | M10–M13 | Slice 5 (`GAP-06`) |
 | M15 | Direct JSON <-> model codec (replacing TSV intermediate) | blocked | Design decision | Large architectural milestone; out of scope here |
@@ -67,7 +67,7 @@
 |---|---|---|---|---|---|---|
 | GAP-01 | MISSING | `crates/mztab-m/tests/oracle.rs`, `crates/mztab-m/tests/oracle/` | `disagreements_with_jmztab_are_explained` is `#[ignore]`; zero `*.txt` outputs committed | M11 | done | Slice 2 |
 | GAP-02 | FINDING | `crates/mztab-m/src/validate/tables/sml.rs`, `src/diag/code.rs` | Spec `MUST` (SML parallel `\|`-lists equal `database_identifier` length) and jmzTab-m `2046` not enforced (`AUDIT.md` §5.2) | M10 | done | Slice 1 |
-| GAP-03 | MISSING | `mk.local`, `crates/mztab-m-api/tests/vocabulary.rs`, `tests/golden/` | Only PSI-MS is pinned and checked; UO terms only checked for form (`docs/proposed-issues.md` #2) | M12 | todo | — |
+| GAP-03 | MISSING | `mk.local`, `crates/mztab-m-api/tests/vocabulary.rs`, `tests/golden/` | Only PSI-MS is pinned and checked; UO terms only checked for form (`docs/proposed-issues.md` #2) | M12 | done | Slice 3 |
 | GAP-04 | MISSING | `mk.local`, `.github/workflows/bindings.yml`, `bindings/r/src/rust/` | Bindings lockfiles not checked by `cargo deny`; `bindings/r` fails on `extendr-api 0.9.0` transitive `syn` duplicate and `paste` `RUSTSEC-2024-0436` | M13 | todo | — |
 | GAP-05 | MISSING | `bindings/r/`, `.github/workflows/bindings.yml` | `R CMD check` not verified/automated; `.github/workflows/bindings.yml` tests Python only on `ubuntu-latest` (`docs/proposed-issues.md` #4–5) | M13 | todo | — |
 | GAP-06 | INCOMPLETE | `docs/BENCHMARKS.md` | Throughput numbers measured 2026-11-18 (pre-LTO, pre-generator fix, pre-`audit/pass-2` optimizations) | M14 | todo | — |
@@ -86,7 +86,8 @@
 |---|---|---|---|---|---|---|
 | — | Phase 0 orient and ledger setup | `PROGRESS.md` created with baseline and plan | — | `PROGRESS.md` | Baseline verified | `f83a7e5` |
 | 1 | Enforce SML parallel identification list lengths (`MZT-T039`) | `MZT-T039` emitted when non-null `chemical_formula`, `smiles`, `inchi`, `chemical_name`, `uri`, or `theoretical_neutral_mass` differs in item count from `database_identifier`; zero corpus changes | `rules.rs`, `validate.rs`, `properties.rs` (`sml_parallel_list_lengths`, `sml_parallel_list_length_invariant`) | `docs/findings.md`, `DECISIONS.md` (`D-078`), `crates/mztab-m/src/diag.rs`, `crates/mztab-m/src/diag/severity.rs` | `./mk check`, `./mk test`, `./mk coverage` (100%), `./mk wasm`, `./mk echoes`, `./mk refquiem`, `mutants-diff` (6 caught, 1 unviable, 0 missed) | `3fce17d` |
-| 2 | Run jmzTab-m oracle and enable differential test | 23 jmzTab-m outputs committed; `tests/oracle.rs` enabled (`0` ignored); fixed swapped `2056`/`2057` and missing `1002`/`2012`/`2058`/`1015`/`1017`/`2021`/`2050`/`2051` mappings in `Code::jmztab`; `oracle.yml` fixed to use `mvn` and reproducible output | `tests/oracle.rs` (`disagreements_with_jmztab_are_explained` enabled) | `docs/findings.md`, `DECISIONS.md` (`J-19`, `J-20`, `D-066`), `STATUS.md`, `docs/DESIGN.md`, `docs/proposed-issues.md`, `crates/mztab-m/tests/oracle/README.md` | `cargo test -p mztab-m --test oracle`, `./mk check`, `./mk actions`, `./mk test`, `./mk coverage` (100%), `./mk echoes`, `./mk refquiem`, `mutants-diff` | pending |
+| 2 | Run jmzTab-m oracle and enable differential test | 23 jmzTab-m outputs committed; `tests/oracle.rs` enabled (`0` ignored); fixed swapped `2056`/`2057` and missing `1002`/`2012`/`2058`/`1015`/`1017`/`2021`/`2050`/`2051` mappings in `Code::jmztab`; `oracle.yml` fixed to use `mvn` and reproducible output | `tests/oracle.rs` (`disagreements_with_jmztab_are_explained` enabled) | `docs/findings.md`, `DECISIONS.md` (`J-19`, `J-20`, `D-066`), `STATUS.md`, `docs/DESIGN.md`, `docs/proposed-issues.md`, `crates/mztab-m/tests/oracle/README.md` | `cargo test -p mztab-m --test oracle`, `./mk check`, `./mk actions`, `./mk test`, `./mk coverage` (100%), `./mk echoes`, `./mk refquiem`, `mutants-diff` | `d8046bf` |
+| 3 | Pin and validate UO ontology (`v2026-10-12`) | Pinned `uo.obo` SHA-256 in `mk.local`; deduplicated `vocabulary.rs` via `check_corpus_against`; committed `uo.txt` golden | `vocabulary.rs` (`corpus_against_uo`) | `DECISIONS.md` (`D-079`), `STATUS.md`, `docs/proposed-issues.md`, `crates/mztab-m-api/tests/golden/README.md` | `./mk local:vocab`, `./mk check`, `./mk shell`, `./mk test`, `./mk coverage` (100%), `./mk echoes`, `./mk refquiem`, `mutants-diff` | pending |
 
 ---
 

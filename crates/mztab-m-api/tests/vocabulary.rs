@@ -1,10 +1,10 @@
-//! The corpus against the real PSI-MS vocabulary (D-077).
+//! The corpus against the real PSI-MS and UO vocabularies (D-077, D-079).
 //!
 //! Marked `#[ignore]` so regular workspace test runs do not report a vacuous
-//! pass without `PSI_MS_OBO`. `./mk local:vocab` downloads the pinned
-//! `psi-ms.obo`, verifies its SHA-256, and runs this test with `-- --ignored`.
-//! The semantic codes per corpus file must match `tests/golden/psi-ms.txt`;
-//! set `BLESS=1` to rewrite it.
+//! pass without `PSI_MS_OBO` / `UO_OBO`. `./mk local:vocab` downloads the
+//! pinned OBO files, verifies their SHA-256 checksums, and runs these tests
+//! with `-- --ignored`. Semantic codes per corpus file must match
+//! `tests/golden/{psi-ms,uo}.txt`; set `BLESS=1` to rewrite them.
 
 #![cfg(not(target_arch = "wasm32"))]
 #![expect(clippy::expect_used, reason = "test helpers")]
@@ -31,10 +31,8 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-#[test]
-#[ignore = "requires PSI_MS_OBO; run ./mk local:vocab"]
-fn corpus_against_psi_ms() {
-    let obo = std::env::var_os("PSI_MS_OBO").expect("set PSI_MS_OBO or run ./mk local:vocab");
+fn check_corpus_against(env_var: &str, golden_file: &str) {
+    let obo = std::env::var_os(env_var).expect("set vocabulary env var or run ./mk local:vocab");
     let vocabulary = std::fs::read_to_string(obo).expect("readable OBO");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/mzTab-M/examples");
     let mut paths = Vec::new();
@@ -60,7 +58,9 @@ fn corpus_against_psi_ms() {
         }
         report.push('\n');
     }
-    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/psi-ms.txt");
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(golden_file);
     if std::env::var_os("BLESS").is_some() {
         std::fs::write(&golden, &report).expect("write golden");
     }
@@ -69,4 +69,16 @@ fn corpus_against_psi_ms() {
         expected == report,
         "findings changed; BLESS=1 if intended:\n{report}"
     );
+}
+
+#[test]
+#[ignore = "requires PSI_MS_OBO; run ./mk local:vocab"]
+fn corpus_against_psi_ms() {
+    check_corpus_against("PSI_MS_OBO", "psi-ms.txt");
+}
+
+#[test]
+#[ignore = "requires UO_OBO; run ./mk local:vocab"]
+fn corpus_against_uo() {
+    check_corpus_against("UO_OBO", "uo.txt");
 }

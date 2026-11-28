@@ -15,12 +15,11 @@ TSV spec examples and `2` reader fixtures), `tests/oracle.rs` runs un-ignored
 in `cargo test`, and all disagreements are documented in
 `expected-disagreements.tsv` and `DECISIONS.md`.
 
-## 2. Pin and check UO the way PSI-MS is checked
+## 2. Pin and check remaining vocabularies (OBI, NCBITaxon) the way PSI-MS and UO are checked
 
-Terms from UO (units) are only checked for form. Add a pinned download with
-SHA-256 to `mk.local` next to `task_vocab`, run the corpus against it, and
-commit a golden file like `crates/mztab-m-api/tests/golden/psi-ms.txt`.
-Then the same for OBI and NCBITaxon if the corpus uses them.
+UO (`v2026-10-12`) is now pinned with SHA-256 in `mk.local` and checked
+against the corpus (`crates/mztab-m-api/tests/golden/uo.txt`, 2026-11-28).
+OBI and NCBITaxon remain unchecked against their real files.
 
 ## 3. Run `cargo deny` over the bindings' lockfiles — good first issue
 
