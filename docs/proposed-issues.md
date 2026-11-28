@@ -33,12 +33,9 @@ Done in `.github/workflows/bindings.yml` (`matrix.os: [ubuntu-latest, macos-late
 
 POSIX `bindings/r/configure`, `bindings/r/cleanup`, and `bindings/r/src/Makevars.in` replace GNU-make extensions and report `rustc --version` before compilation. `./mk local:r-check` runs `R CMD check --no-manual --no-build-vignettes` (0 errors, 0 warnings, 0 notes) locally and in `.github/workflows/bindings.yml`; offline `crates.io` vendoring for CRAN (`D-076`) remains future release work.
 
-## 6. Re-run the benchmarks with the current generator — good first issue
+## 6. Re-run the benchmarks with the current generator — done
 
-`docs/BENCHMARKS.md` says the synthetic generator changed after the numbers
-were taken. Re-run `cargo bench -p mztab-m-bench --bench throughput` and
-update the tables, with the machine and commit. (The heap benchmark takes
-about 40 minutes; it can be a separate pass.)
+Throughput stages were re-measured at `1f38d01` with the `SplitMix64` generator on `Apple M1 Pro` (`docs/BENCHMARKS.md`); the ~40-minute `dhat` heap benchmark stays dated `2026-11-18` with the `e9217d3` (`436,354 B`) streaming update noted.
 
 ## 7. Collect real-world mzTab-M files beyond the spec examples
 

@@ -54,7 +54,7 @@
 | M11 | jmzTab-m oracle outputs committed and `tests/oracle.rs` enabled | done | M4 | Slice 2 (`GAP-01`) |
 | M12 | Pin and validate UO ontology against corpus (`uo.txt`) | done | M5 | Slice 3 (`GAP-03`) |
 | M13 | Bindings `cargo deny` gates, `R CMD check` hardening, Python OS CI matrix | done | Post-M9 | Slice 4 (`GAP-04`, `GAP-05`) |
-| M14 | Throughput benchmark refresh (`docs/BENCHMARKS.md`) and status sync | todo | M10–M13 | Slice 5 (`GAP-06`) |
+| M14 | Throughput benchmark refresh (`docs/BENCHMARKS.md`) and status sync | done | M10–M13 | Slice 5 (`GAP-06`) |
 | M15 | Direct JSON <-> model codec (replacing TSV intermediate) | blocked | Design decision | Large architectural milestone; out of scope here |
 | M16 | External real-world mzTab-M corpus beyond spec examples | blocked | Maintainer curation | Requires licensed external tool exports |
 | M17 | Publishing to crates.io, PyPI, CRAN | blocked | Maintainer approval | Forbidden without explicit approval |
@@ -70,7 +70,7 @@
 | GAP-03 | MISSING | `mk.local`, `crates/mztab-m-api/tests/vocabulary.rs`, `tests/golden/` | Only PSI-MS is pinned and checked; UO terms only checked for form (`docs/proposed-issues.md` #2) | M12 | done | Slice 3 |
 | GAP-04 | MISSING | `mk.local`, `.github/workflows/bindings.yml`, `bindings/r/src/rust/` | Bindings lockfiles not checked by `cargo deny`; `bindings/r` fails on `extendr-api 0.9.0` transitive `syn` duplicate and `paste` `RUSTSEC-2024-0436` | M13 | done | Slice 4 |
 | GAP-05 | MISSING | `bindings/r/`, `.github/workflows/bindings.yml` | `R CMD check` not verified/automated; `.github/workflows/bindings.yml` tests Python only on `ubuntu-latest` (`docs/proposed-issues.md` #4–5) | M13 | done | Slice 4 |
-| GAP-06 | INCOMPLETE | `docs/BENCHMARKS.md` | Throughput numbers measured 2026-11-18 (pre-LTO, pre-generator fix, pre-`audit/pass-2` optimizations) | M14 | todo | — |
+| GAP-06 | INCOMPLETE | `docs/BENCHMARKS.md` | Throughput numbers measured 2026-11-18 (pre-LTO, pre-generator fix, pre-`audit/pass-2` optimizations) | M14 | done | Slice 5 |
 | GAP-07 | FINDING | `crates/mztab-m/src/validate/tables/{smf,sme}.rs`, `src/model/rows.rs` | Spec prose requires positive `charge`, while 5 corpus files emit `-1`/`-2` (`AUDIT.md` §5.1) | Open question | open | — |
 | GAP-08 | INCOMPLETE | `crates/mztab-m/src/model/colunit.rs` | Bare `ms_run[n]` without `:nativeID` rejected; changing `SpectraRef::reference` to `Option<Text>` is a breaking API change (`AUDIT.md` §5.3) | Open question | open | — |
 | GAP-09 | INCOMPLETE | `crates/mztab-m/src/tsv/table.rs`, `src/validate/patterns.rs`, `src/validate/tables/colunit.rs` | `opt_` strict charset, `opt_*_null`, ORCID Mod 11-2 check digit, and `colunit-*` without table (`AUDIT.md` §5.4, §5.7) | Open question | open | — |
@@ -88,29 +88,30 @@
 | 1 | Enforce SML parallel identification list lengths (`MZT-T039`) | `MZT-T039` emitted when non-null `chemical_formula`, `smiles`, `inchi`, `chemical_name`, `uri`, or `theoretical_neutral_mass` differs in item count from `database_identifier`; zero corpus changes | `rules.rs`, `validate.rs`, `properties.rs` (`sml_parallel_list_lengths`, `sml_parallel_list_length_invariant`) | `docs/findings.md`, `DECISIONS.md` (`D-078`), `crates/mztab-m/src/diag.rs`, `crates/mztab-m/src/diag/severity.rs` | `./mk check`, `./mk test`, `./mk coverage` (100%), `./mk wasm`, `./mk echoes`, `./mk refquiem`, `mutants-diff` (6 caught, 1 unviable, 0 missed) | `3fce17d` |
 | 2 | Run jmzTab-m oracle and enable differential test | 23 jmzTab-m outputs committed; `tests/oracle.rs` enabled (`0` ignored); fixed swapped `2056`/`2057` and missing `1002`/`2012`/`2058`/`1015`/`1017`/`2021`/`2050`/`2051` mappings in `Code::jmztab`; `oracle.yml` fixed to use `mvn` and reproducible output | `tests/oracle.rs` (`disagreements_with_jmztab_are_explained` enabled) | `docs/findings.md`, `DECISIONS.md` (`J-19`, `J-20`, `D-066`), `STATUS.md`, `docs/DESIGN.md`, `docs/proposed-issues.md`, `crates/mztab-m/tests/oracle/README.md` | `cargo test -p mztab-m --test oracle`, `./mk check`, `./mk actions`, `./mk test`, `./mk coverage` (100%), `./mk echoes`, `./mk refquiem`, `mutants-diff` | `d8046bf` |
 | 3 | Pin and validate UO ontology (`v2026-10-12`) | Pinned `uo.obo` SHA-256 in `mk.local`; deduplicated `vocabulary.rs` via `check_corpus_against`; committed `uo.txt` golden | `vocabulary.rs` (`corpus_against_uo`) | `DECISIONS.md` (`D-079`), `STATUS.md`, `docs/proposed-issues.md`, `crates/mztab-m-api/tests/golden/README.md` | `./mk local:vocab`, `./mk check`, `./mk shell`, `./mk test`, `./mk coverage` (100%), `./mk echoes`, `./mk refquiem`, `mutants-diff` | `ef460bd` |
-| 4 | Harden R packaging, audit bindings deps, and add Python OS matrix | Added `bindings/r/src/rust/deny.toml` (`cargo deny`), POSIX `configure`/`Makevars.in`/`cleanup` (`R CMD check` `Status: OK`), `./mk local:bindings-deny`, `./mk local:r-check`, and `bindings.yml` 3-OS Python matrix | Existing 7 Python tests + doctests and 38 testthat checks | `docs/DEBT.md`, `STATUS.md`, `docs/proposed-issues.md`, `bindings/r/README.md` | `./mk bindings`, `./mk local:bindings-deny`, `./mk local:r-check`, `R CMD check --as-cran` (`Rust compilation ... OK`), `./mk actions`, `./mk shell`, `./mk tombi`, `./mk check`, `./mk test`, `./mk coverage` | pending |
+| 4 | Harden R packaging, audit bindings deps, and add Python OS matrix | Added `bindings/r/src/rust/deny.toml` (`cargo deny`), POSIX `bindings/r/configure`/`Makevars.in`/`cleanup` (`R CMD check` `Status: OK`), `./mk local:bindings-deny`, `./mk local:r-check`, and `bindings.yml` 3-OS Python matrix | Existing 7 Python tests + doctests and 38 testthat checks | `docs/DEBT.md`, `STATUS.md`, `docs/proposed-issues.md`, `bindings/r/README.md` | `./mk bindings`, `./mk local:bindings-deny`, `./mk local:r-check`, `R CMD check --as-cran` (`Rust compilation ... OK`), `./mk actions`, `./mk shell`, `./mk tombi`, `./mk check`, `./mk test`, `./mk coverage` | `1f38d01` |
+| 5 | Refresh throughput benchmarks and sync status/metrics | Re-ran `throughput` benchmarks on `Apple M1 Pro` at `1f38d01`; updated `docs/BENCHMARKS.md`, `STATUS.md`, `docs/proposed-issues.md`, and `PROGRESS.md`; verified all final gates | — | `docs/BENCHMARKS.md`, `STATUS.md`, `docs/proposed-issues.md`, `PROGRESS.md` | `./mk check`, `./mk actions`, `./mk shell`, `./mk test`, `./mk doc`, `./mk deny`, `./mk machete`, `./mk echoes`, `./mk refquiem`, `./mk wasm`, `./mk local:demo`, `./mk local:fuzz`, `MK_BASE=463adfb ./mk mutants-diff`, `./mk coverage`, `./mk site`, `./mk bindings`, `./mk local:bindings-deny`, `./mk local:r-check`, `./mk local:vocab`, `MK_BASE=463adfb ./mk commits` | (this commit) |
 
 ---
 
 ## 4. Metrics before -> after
 
-**Baseline (`463adfb`, measured 2026-11-28 unless attributed to prior ledger):**
+**Baseline (`463adfb`, 2026-11-28) -> Post-Slice 5 (2026-11-28):**
 
-| Metric | Before (`463adfb`) | After | Delta |
+| Metric | Before (`463adfb`) | After (Slice 5) | Delta |
 |---|---|---|---|
-| Tracked files (`git ls-files`) | 280 | — | — |
-| `tokei` files / lines / code (excl. `third_party`, `target`) | 212 / 35,313 / 25,608 | — | — |
-| `./mk check` (fmt, tombi, typos, clippy `-D warnings`) | Pass (0 warnings) | — | — |
-| `./mk test-fast` | Pass | — | — |
-| `./mk echoes` | 92 doctests, 926 fns, 0 duplicated groups, 0 approximate, 0 reuse | — | — |
-| `./mk refquiem` | Pass (0 stale mentions) | — | — |
-| `cargo deny` (workspace / Python / R) | Pass / Pass / Fail (`syn` dup, `paste` advisory) | — | — |
-| `unsafe` / `#[allow(` / `#[expect(` (Rust code) | 0 / 0 / 12 | — | — |
-| `unwrap`/`panic`/`todo!`/`unimplemented!` (`*/src/*.rs`) | 0 | — | — |
-| Banned-vocabulary sweep | 0 hits | — | — |
-| Line coverage (`DEBT.md` `f64a627`) | 100.00% (`9,337/9,337` lines, `1,204/1,204` fns) | — | — |
-| `mztab-m` CLI release / WASM gzip (`DEBT.md` `f64a627`) | `1,272,624` B / `209,800` B | — | — |
-| Throughput (`docs/BENCHMARKS.md` 2026-11-18) | `parse` large 213 MiB/s; `json::parse` large 49 MiB/s | — | — |
+| Tracked files (`git ls-files`) | 280 | 308 | +28 (23 oracle outputs, `uo.txt`, `PROGRESS.md`, `bindings/r/configure`, `cleanup`, `deny.toml`) |
+| `tokei` files / lines / code (excl. `third_party`, `target`) | 212 / 35,313 / 25,608 | 241 / 36,315 / 25,869 | +29 / +1,002 / +261 |
+| `./mk check` (fmt, tombi, typos, clippy `-D warnings`) | Pass (0 warnings) | Pass (0 warnings) | Maintained |
+| `./mk test` (nextest + doctests) | Pass (`./mk test-fast`) | Pass (`196 passed, 2 skipped` + `95` doctests; `2` skipped run in `local:vocab`) | +2 tests + `oracle` enabled |
+| `./mk echoes` | 92 doctests, 926 fns, 0 duplicated groups, 0 approximate, 0 reuse | 92 doctests, 931 fns, 0 duplicated groups, 0 approximate, 0 reuse | +5 fns, 0 dup/reuse |
+| `./mk refquiem` | Pass (0 stale mentions) | Pass (0 stale mentions) | Maintained |
+| `cargo deny` (workspace / Python / R) | Pass / Pass / Fail (`syn` dup, `paste` advisory) | Pass / Pass / Pass (`bindings/r/src/rust/deny.toml`) | Fixed R audit and automated via `local:bindings-deny` |
+| `unsafe` / `#[allow(` / `#[expect(` (Rust code) | 0 / 0 / 12 | 0 / 0 / 12 | Maintained |
+| `unwrap`/`panic`/`todo!`/`unimplemented!` (`*/src/*.rs`) | 0 | 0 | Maintained |
+| Banned-vocabulary sweep | 0 hits | 0 hits | Maintained |
+| Line / fn coverage (`cargo llvm-cov`) | 100.00% (`9,337/9,337` lines at `f64a627`) | 100.00% (`9,366/9,366` lines, `1,206/1,206` fns) | +29 covered lines (`100.00%` maintained) |
+| `mztab-m` CLI release / WASM gzip | `1,272,624` B / `209,800` B | `1,272,624` B / `208,829` B | `0` B / `-971` B |
+| Throughput (`docs/BENCHMARKS.md`) | `parse` large 213 MiB/s; `json::parse` large 49 MiB/s (2026-11-18) | `parse` large 136 MiB/s; `json::parse` large 19.7 MiB/s over JSON bytes (2026-11-28, `1f38d01`) | Refreshed on current `SplitMix64` generator and codebase |
 
 ---
 
