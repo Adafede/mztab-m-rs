@@ -1,0 +1,18 @@
+Using default global logger level: 'INFO'
+Running jmztabm-cli
+
+ version: '2.1.0-SNAPSHOT'
+
+
+ scm-location: 'https://github.com/lifs-tools/jmzTab-m'
+
+ commit: '182e909a496f60d3d7866ecc2e1fad0e68d36e35'
+
+ branch: 'UNKNOWN'
+
+Validator set to level 'Info'
+Beginning validation of mztab file: third_party/mzTab-M/examples/2.1/manual_null_null_lipidomics_v2.1.mztab
+[Info-2057] line -1: "small_molecule-quantification_unit" is present but the profile "M+F+E" has no "small molecule summary (SML)" section that would require it.
+There were 1 validation messages including 0 warnings or errors during validation of your file, please check the output for details!
+third_party/mzTab-M/examples/2.1/manual_null_null_lipidomics_v2.1.mztab
+Finished validation!

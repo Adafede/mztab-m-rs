@@ -1,0 +1,18 @@
+Using default global logger level: 'INFO'
+Running jmztabm-cli
+
+ version: '2.1.0-SNAPSHOT'
+
+
+ scm-location: 'https://github.com/lifs-tools/jmzTab-m'
+
+ commit: '182e909a496f60d3d7866ecc2e1fad0e68d36e35'
+
+ branch: 'UNKNOWN'
+
+Validator set to level 'Info'
+Beginning validation of mztab file: third_party/mzTab-M/examples/2.0/msdial_5console_zenodo14263441.mztab
+[Info-2052] line -1: No mzTab-profile was declared in the metadata section. The profile "M+S+F+E" was inferred from the sections present in the file.
+There were 1 validation messages including 0 warnings or errors during validation of your file, please check the output for details!
+third_party/mzTab-M/examples/2.0/msdial_5console_zenodo14263441.mztab
+Finished validation!

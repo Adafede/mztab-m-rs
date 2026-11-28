@@ -98,7 +98,6 @@ fn every_reference_names_a_decision() {
 }
 
 #[test]
-#[ignore = "no committed jmzTab-m outputs in tests/oracle/ yet; run .github/workflows/oracle.yml"]
 fn disagreements_with_jmztab_are_explained() {
     let expected = expected();
     let mut used = vec![false; expected.len()];

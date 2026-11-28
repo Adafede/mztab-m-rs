@@ -1,0 +1,32 @@
+Using default global logger level: 'INFO'
+Running jmztabm-cli
+
+ version: '2.1.0-SNAPSHOT'
+
+
+ scm-location: 'https://github.com/lifs-tools/jmzTab-m'
+
+ commit: '182e909a496f60d3d7866ecc2e1fad0e68d36e35'
+
+ branch: 'UNKNOWN'
+
+Validator set to level 'Info'
+Beginning validation of mztab file: third_party/mzTab-M/examples/2.0/manual_null_MTBLS263.mztab
+[Error-1002] line 136: "MTD	study_variable[1]-assay_refs" value "assay[1] | assay[2] | assay[3] | assay[7] | assay[8] | assay[9] |" is not a valid element name, which is given by indicating the number in square brackets.
+uk.ac.ebi.pride.jmztab2.utils.errors.MZTabException: [Error-1002] line 136: "MTD	study_variable[1]-assay_refs" value "assay[1] | assay[2] | assay[3] | assay[7] | assay[8] | assay[9] |" is not a valid element name, which is given by indicating the number in square brackets.
+
+	at uk.ac.ebi.pride.jmztab2.utils.parser.MTDLineParser.checkIndexedElementList(MTDLineParser.java:305)
+	at uk.ac.ebi.pride.jmztab2.utils.parser.MTDLineParser.addStudyVariable(MTDLineParser.java:1231)
+	at uk.ac.ebi.pride.jmztab2.utils.parser.MTDLineParser.handleStudyVariable(MTDLineParser.java:502)
+	at uk.ac.ebi.pride.jmztab2.utils.parser.MTDLineParser.parseNormalMetadata(MTDLineParser.java:387)
+	at uk.ac.ebi.pride.jmztab2.utils.parser.MTDLineParser.parse(MTDLineParser.java:120)
+	at org.lifstools.mztab2.io.MzTabFileParser.check(MzTabFileParser.java:502)
+	at org.lifstools.mztab2.io.MzTabFileParser.parse(MzTabFileParser.java:156)
+	at org.lifstools.mztab2.io.MzTabFileParser.parse(MzTabFileParser.java:203)
+	at org.lifstools.mztab2.cli.MZTabCommandLine.handleValidation(MZTabCommandLine.java:407)
+	at org.lifstools.mztab2.cli.MZTabCommandLine.handleValidationOptions(MZTabCommandLine.java:318)
+	at org.lifstools.mztab2.cli.MZTabCommandLine.main(MZTabCommandLine.java:150)
+[Error-1002] line 136: "MTD	study_variable[1]-assay_refs" value "assay[1] | assay[2] | assay[3] | assay[7] | assay[8] | assay[9] |" is not a valid element name, which is given by indicating the number in square brackets.
+There were 1 validation messages including 1 warnings or errors during validation of your file, please check the output for details!
+third_party/mzTab-M/examples/2.0/manual_null_MTBLS263.mztab
+Finished validation!

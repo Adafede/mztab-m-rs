@@ -43,7 +43,7 @@ jobs:
 
       - name: Build the jmzTab-m CLI at the pinned commit
         working-directory: third_party/jmzTab-m
-        run: ./mvnw -B -q -DskipTests -pl cli -am package
+        run: mvn -B -q -DskipTests -pl cli -am package
 
       - name: Run it over the corpus and the fixtures
         run: |
@@ -57,7 +57,8 @@ jobs:
             name="${file#third_party/mzTab-M/examples/}"
             name="${name#crates/mztab-m/tests/fixtures/}"
             # The CLI exits 1 when it reports warnings or errors: that is data.
-            java -jar "$jar" -c "$file" -l Info > "$out/${name//\//__}.txt" 2>&1 || true
+            { java -jar "$jar" -c "$file" -l Info 2>&1 || true; } \
+              | sed -e '/build-date:/d' -e "s|$PWD/||g" > "$out/${name//\//__}.txt"
           done < <(find third_party/mzTab-M/examples crates/mztab-m/tests/fixtures \
             -type f \( -iname '*.mztab' \) | sort)
 

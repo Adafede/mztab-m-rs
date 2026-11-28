@@ -274,6 +274,8 @@ differential test harness expects each one. Item numbers point to
 | J-16 | Adduct regex is not applied to SME `adduct_ion`. | JSCH has the pattern on SME. | Apply it. | PROPOSED |
 | J-17 | Uses its own error codes (1000–3023). | No normative code registry exists in the spec repo. | Our own stable codes. Each one maps to its jmzTab-m code(s) where one exists, so differential tests can compare. | PROPOSED (adopted in M1: `Code::jmztab`) |
 | J-18 | A parameter with a label but no accession (or the reverse) is accepted as a CV parameter. | `[CV label, accession, name, value]`; the spec does not define half-CV parameters. | Rejected by the grammar (D-050); the cell is kept as `Invalid` and reported (`MZT-S002`). The corpus has no such parameter. | PROPOSED |
+| J-19 | Emits 2065 (unreferenced `instrument[n]`) and 2066 (unreferenced `sample[n]`). | Declared `instrument` and `sample` elements are not required to be referenced. | Do not report unreferenced `instrument` or `sample` elements. | PROPOSED |
+| J-20 | Rejects valid 2.1 `ms_run[n]-parameters` (1009), omits 2052 when 2056 fires, accepts SML-only abundance columns in `SFH`, and accepts unindexed `ms_run[n]-scan_polarity` and `study_variable[1]_refs`. | `ms_run[n]-parameters` is valid in 2.1; `abundance_study_variable` and `abundance_variation_study_variable` belong to `SMH` only; `scan_polarity` requires `[1-n]`. | Accept `ms_run[n]-parameters`, emit both `MZT-T011` (2052) and `MZT-T014` (2056) for `M+S+F`, and report SML-only abundance columns in `SFH` (`MZT-T004`) and unindexed/misnamed MTD keys (`MZT-T002`). | PROPOSED |
 
 ## Licensing
 
@@ -594,11 +596,11 @@ place in `validate/` to change if you decide otherwise.
   by jmzTab-m code and line (`Code::jmztab`), and fails on any disagreement
   not listed in `tests/oracle/expected-disagreements.tsv` with its J-/D-
   reference.
-- **No outputs are committed yet:** there is no JVM in this environment
-  (D-030), so the first run of the workflow, and the review of its
-  disagreements, is still to do. Until then the comparison test passes
-  vacuously, and says so here. The seed rows of the disagreement list are
-  the deviations already known from reading jmzTab-m (J-01, J-02, J-04).
+- **Committed outputs:** all 21 TSV corpus files and both reader fixtures
+  now have committed jmzTab-m CLI outputs in `crates/mztab-m/tests/oracle/`
+  (generated from `third_party/jmzTab-m` at `182e909`), and
+  `disagreements_with_jmztab_are_explained` runs un-ignored in `cargo test`.
+  Every disagreement matches `expected-disagreements.tsv`.
 
 ## Semantic validator and CV (M5)
 

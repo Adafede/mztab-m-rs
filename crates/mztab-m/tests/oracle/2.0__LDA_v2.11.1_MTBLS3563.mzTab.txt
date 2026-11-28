@@ -1,0 +1,21 @@
+Using default global logger level: 'INFO'
+Running jmztabm-cli
+
+ version: '2.1.0-SNAPSHOT'
+
+
+ scm-location: 'https://github.com/lifs-tools/jmzTab-m'
+
+ commit: '182e909a496f60d3d7866ecc2e1fad0e68d36e35'
+
+ branch: 'UNKNOWN'
+
+Validator set to level 'Info'
+Beginning validation of mztab file: third_party/mzTab-M/examples/2.0/LDA_v2.11.1_MTBLS3563.mzTab
+[Warn-2056] line -1: A small molecule summary and feature section are present without a small molecule evidence section (M+S+F). This combination is tolerated but discouraged.
+[Info-2057] line -1: "id_confidence_measure" is present but the profile "M+S+F" has no "small molecule evidence (SME)" section that would require it.
+[Error-2065] line -1: "instrument[1]" is defined, but no ms_run[1-n]-instrument_ref refers to it.
+[Error-2066] line -1: "sample[1]" is defined, but no assay[1-n]-sample_ref refers to it.
+There were 4 validation messages including 3 warnings or errors during validation of your file, please check the output for details!
+third_party/mzTab-M/examples/2.0/LDA_v2.11.1_MTBLS3563.mzTab
+Finished validation!

@@ -1,0 +1,31 @@
+Using default global logger level: 'INFO'
+Running jmztabm-cli
+
+ version: '2.1.0-SNAPSHOT'
+
+
+ scm-location: 'https://github.com/lifs-tools/jmzTab-m'
+
+ commit: '182e909a496f60d3d7866ecc2e1fad0e68d36e35'
+
+ branch: 'UNKNOWN'
+
+Validator set to level 'Info'
+Beginning validation of mztab file: crates/mztab-m/tests/fixtures/full.mztab
+[Error-1009] line 37: Metadata define label "ms_run-parameters" can not be recognized.
+uk.ac.ebi.pride.jmztab2.utils.errors.MZTabException: [Error-1009] line 37: Metadata define label "ms_run-parameters" can not be recognized.
+
+	at uk.ac.ebi.pride.jmztab2.utils.parser.MTDLineParser.checkProperty(MTDLineParser.java:169)
+	at uk.ac.ebi.pride.jmztab2.utils.parser.MTDLineParser.handleMsRun(MTDLineParser.java:558)
+	at uk.ac.ebi.pride.jmztab2.utils.parser.MTDLineParser.parseNormalMetadata(MTDLineParser.java:378)
+	at uk.ac.ebi.pride.jmztab2.utils.parser.MTDLineParser.parse(MTDLineParser.java:120)
+	at org.lifstools.mztab2.io.MzTabFileParser.check(MzTabFileParser.java:502)
+	at org.lifstools.mztab2.io.MzTabFileParser.parse(MzTabFileParser.java:156)
+	at org.lifstools.mztab2.io.MzTabFileParser.parse(MzTabFileParser.java:203)
+	at org.lifstools.mztab2.cli.MZTabCommandLine.handleValidation(MZTabCommandLine.java:407)
+	at org.lifstools.mztab2.cli.MZTabCommandLine.handleValidationOptions(MZTabCommandLine.java:318)
+	at org.lifstools.mztab2.cli.MZTabCommandLine.main(MZTabCommandLine.java:150)
+[Error-1009] line 37: Metadata define label "ms_run-parameters" can not be recognized.
+There were 1 validation messages including 1 warnings or errors during validation of your file, please check the output for details!
+crates/mztab-m/tests/fixtures/full.mztab
+Finished validation!

@@ -100,7 +100,7 @@ codes! {
     /// reference, a publication item, a unit mapping, a spectrum reference,
     /// an ambiguity code).
     ValueSyntax = "MZT-S007", Syntax, Must, Format # "format-specification",
-        jmztab [1014, 1015, 1026, 1034, 1036], "invalid value";
+        jmztab [1002, 1014, 1015, 1026, 1034, 1036], "invalid value";
     /// A line is not valid UTF-8.
     Utf8 = "MZT-S008", Syntax, Must, Format # "format-specification",
         jmztab [], "line is not valid UTF-8";
@@ -167,7 +167,7 @@ codes! {
         jmztab [2003], "repeated header line";
     /// A metadata field the specification requires is missing.
     MissingField = "MZT-T009", Structure, Must, FieldReference # "metadata-section",
-        jmztab [2008], "a mandatory metadata field is missing";
+        jmztab [2008, 2012], "a mandatory metadata field is missing";
     /// `mzTab-version` names a version this crate has no rules for.
     UnknownVersion = "MZT-T010", Structure, Should, FieldReference # "mztab-version",
         jmztab [], "unknown mzTab-M version; newest rules applied";
@@ -182,14 +182,14 @@ codes! {
         jmztab [2056], "prohibited table combination";
     /// The tables form profile `M+S+F`, which is tolerated but not recommended.
     DiscouragedProfile = "MZT-T014", Structure, Should, Format # "profiles-not-supported",
-        jmztab [2057], "profile M+S+F is not recommended";
+        jmztab [2056], "profile M+S+F is not recommended";
     /// A table has a header and no rows (error when a profile is declared,
     /// warning when inferred).
     EmptyTable = "MZT-T015", Structure, Must, Format # "profiles",
         jmztab [], "header without rows; omit the section instead";
     /// A profile-dependent metadata field is present although its table is not.
     ProfileField = "MZT-T016", Structure, May, Format # "profile-metadata-requirements",
-        jmztab [2058], "field describes a table that is not present";
+        jmztab [2057], "field describes a table that is not present";
     /// A reference names an element or row that is not defined.
     DanglingReference = "MZT-T017", Structure, Must, FieldReference # "metadata-section",
         jmztab [2005, 2006, 2007, 2047, 2068], "reference to an element that is not defined";
@@ -207,7 +207,7 @@ codes! {
         jmztab [2008], "no study_variable_group defined";
     /// A row breaks the cross-reference obligations of its profile.
     CrossReference = "MZT-T022", Structure, Must, Format # "table-profile-crossrefs",
-        jmztab [2059, 2060, 2061], "cross-reference required or forbidden by the profile";
+        jmztab [2058, 2059, 2060, 2061], "cross-reference required or forbidden by the profile";
     /// `SME_ID_REF_ambiguity_code` is set without several `SME_ID_REFS`, or missing with them.
     AmbiguityCode = "MZT-T023", Structure, Must, FieldReference # "smf-sme_id_ref_ambiguity_code",
         jmztab [], "ambiguity code must be set exactly when SME_ID_REFS has several entries";
@@ -251,15 +251,15 @@ codes! {
     /// A value typed URI is not an RFC 3986 URI (with a scheme, no spaces
     /// or backslashes, `%` only before two hex digits).
     Uri = "MZT-T036", Structure, Must, Format # "format-specification",
-        jmztab [], "not a URI (RFC 3986)";
+        jmztab [1015], "not a URI (RFC 3986)";
     /// A contact e-mail address is not of the form `local@domain.tld`.
     Email = "MZT-T037", Structure, Should, FieldReference # "contact1-n-email",
-        jmztab [], "not an e-mail address";
+        jmztab [1017], "not an e-mail address";
     /// A spectrum reference does not have the form its run's `id_format`
     /// term prescribes (spec table 1, e.g. `index=N` for "multiple peak
     /// list nativeID format").
     SpectraRefFormat = "MZT-T038", Structure, Should, Format # "table-1",
-        jmztab [], "spectrum reference does not match the run's id_format";
+        jmztab [1026, 2021, 2050, 2051], "spectrum reference does not match the run's id_format";
     /// An SML identification list column (`chemical_formula`, `smiles`,
     /// `inchi`, `chemical_name`, `uri`, or `theoretical_neutral_mass`) has a
     /// different number of `|`-separated items than `database_identifier`.

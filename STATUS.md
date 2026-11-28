@@ -39,7 +39,7 @@ Nothing here is Stable yet.
 | Docs site & findings reference (`docs/site/`, `docs/findings.md`) | Working | `./mk site` builds mdBook + WASM demo + rustdoc with `-D warnings`, verifies `docs/findings.md` matches `Code::ALL`, and passes `lychee --offline` with 0 errors; deployed via GitHub Pages at [adafede.github.io/mztab-m-rs/](https://adafede.github.io/mztab-m-rs/) | — | — |
 | Benchmarks (`benches/`) | Working | One run on one laptop, 2026-11-18; builds (`cargo bench --no-run`) and checks in `./mk ci` | Generator changed after the numbers were taken (noted in BENCHMARKS.md) | Re-run, more machines |
 | Fuzz targets (`fuzz/`) | Experimental | `cargo check --manifest-path fuzz/Cargo.toml` passes in `./mk ci`; the JSON target found three bugs during development (D-071) | Fuzzing itself needs nightly Rust | Run in CI nightly |
-| Comparison with jmzTab-m (`tests/oracle.rs`) | Broken / Known issues | — | **No outputs yet**: there are no jmzTab-m outputs in `crates/mztab-m/tests/oracle/`; the comparison test is marked `#[ignore]` so it does not pass vacuously. The 6 disagreement rows in `expected-disagreements.tsv` are predictions | Run `.github/workflows/oracle.yml` (or jmzTab-m locally), commit the outputs, explain each disagreement |
+| Comparison with jmzTab-m (`tests/oracle.rs`) | Working | Committed jmzTab-m outputs for all 21 TSV spec examples and both fixtures in `crates/mztab-m/tests/oracle/`; `tests/oracle.rs` runs un-ignored and every disagreement is documented in `expected-disagreements.tsv` and `DECISIONS.md` (`J-01`–`J-20`, `D-013`, `D-014`, `D-066`) | `oracle.yml` invokes `jmztabm-cli` without `-s` (no semantic validation) | Re-run `.github/workflows/oracle.yml` on GitHub when submodules bump |
 | GitHub Actions workflows | Working | Pinned by SHA; the `actions` gate (`zizmor`) passes; `ci.yml`, `bindings.yml`, and `pages.yml` pass on `ubuntu-latest` | `nightly.yml` failed on 2026-11-22 before the fixes here and awaits re-run; `oracle.yml` and `release.yml` have not run on GitHub yet | Re-run `nightly.yml` and run `oracle.yml` on GitHub |
 | Publishing to crates.io, PyPI, CRAN | Planned | `cargo publish --dry-run` passed at M9 (D-074), not re-run | — | Maintainer decision |
 
@@ -57,7 +57,9 @@ Nothing here is Stable yet.
 
 - **Findings and severities:** derived from this project's reading of a draft
   specification; codes, messages, and severities may change.
-- **Agreement with jmzTab-m.** It has not been measured.
+- **Agreement with jmzTab-m.** Structural/syntactic differences across the 23
+  committed oracle outputs are explained in `expected-disagreements.tsv` and
+  `DECISIONS.md`; semantic agreement with jmzTab-m `-s` has not been measured.
 - **The Rust API.** Version 0.1.0, nothing published, no semver promise.
 - **The JSON shape**, which follows the draft JSON schema.
 - **The Python and R packages** on Windows (untested).
@@ -67,9 +69,6 @@ Nothing here is Stable yet.
 Draft issues for these and other open gaps are in
 [docs/proposed-issues.md](docs/proposed-issues.md) for the
 [issue tracker](https://github.com/Adafede/mztab-m-rs/issues).
-
-- The jmzTab-m comparison test has no committed outputs yet and is marked
-  `#[ignore]` (above).
 
 ## Tests, coverage and CI
 

@@ -8,16 +8,12 @@ Each is a real gap found while checking the repository. The ones marked
 **good first issue** need no knowledge of the codebase beyond the files
 named.
 
-## 1. Run jmzTab-m over the corpus and commit its outputs
+## 1. Run jmzTab-m over the corpus and commit its outputs — DONE (2026-11-28)
 
-`crates/mztab-m/tests/oracle.rs` compares this project's findings with
-jmzTab-m's, but `crates/mztab-m/tests/oracle/` holds no jmzTab-m outputs, so
-the test checks nothing. `.github/workflows/oracle.yml` is written but has
-never run.
-
-Done when: the outputs are committed, the test compares real data, and
-every disagreement is either fixed or listed in `expected-disagreements.tsv`
-with a DECISIONS.md entry. Needs a JDK 25 and network access for Maven.
+`crates/mztab-m/tests/oracle/` now holds the 23 jmzTab-m CLI outputs (`21`
+TSV spec examples and `2` reader fixtures), `tests/oracle.rs` runs un-ignored
+in `cargo test`, and all disagreements are documented in
+`expected-disagreements.tsv` and `DECISIONS.md`.
 
 ## 2. Pin and check UO the way PSI-MS is checked
 

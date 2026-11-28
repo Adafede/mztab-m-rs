@@ -1,0 +1,19 @@
+Using default global logger level: 'INFO'
+Running jmztabm-cli
+
+ version: '2.1.0-SNAPSHOT'
+
+
+ scm-location: 'https://github.com/lifs-tools/jmzTab-m'
+
+ commit: '182e909a496f60d3d7866ecc2e1fad0e68d36e35'
+
+ branch: 'UNKNOWN'
+
+Validator set to level 'Info'
+Beginning validation of mztab file: third_party/mzTab-M/examples/2.1/example_study_variable_group.mztab
+[Info-2052] line -1: No mzTab-profile was declared in the metadata section. The profile "M+S" was inferred from the sections present in the file.
+[Info-2057] line -1: "small_molecule_feature-quantification_unit" is present but the profile "M+S" has no "small molecule feature (SMF)" section that would require it.
+There were 2 validation messages including 0 warnings or errors during validation of your file, please check the output for details!
+third_party/mzTab-M/examples/2.1/example_study_variable_group.mztab
+Finished validation!

@@ -1,0 +1,20 @@
+Using default global logger level: 'INFO'
+Running jmztabm-cli
+
+ version: '2.1.0-SNAPSHOT'
+
+
+ scm-location: 'https://github.com/lifs-tools/jmzTab-m'
+
+ commit: '182e909a496f60d3d7866ecc2e1fad0e68d36e35'
+
+ branch: 'UNKNOWN'
+
+Validator set to level 'Info'
+Beginning validation of mztab file: third_party/mzTab-M/examples/2.0/LDA_v2.11.1_MTBLS396.mzTab
+[Info-2052] line -1: No mzTab-profile was declared in the metadata section. The profile "M+S+F+E" was inferred from the sections present in the file.
+[Error-2065] line -1: "instrument[1]" is defined, but no ms_run[1-n]-instrument_ref refers to it.
+[Error-2066] line -1: "sample[1]" is defined, but no assay[1-n]-sample_ref refers to it.
+There were 3 validation messages including 2 warnings or errors during validation of your file, please check the output for details!
+third_party/mzTab-M/examples/2.0/LDA_v2.11.1_MTBLS396.mzTab
+Finished validation!

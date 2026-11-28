@@ -1,0 +1,19 @@
+Using default global logger level: 'INFO'
+Running jmztabm-cli
+
+ version: '2.1.0-SNAPSHOT'
+
+
+ scm-location: 'https://github.com/lifs-tools/jmzTab-m'
+
+ commit: '182e909a496f60d3d7866ecc2e1fad0e68d36e35'
+
+ branch: 'UNKNOWN'
+
+Validator set to level 'Info'
+Beginning validation of mztab file: third_party/mzTab-M/examples/2.1/xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab
+[Warn-2056] line -1: A small molecule summary and feature section are present without a small molecule evidence section (M+S+F). This combination is tolerated but discouraged.
+[Info-2057] line -1: "database" is present but the profile "M+S+F" has no "small molecule evidence (SME)" section that would require it.
+There were 2 validation messages including 1 warnings or errors during validation of your file, please check the output for details!
+third_party/mzTab-M/examples/2.1/xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab
+Finished validation!

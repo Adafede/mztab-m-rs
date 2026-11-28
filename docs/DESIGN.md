@@ -252,8 +252,9 @@ JSON routes **through TSV text** in both directions (D-071):
   and 100% line coverage enforced in CI (`mk.local`).
 - **WASM:** `mztab-m`, `mztab-m-obo`, `mztab-m-api`, and `mztab-m-wasm`
   compile and pass tests on `wasm32-unknown-unknown`.
-- **Oracle:** `oracle.yml` compares behaviour against jmzTab-m once oracle
-  outputs are generated ([STATUS.md](../STATUS.md)).
+- **Oracle:** `tests/oracle.rs` compares findings against the committed
+  jmzTab-m outputs in `crates/mztab-m/tests/oracle/` (verified by
+  `oracle.yml`; [STATUS.md](../STATUS.md)).
 
 ## What it costs
 
