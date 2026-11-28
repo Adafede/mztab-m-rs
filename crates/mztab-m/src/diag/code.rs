@@ -260,6 +260,11 @@ codes! {
     /// list nativeID format").
     SpectraRefFormat = "MZT-T038", Structure, Should, Format # "table-1",
         jmztab [], "spectrum reference does not match the run's id_format";
+    /// An SML identification list column (`chemical_formula`, `smiles`,
+    /// `inchi`, `chemical_name`, `uri`, or `theoretical_neutral_mass`) has a
+    /// different number of `|`-separated items than `database_identifier`.
+    SmlListLength = "MZT-T039", Structure, Must, FieldReference # "sml-chemical_formula",
+        jmztab [2046], "SML identification list length differs from database_identifier";
     /// A CV parameter's label is not declared by any `cv[n]-label`.
     CvUndeclared = "MZT-X001", Semantic, Should, FieldReference # "cv1-n-label",
         jmztab [3013], "CV label is not declared";

@@ -170,9 +170,10 @@ impl SpecDoc {
 /// # Examples
 ///
 /// ```
-/// use mztab_m::Code;
+/// use mztab_m::{Code, SpecDoc};
 ///
 /// let spec = Code::NumberSyntax.spec_ref();
+/// assert_eq!(spec.doc, SpecDoc::Format);
 /// assert!(spec.to_string().ends_with("#encoding-missing-values-zeroes-nulls-infinity-and-calculation-errors"));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

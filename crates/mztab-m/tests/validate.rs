@@ -493,3 +493,86 @@ fn validate_parsed_matches_layer_functions() {
         "semantic layer matches all"
     );
 }
+
+#[test]
+fn sml_parallel_list_lengths() {
+    for (old, short, long) in [
+        ("C6H12O6|null", "C6H12O6", "C6H12O6|C6H12O6|C6H12O6"),
+        ("OC1OC(CO)C(O)C(O)C1O|null", "CCO", "CCO|CCC|CCCC"),
+        (
+            "InChI=1S/C6H12O6/c7-1-2-3(8)4(9)5(10)6(11)12-2/h2-11H,1H2|null",
+            "InChI=1S/CH4/h1H4",
+            "InChI=1S/CH4/h1H4|InChI=1S/C2H6/c1-2/h1-2H3|null",
+        ),
+        ("Glucose|null", "Glucose", "Glucose|Fructose|Galactose"),
+        (
+            "https://hmdb.ca/metabolites/HMDB0000122|null",
+            "https://example.org/1",
+            "https://example.org/1|https://example.org/2|null",
+        ),
+        ("180.0634|null", "180.0634", "180.0634|180.0634|180.0634"),
+    ] {
+        for (replacement, label) in [
+            (short, "1 items, expected 2"),
+            (long, "3 items, expected 2"),
+        ] {
+            let input = BASE.replace(old, replacement);
+            let findings = validate::all(&input, &Config::default(), &NoTerms);
+            let hits: Vec<String> = with(Code::SmlListLength, &findings);
+            assert_eq!(
+                hits.len(),
+                1,
+                "expected 1 SmlListLength for {old}: {hits:?}"
+            );
+            assert!(
+                hits.first().is_some_and(|s| s.contains(label)),
+                "expected `{label}` in {hits:?}"
+            );
+        }
+    }
+
+    // `database_identifier = null` implies 0 expected entries; non-null list triggers.
+    let null_db = BASE.replace("SML\t2\t2\tnull\tnull", "SML\t2\t2\tnull\tC6H12O6");
+    let hits = with(
+        Code::SmlListLength,
+        &validate::all(&null_db, &Config::default(), &NoTerms),
+    );
+    assert_eq!(hits.len(), 1, "null db with formula: {hits:?}");
+    assert!(
+        hits.first()
+            .is_some_and(|s| s.contains("1 items, expected 0")),
+        "expected `1 items, expected 0` in {hits:?}"
+    );
+
+    // Null parallel columns on a 2-entry row are allowed.
+    let null_cols = BASE
+        .replace("C6H12O6|null", "null")
+        .replace("180.0634|null", "null");
+    assert_eq!(
+        with(
+            Code::SmlListLength,
+            &validate::all(&null_cols, &Config::default(), &NoTerms)
+        ),
+        Vec::<String>::new(),
+        "null parallel columns are allowed"
+    );
+
+    // Invalid `database_identifier` skips list-length checks.
+    let mut model = parse(BASE).mztab;
+    if let Some(table) = &mut model.sml
+        && let Some(row) = table.rows.first_mut()
+    {
+        row.database_identifier = Cell::Invalid(Raw::new("bad\tcell"));
+        row.chemical_formula = Cell::Value(vec![Cell::Value(
+            mztab_m::Text::new("C6H12O6").expect("valid"),
+        )]);
+    }
+    let invalid_db_hits = with(
+        Code::SmlListLength,
+        &validate::structure(&model, &Config::default()),
+    );
+    assert!(
+        invalid_db_hits.is_empty(),
+        "invalid database_identifier skips list-length check: {invalid_db_hits:?}"
+    );
+}

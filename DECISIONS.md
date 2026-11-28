@@ -997,3 +997,17 @@ place in `validate/` to change if you decide otherwise.
   - The base test document finds one name (the fixture's "CID", now
     accepted), one information (its group unit, "dimensionless unit", is
     not a time, mass or concentration unit) and its old declared version.
+
+### D-078: SML parallel identification list lengths — PROPOSED
+
+- **Sources:** FREF (`sml-chemical_formula`, `sml-smiles`, `sml-inchi`,
+  `sml-chemical_name`, `sml-uri`, `sml-theoretical_neutral_mass`) states
+  that the number of `|`-separated values MUST match `database_identifier`;
+  `jmzTab-m` raises `2046` (`ItemNumberMismatch`).
+- **Choice:** `MZT-T039` (`Code::SmlListLength`, `Structure` layer, error)
+  checks each non-null, valid cell among those six SML columns against the
+  item count of `database_identifier` (`0` when `database_identifier` is
+  `null`, skipped when `database_identifier` is `Invalid`). Null cells in
+  the six columns remain allowed; `null` elements inside a `|`-list count
+  toward the list length.
+- **Corpus check:** zero corpus files trigger `MZT-T039`.

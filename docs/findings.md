@@ -77,6 +77,7 @@ Reported on the typed model for mandatory fields, profiles, index gaps, cross-re
 | `MZT-T036` | `error` (MUST) | A value typed URI is not an RFC 3986 URI (with a scheme, no spaces or backslashes, `%` only before two hex digits). | [`format-specification`](https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_format_specification_2_1-M.adoc#format-specification) | — |
 | `MZT-T037` | `warning` (SHOULD) | A contact e-mail address is not of the form `local@domain.tld`. | [`contact1-n-email`](https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_m_2_1_schema.adoc#contact1-n-email) | — |
 | `MZT-T038` | `warning` (SHOULD) | A spectrum reference does not have the form its run's `id_format` term prescribes (spec table 1, e.g. `index=N` for "multiple peak list nativeID format"). | [`table-1`](https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_format_specification_2_1-M.adoc#table-1) | — |
+| `MZT-T039` | `error` (MUST) | An SML identification list column (`chemical_formula`, `smiles`, `inchi`, `chemical_name`, `uri`, or `theoretical_neutral_mass`) has a different number of `\|`-separated items than `database_identifier`. | [`sml-chemical_formula`](https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_m_2_1_schema.adoc#sml-chemical_formula) | 2046 |
 
 ## Semantic (`MZT-X`)
 

@@ -16,9 +16,11 @@
 //!
 //! # Codes are stable
 //!
-//! A code's id is never reused or renumbered, and a retired code keeps its
-//! number. jmzTab-m codes appear only as a mapping, [`Code::jmztab`](crate::Code::jmztab), used by
-//! the differential tests (DECISIONS J-17).
+//! Codes are grouped by layer prefix (`MZT-S*` syntax, `MZT-T*` structure,
+//! `MZT-X*` semantic). A code's id is never reused or renumbered, and a
+//! retired code keeps its number. jmzTab-m codes appear only as a mapping,
+//! [`Code::jmztab`](crate::Code::jmztab), used by the differential tests
+//! (DECISIONS J-17).
 
 /// The path of a specification document: [`SpecDoc::path`](crate::SpecDoc::path) and the
 /// generated docs of each [`Code`](crate::Code).

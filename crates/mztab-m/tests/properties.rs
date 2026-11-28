@@ -388,6 +388,58 @@ proptest! {
         let key = form.replace("#N", &n.to_string()).replace("#M", &m.to_string());
         prop_assert_eq!(key.parse::<MtdKey>().map(|k| k.to_string()), Ok(key));
     }
+
+    #[test]
+    fn sml_parallel_list_length_invariant(
+        arity in 1_usize..=4,
+        col_idx in 0_usize..6,
+        delta in 1_usize..=2,
+    ) {
+        let base = include_str!("golden/full.canonical.mztab");
+        let join = |item: &str, len: usize| vec![item; len].join("|");
+        let matching = base
+            .replace("HMDB:HMDB0000122|null", &join("HMDB:1", arity))
+            .replace("C6H12O6|null", &join("C6H12O6", arity))
+            .replace("OC1OC(CO)C(O)C(O)C1O|null", &join("C", arity))
+            .replace(
+                "InChI=1S/C6H12O6/c7-1-2-3(8)4(9)5(10)6(11)12-2/h2-11H,1H2|null",
+                &join("InChI=1S/CH4/h1H4", arity),
+            )
+            .replace("Glucose|null", &join("Glucose", arity))
+            .replace(
+                "https://hmdb.ca/metabolites/HMDB0000122|null",
+                &join("https://example.org/1", arity),
+            )
+            .replace("180.0634|null", &join("180.0634", arity));
+        let clean = mztab_m::validate::all(&matching, &mztab_m::validate::Config::default(), &mztab_m::cv::NoTerms);
+        prop_assert!(
+            !clean.iter().any(|f| f.code == Code::SmlListLength),
+            "equal lengths should not trigger SmlListLength: {clean:?}"
+        );
+
+        let targets = [
+            ("C6H12O6", "chemical_formula"),
+            ("C1CCCCC1", "smiles"),
+            ("InChI=1S/CH4/h1H4", "inchi"),
+            ("Glucose", "chemical_name"),
+            ("https://example.org/1", "uri"),
+            ("180.0634", "theoretical_neutral_mass"),
+        ];
+        let matching = matching.replace(
+            &format!("\t{}\t", join("C", arity)),
+            &format!("\t{}\t", join("C1CCCCC1", arity)),
+        );
+        if let Some((token, _)) = targets.get(col_idx) {
+            let old = format!("\t{}\t", join(token, arity));
+            let new = format!("\t{}\t", join(token, arity + delta));
+            let mismatched = matching.replacen(&old, &new, 1);
+            let findings = mztab_m::validate::all(&mismatched, &mztab_m::validate::Config::default(), &mztab_m::cv::NoTerms);
+            prop_assert!(
+                findings.iter().any(|f| f.code == Code::SmlListLength),
+                "mismatched length should trigger SmlListLength for {old} -> {new}"
+            );
+        }
+    }
 }
 
 #[test]

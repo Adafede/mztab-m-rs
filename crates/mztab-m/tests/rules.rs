@@ -429,6 +429,10 @@ fn cases() -> Vec<(Code, Vec<u8>)> {
             d().cell(sme, 1, "spectra_ref", "ms_run[1]:scan=5").bytes(),
         ),
         (
+            Code::SmlListLength,
+            d().cell(sml, 1, "chemical_formula", "C6H12O6").bytes(),
+        ),
+        (
             Code::TermValueType,
             d().cell(sme, 1, "ms_level", "[MS, MS:1000511, ms level, two]")
                 .bytes(),

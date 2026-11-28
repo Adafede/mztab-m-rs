@@ -1,11 +1,13 @@
 //! Small molecule summary (`SML`) row validation.
 
 use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 
 use super::row::{Positions, Rows, duplicates, refs};
 use crate::diag::code::Code;
 use crate::diag::finding::Detail;
 use crate::diag::severity::Severity;
+use crate::model::List;
 use crate::model::document::MzTab;
 use crate::model::rows::SmlRow;
 use crate::model::table::{Column, Header, SmfId, SmlColumn};
@@ -148,7 +150,41 @@ fn check_row(row: &SmlRow<'_>, ctx: &SmlCtx, r: &mut Rows<'_, '_, '_>) {
         r.valid_list(cell, col);
     }
     check_masses_and_conf(row, ctx, r);
+    check_list_lengths(row, c, r);
     check_reliability_and_refs(row, ctx, r);
+}
+
+fn list_len<T>(cell: &Cell<'_, List<'_, T>>) -> Option<usize> {
+    cell.value().map(Vec::len)
+}
+
+fn check_list_lengths(row: &SmlRow<'_>, c: &SmlCols, r: &mut Rows<'_, '_, '_>) {
+    let expected = match &row.database_identifier {
+        Cell::Value(items) => items.len(),
+        Cell::Null => 0,
+        Cell::Invalid(_) => return,
+    };
+    for (len, col) in [
+        (list_len(&row.chemical_formula), c.chemical_formula),
+        (list_len(&row.smiles), c.smiles),
+        (list_len(&row.inchi), c.inchi),
+        (list_len(&row.chemical_name), c.chemical_name),
+        (list_len(&row.uri), c.uri),
+        (
+            list_len(&row.theoretical_neutral_mass),
+            c.theoretical_neutral_mass,
+        ),
+    ] {
+        if let Some(found) = len
+            && found != expected
+        {
+            r.add(
+                Code::SmlListLength,
+                col,
+                label(alloc::format!("{found} items, expected {expected}")),
+            );
+        }
+    }
 }
 
 fn check_masses_and_conf(row: &SmlRow<'_>, ctx: &SmlCtx, r: &mut Rows<'_, '_, '_>) {
