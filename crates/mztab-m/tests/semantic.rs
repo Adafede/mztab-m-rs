@@ -334,3 +334,26 @@ fn parameter_study_variables_are_semantically_checked() {
         "Parameter study_variable should be checked against TermLookup: {findings:?}"
     );
 }
+
+#[test]
+fn parameter_study_variable_checks_undeclared_cv_and_obsolete_term() {
+    let text = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "MTD\tcv[1]-label\tMS\n",
+        "MTD\tstudy_variable_group[1]\t[,,G,]\n",
+        "MTD\tstudy_variable_group[1]-datatype\tParameter\n",
+        "MTD\tstudy_variable_group[1]-study_variable_refs\tstudy_variable[1]|study_variable[2]\n",
+        "MTD\tstudy_variable[1]\t[OTHER, MS:1000031, instrument model, ]\n",
+        "MTD\tstudy_variable[2]\t[MS, MS:1009999, old term, ]\n",
+    );
+    let model = parse(text).mztab;
+    let findings = validate::semantic(&model, &Config::default(), &Mini);
+    assert!(
+        findings.iter().any(|f| f.code == Code::CvUndeclared),
+        "expected CvUndeclared for undeclared CV in Parameter study_variable: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.code == Code::ObsoleteTerm),
+        "expected ObsoleteTerm for obsolete term in Parameter study_variable: {findings:?}"
+    );
+}

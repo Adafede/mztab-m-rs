@@ -1435,3 +1435,40 @@ fn bare_spectra_ref_and_signed_charge_round_trip() {
         bad.findings
     );
 }
+
+#[test]
+fn json_tsv_roundtrip_nan_opt_and_comments() {
+    let input = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "MTD\tmzTab-ID\tRT-1\n",
+        "MTD\tms_run[1]-location\tfile:///a.mzML\n",
+        "COM\tfirst comment\n",
+        "\n",
+        "SFH\tSMF_ID\texp_mass_to_charge\tcharge\tretention_time_in_seconds\topt_global_note\n",
+        "SMF\t1\t100.25\t-1\tNaN\thello\n",
+        "\n",
+        "SEH\tSME_ID\texp_mass_to_charge\tcharge\tspectra_ref\trank\n",
+        "SME\t1\t100.25\t-2\tms_run[1]\t1\n",
+    );
+    let parsed_tsv = parse(input);
+    let json_text = json::to_string(&parsed_tsv.mztab).expect("to json");
+    let parsed_json = json::parse(&json_text);
+    assert!(
+        parsed_json.findings.is_empty(),
+        "{:?}",
+        parsed_json.findings
+    );
+    let canonical_tsv = mztab_m::to_canonical_string(&parsed_json.mztab, true).expect("to tsv");
+    assert_eq!(canonical_tsv, input, "TSV -> JSON -> TSV invariant");
+    let json_from_json = json::to_string(&parsed_json.mztab).expect("to json again");
+    let reparsed_json = json::parse(&json_from_json);
+    assert!(
+        reparsed_json.findings.is_empty(),
+        "{:?}",
+        reparsed_json.findings
+    );
+    assert_eq!(
+        reparsed_json.mztab, parsed_json.mztab,
+        "JSON -> model -> JSON invariant"
+    );
+}

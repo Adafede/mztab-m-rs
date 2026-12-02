@@ -77,3 +77,32 @@ fn converts_both_ways() {
         "unknown target format"
     );
 }
+
+#[test]
+fn validates_zero_charge_and_bare_spectra_ref() {
+    let zero_charge = BASE.replace(
+        "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t1\t",
+        "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t0\t",
+    );
+    assert!(
+        validate(&zero_charge, Vec::new(), None).contains("MZT-T040"),
+        "zero charge triggers MZT-T040"
+    );
+
+    let signed_and_bare = BASE
+        .replace(
+            "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t1\t",
+            "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t-1\t",
+        )
+        .replace(
+            "ms_run[1]:controllerType=0 controllerNumber=1 scan=200",
+            "ms_run[1]",
+        );
+    assert_eq!(validate(&signed_and_bare, Vec::new(), None), "[]");
+    let json = convert(&signed_and_bare, "json", None, false).expect("to json");
+    assert_eq!(
+        convert(&json, "tsv", Some("study.json".to_owned()), false).as_deref(),
+        Ok(signed_and_bare.as_str()),
+        "bare spectra_ref and signed charge round-trip"
+    );
+}

@@ -62,6 +62,26 @@ class Validate(unittest.TestCase):
         with self.assertRaises(TypeError):
             mztab_m.validate(3)
 
+    def test_charge_and_bare_spectra_ref(self):
+        zero_charge = BASE.replace(
+            "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t1\t",
+            "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t0\t",
+        )
+        self.assertEqual(
+            [f["code"] for f in mztab_m.validate(zero_charge)],
+            ["MZT-T040"],
+        )
+        signed_and_bare = BASE.replace(
+            "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t1\t",
+            "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t-1\t",
+        ).replace(
+            "ms_run[1]:controllerType=0 controllerNumber=1 scan=200",
+            "ms_run[1]",
+        )
+        self.assertEqual(mztab_m.validate(signed_and_bare), [])
+        roundtrip = mztab_m.convert(mztab_m.convert(signed_and_bare, "json"), "tsv")
+        self.assertEqual(roundtrip, signed_and_bare)
+
 
 class Convert(unittest.TestCase):
     def test_both_ways(self):

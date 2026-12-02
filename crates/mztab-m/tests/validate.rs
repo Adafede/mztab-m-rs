@@ -654,3 +654,38 @@ fn bare_ms_run_spectra_ref_validation() {
         "ms_run[1]: triggers TextCell: {colon_findings:?}"
     );
 }
+
+#[test]
+fn malformed_study_variable_and_ms_run_metadata() {
+    let sv_doc = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "MTD\tmzTab-ID\tSV-ERR\n",
+        "MTD\tms_run[1]-location\tnot a uri\n",
+        "MTD\tms_run[1]-instrument_ref\tinstrument[9]\n",
+        "MTD\tms_run[1]-hash\tdeadbeef\n",
+        "MTD\tstudy_variable[1]\tnot_a_param\n",
+        "MTD\tstudy_variable[3]\t[,,Group3,]\n",
+        "MTD\tstudy_variable_group[1]\t[,,Group,]\n",
+        "MTD\tstudy_variable_group[1]-datatype\tParameter\n",
+        "MTD\tstudy_variable_group[1]-study_variable_refs\tstudy_variable[1]|study_variable[99]\n",
+    );
+    let findings = validate::all(sv_doc, &Config::default(), &NoTerms);
+    for expected in [
+        Code::Uri,
+        Code::HashMethod,
+        Code::StudyVariableDatatype,
+        Code::IndexGap,
+        Code::StudyVariableGrouping,
+        Code::DanglingReference,
+    ] {
+        assert!(
+            findings.iter().any(|f| f.code == expected),
+            "expected {expected:?} in {findings:?}"
+        );
+    }
+    assert_eq!(
+        with(Code::DanglingReference, &findings).len(),
+        2,
+        "both instrument[9] and study_variable[99] dangle: {findings:?}"
+    );
+}

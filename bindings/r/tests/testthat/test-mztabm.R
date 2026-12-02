@@ -194,3 +194,27 @@ test_that("raw bytes, NAs, and empty format are handled strictly", {
   expect_error(validate(NA_character_), "one non-NA character string")
   expect_error(inspect(base, format = NA_character_), "non-NA")
 })
+
+test_that("charge zero, signed charge, and bare ms_run spectra_ref behave consistently", {
+  doc <- paste0(
+    c(
+      "MTD\tmzTab-version\t2.1.0-M",
+      "MTD\tms_run[1]-location\tfile:///a.mzML",
+      "",
+      "SFH\tSMF_ID\texp_mass_to_charge\tcharge",
+      "SMF\t1\t100.5\t0",
+      "",
+      "SEH\tSME_ID\texp_mass_to_charge\tcharge\tspectra_ref\trank",
+      "SME\t1\t100.5\t-1\tms_run[1]\t1"
+    ),
+    collapse = "\n"
+  )
+  doc <- paste0(doc, "\n")
+  findings <- validate(doc)
+  expect_true("MZT-T040" %in% findings$code)
+
+  valid_doc <- sub("SMF\t1\t100.5\t0", "SMF\t1\t100.5\t-2", doc, fixed = TRUE)
+  expect_false("MZT-T040" %in% validate(valid_doc)$code)
+  expect_false("MZT-T038" %in% validate(valid_doc)$code)
+  expect_equal(convert(convert(valid_doc, "json"), "tsv"), valid_doc)
+})
