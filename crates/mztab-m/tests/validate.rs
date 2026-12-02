@@ -576,3 +576,81 @@ fn sml_parallel_list_lengths() {
         "invalid database_identifier skips list-length check: {invalid_db_hits:?}"
     );
 }
+
+#[test]
+fn charge_rejects_zero_and_allows_signed_in_smf_and_sme() {
+    let feature_zero = BASE.replace(
+        "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t1\t",
+        "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t0\t",
+    );
+    let evidence_zero = BASE.replace(
+        "\t[M+H]1+\t181.0709\t1\t181.0707\t",
+        "\t[M+H]1+\t181.0709\t0\t181.0707\t",
+    );
+    assert_ne!(feature_zero, BASE, "SMF replacement must match");
+    assert_ne!(evidence_zero, BASE, "SME replacement must match");
+    for (label, doc) in [("SMF", feature_zero), ("SME", evidence_zero)] {
+        let findings = validate::all(&doc, &Config::default(), &NoTerms);
+        let hits = with(Code::ChargeZero, &findings);
+        assert_eq!(
+            hits.len(),
+            1,
+            "{label} charge=0 must emit MZT-T040: {findings:?}"
+        );
+    }
+
+    let signed = BASE
+        .replace(
+            "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t1\t",
+            "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t-1\t",
+        )
+        .replace(
+            "\t[M+H]1+\t181.0709\t1\t181.0707\t",
+            "\t[M+H]1+\t181.0709\t-2\t181.0707\t",
+        );
+    assert_ne!(signed, BASE, "signed replacement must match");
+    let signed_findings = validate::all(&signed, &Config::default(), &NoTerms);
+    assert!(
+        signed_findings.is_empty(),
+        "signed charges should validate cleanly: {signed_findings:?}"
+    );
+}
+
+#[test]
+fn bare_ms_run_spectra_ref_validation() {
+    let bare_ok = BASE.replace(
+        "ms_run[1]:controllerType=0 controllerNumber=1 scan=200",
+        "ms_run[1]",
+    );
+    let ok_findings = validate::all(&bare_ok, &Config::default(), &NoTerms);
+    assert!(
+        ok_findings.is_empty(),
+        "bare ms_run[1] skips nativeID format check: {ok_findings:?}"
+    );
+
+    let bare_dangling = BASE.replace(
+        "ms_run[1]:controllerType=0 controllerNumber=1 scan=200",
+        "ms_run[99]",
+    );
+    let dangling_findings = validate::all(&bare_dangling, &Config::default(), &NoTerms);
+    assert_eq!(
+        with(Code::DanglingReference, &dangling_findings).len(),
+        1,
+        "bare ms_run[99] triggers DanglingReference: {dangling_findings:?}"
+    );
+    assert!(
+        with(Code::SpectraRefFormat, &dangling_findings).is_empty(),
+        "bare ms_run[99] must not trigger SpectraRefFormat"
+    );
+
+    let trailing_colon = BASE.replace(
+        "ms_run[1]:controllerType=0 controllerNumber=1 scan=200",
+        "ms_run[1]:",
+    );
+    let colon_findings = validate::all(&trailing_colon, &Config::default(), &NoTerms);
+    assert_eq!(
+        with(Code::TextCell, &colon_findings).len(),
+        1,
+        "ms_run[1]: triggers TextCell: {colon_findings:?}"
+    );
+}

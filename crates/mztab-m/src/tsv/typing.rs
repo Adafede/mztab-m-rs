@@ -201,7 +201,7 @@ pub(super) fn spectra_ref<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Spe
         SpectraRefError::MsRun => (
             Code::ValueSyntax,
             0,
-            Detail::Expected("`ms_run[n]:` followed by a spectrum reference"),
+            Detail::Expected("`ms_run[n]` or `ms_run[n]:reference`"),
         ),
         SpectraRefError::Reference(t) => text_after_colon(raw, t),
     })

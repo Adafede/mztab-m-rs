@@ -545,3 +545,14 @@ fn canonical_string_matches_layout_variants() {
         "appended unknown metadata is written after layout metadata"
     );
 }
+
+#[test]
+fn bare_ms_run_spectra_ref_writes_canonically() {
+    let source = "SEH\tSME_ID\tspectra_ref\nSME\t1\tms_run[1]|ms_run[2]:scan=5\n";
+    let model = parse(source).mztab;
+    assert_eq!(
+        mztab_m::to_canonical_string(&model, false).as_deref(),
+        Ok(source),
+        "bare ms_run[1] and ms_run[2]:scan=5 render canonically"
+    );
+}

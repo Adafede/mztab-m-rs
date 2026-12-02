@@ -287,9 +287,15 @@ pub(super) fn cell_text(node: &Node<'_>, col: Col, at: &Path, tsv: &mut Tsv) -> 
                 item.get("ms_run").map(|n| &n.value),
                 item.get("reference").map(|n| &n.value),
             ) {
-                (Some(Value::Number(run)), Some(Value::String(reference))) => {
+                (Some(Value::Number(run)), ref_node) => {
                     let run = plain_int(run).unwrap_or_else(|| (*run).to_string());
-                    Some(format!("ms_run[{run}]:{reference}"))
+                    match ref_node {
+                        Some(Value::String(reference)) => {
+                            Some(format!("ms_run[{run}]:{reference}"))
+                        }
+                        Some(Value::Null) | None => Some(format!("ms_run[{run}]")),
+                        Some(_) => shape_error(tsv, here, "a spectra reference"),
+                    }
                 }
                 _ => shape_error(tsv, here, "a spectra reference"),
             })

@@ -66,8 +66,11 @@ impl Render for PublicationItem<'_> {
 impl Render for SpectraRef<'_> {
     fn render(&self, out: &mut Out<'_>) -> Result<(), WriteError> {
         out.display(&self.ms_run)?;
-        out.str(":")?;
-        out.str(self.reference.as_str())
+        if let Some(reference) = &self.reference {
+            out.str(":")?;
+            out.str(reference.as_str())?;
+        }
+        Ok(())
     }
 }
 

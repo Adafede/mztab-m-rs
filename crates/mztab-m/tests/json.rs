@@ -1400,3 +1400,38 @@ fn parse_bytes_reports_invalid_utf8_at_line_and_column() {
         multi.findings
     );
 }
+
+#[test]
+fn bare_spectra_ref_and_signed_charge_round_trip() {
+    let input = r#"{"metadata":{"mzTab-version":"2.1.0-M","mzTab-ID":"X","ms_run":[{"id":1,"location":"file:///a.mzML"},{"id":2,"location":"file:///b.mzML"}]},"smallMoleculeFeature":[{"smf_id":1,"exp_mass_to_charge":100.5,"charge":-2}],"smallMoleculeEvidence":[{"sme_id":1,"evidence_input_id":"1","exp_mass_to_charge":100.5,"charge":-1,"theoretical_mass_to_charge":100.5,"spectra_ref":[{"ms_run":1,"reference":null},{"ms_run":2},{"ms_run":1,"reference":"index=7"}],"identification_method":{"cv_label":null,"cv_accession":null,"name":"manual","value":null},"ms_level":{"cv_label":null,"cv_accession":null,"name":"ms2","value":null},"rank":1}]}"#;
+    let parsed = json::parse(input);
+    assert!(parsed.findings.is_empty(), "{:?}", parsed.findings);
+
+    let tsv = mztab_m::to_canonical_string(&parsed.mztab, false).expect("canonical tsv");
+    assert!(tsv.contains("\t-2\n"), "SMF signed charge: {tsv}");
+    assert!(
+        tsv.contains("\t-1\t100.5\tms_run[1]|ms_run[2]|ms_run[1]:index=7\t"),
+        "SME bare and referenced spectra_ref: {tsv}"
+    );
+
+    let out_json = json::to_string(&parsed.mztab).expect("json out");
+    assert!(
+        out_json.contains(
+            r#"[{"ms_run":1,"reference":null},{"ms_run":2,"reference":null},{"ms_run":1,"reference":"index=7"}]"#
+        ),
+        "bare spectra_ref writes reference:null: {out_json}"
+    );
+    let reparsed = json::parse(&out_json);
+    assert!(reparsed.findings.is_empty(), "{:?}", reparsed.findings);
+    assert_eq!(reparsed.mztab, parsed.mztab, "round-trips losslessly");
+
+    let bad = json::parse(
+        r#"{"smallMoleculeEvidence":[{"sme_id":1,"spectra_ref":[{"ms_run":1,"reference":42}]}]}"#,
+    );
+    assert!(
+        bad.findings.iter().any(|f| f.code == Code::JsonShape
+            && f.location == pointer("/smallMoleculeEvidence/0/spectra_ref/0")),
+        "non-string spectra_ref reference triggers JsonShape: {:?}",
+        bad.findings
+    );
+}

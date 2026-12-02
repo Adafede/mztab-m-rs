@@ -189,9 +189,9 @@ impl<'a> JsonWriter<'a> {
     fn try_spectra_refs(&mut self, text: &str) -> fmt::Result {
         let Some(refs) = text
             .split('|')
-            .map(|item| {
-                let (run, reference) = item.split_once(':')?;
-                Some((parse_ref(run, "ms_run")?, reference))
+            .map(|item| match item.split_once(':') {
+                Some((run, reference)) => Some((parse_ref(run, "ms_run")?, Some(reference))),
+                None => Some((parse_ref(item, "ms_run")?, None)),
             })
             .collect::<Option<Vec<_>>>()
         else {
@@ -199,7 +199,10 @@ impl<'a> JsonWriter<'a> {
         };
         self.write_array(&refs, |w, (n, reference)| {
             write!(w.out, "{{\"ms_run\":{n},\"reference\":")?;
-            w.str(reference)?;
+            match reference {
+                Some(reference) => w.str(reference)?,
+                None => w.raw("null")?,
+            }
             w.char('}')
         })
     }

@@ -171,7 +171,7 @@ fn check_row_tail(row: &SmeRow<'_>, ctx: &SmeCtx<'_, '_>, r: &mut Rows<'_, '_, '
     let c = &ctx.cols;
     let runs = &ctx.mztab.metadata.ms_run;
     sme_references(ctx.mztab, c, row, r);
-    r.valid(&row.charge, c.charge);
+    r.charge(&row.charge, c.charge);
     r.valid(&row.rank, c.rank);
     r.number(&row.exp_mass_to_charge, c.exp_mass_to_charge);
     r.number(
@@ -213,17 +213,20 @@ fn check_row_tail(row: &SmeRow<'_>, ctx: &SmeCtx<'_, '_>, r: &mut Rows<'_, '_, '
 fn sme_references(mztab: &MzTab<'_>, cols: &SmeCols, row: &SmeRow<'_>, r: &mut Rows<'_, '_, '_>) {
     let refs = row.spectra_ref.value().into_iter().flatten();
     for reference in refs.filter_map(Cell::value) {
+        let Some(ref_text) = &reference.reference else {
+            continue;
+        };
         let format = run_id_format(mztab, reference.ms_run);
         let Some(Param::Cv { accession, .. }) = format else {
             continue;
         };
-        if native_id_ok(accession.as_str(), reference.reference.as_str()) == Some(false) {
+        if native_id_ok(accession.as_str(), ref_text.as_str()) == Some(false) {
             r.add(
                 Code::SpectraRefFormat,
                 cols.spectra_ref,
                 label(alloc::format!(
                     "{} ({})",
-                    reference.reference.as_str(),
+                    ref_text.as_str(),
                     accession.as_str()
                 )),
             );

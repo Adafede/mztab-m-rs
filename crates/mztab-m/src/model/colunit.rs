@@ -77,7 +77,7 @@ impl fmt::Display for ColUnit<'_> {
 /// Why a string is not a spectra reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SpectraRefError {
-    /// It does not start with `ms_run[n]:` for a positive `n`.
+    /// It is neither `ms_run[n]` nor `ms_run[n]:reference` for a positive `n`.
     MsRun,
     /// The reference after the colon is not a valid [`Text`].
     Reference(TextError),
@@ -86,7 +86,7 @@ pub enum SpectraRefError {
 impl fmt::Display for SpectraRefError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MsRun => f.write_str("expected `ms_run[n]:`"),
+            Self::MsRun => f.write_str("expected `ms_run[n]` or `ms_run[n]:reference`"),
             Self::Reference(e) => write!(f, "bad spectrum reference: {e}"),
         }
     }
@@ -94,7 +94,7 @@ impl fmt::Display for SpectraRefError {
 
 impl core::error::Error for SpectraRefError {}
 
-/// One `ms_run[n]:{reference}` item of `spectra_ref`.
+/// One `ms_run[n]` or `ms_run[n]:{reference}` item of `spectra_ref`.
 ///
 /// Whether `reference` matches the run's `id_format` is a validator rule.
 ///
@@ -105,40 +105,62 @@ impl core::error::Error for SpectraRefError {}
 ///
 /// let r = SpectraRef::parse("ms_run[2]:index=7")?;
 /// assert_eq!(r.ms_run.get(), 2);
-/// assert_eq!(r.reference.as_str(), "index=7");
+/// assert_eq!(r.reference.as_ref().map(|t| t.as_str()), Some("index=7"));
 /// assert_eq!(r.to_string(), "ms_run[2]:index=7");
+///
+/// let bare = SpectraRef::parse("ms_run[1]")?;
+/// assert_eq!(bare.ms_run.get(), 1);
+/// assert_eq!(bare.reference, None);
+/// assert_eq!(bare.to_string(), "ms_run[1]");
 /// # Ok::<(), mztab_m::SpectraRefError>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SpectraRef<'a> {
-    /// The run that holds the spectrum.
+    /// The run that holds the spectrum (or identification).
     pub ms_run: MsRunId,
-    /// The spectrum's native id within the run.
-    pub reference: Text<'a>,
+    /// The spectrum's native id within the run, or `None` when no
+    /// fragmentation spectrum was used.
+    pub reference: Option<Text<'a>>,
 }
 
 impl<'a> SpectraRef<'a> {
-    /// Parses `ms_run[n]:{reference}`.
+    /// Parses `ms_run[n]` or `ms_run[n]:{reference}`.
     ///
     /// # Errors
     ///
     /// Returns a [`SpectraRefError`] if the run prefix or the reference is
     /// malformed.
     pub fn parse(text: &'a str) -> Result<Self, SpectraRefError> {
-        let (run, reference) = text.split_once("]:").ok_or(SpectraRefError::MsRun)?;
-        let ms_run = run
-            .strip_prefix("ms_run[")
-            .and_then(parse_index)
-            .and_then(MsRunId::new)
-            .ok_or(SpectraRefError::MsRun)?;
-        let reference = Text::new(reference).map_err(SpectraRefError::Reference)?;
-        Ok(Self { ms_run, reference })
+        let parse_run = |run: &str| {
+            run.strip_prefix("ms_run[")
+                .and_then(parse_index)
+                .and_then(MsRunId::new)
+                .ok_or(SpectraRefError::MsRun)
+        };
+        if let Some((run, reference)) = text.split_once("]:") {
+            let ms_run = parse_run(run)?;
+            let reference = Text::new(reference).map_err(SpectraRefError::Reference)?;
+            return Ok(Self {
+                ms_run,
+                reference: Some(reference),
+            });
+        }
+        let Some(run) = text.strip_suffix(']') else {
+            return Err(SpectraRefError::MsRun);
+        };
+        Ok(Self {
+            ms_run: parse_run(run)?,
+            reference: None,
+        })
     }
 }
 
 impl fmt::Display for SpectraRef<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.ms_run, self.reference)
+        match &self.reference {
+            Some(reference) => write!(f, "{}:{reference}", self.ms_run),
+            None => self.ms_run.fmt(f),
+        }
     }
 }
 
@@ -201,6 +223,10 @@ mod tests {
             "index=1",
             "ms_run[0]:x",
             "ms_run[01]:x",
+            "ms_run[0]",
+            "ms_run[01]",
+            "ms_run[1]x",
+            "ms_run[1]]",
             "run[1]:x",
             "ms_run[x]:y",
             "ms_run[]:y",
@@ -214,7 +240,7 @@ mod tests {
         );
         assert_eq!(
             SpectraRefError::MsRun.to_string(),
-            "expected `ms_run[n]:`",
+            "expected `ms_run[n]` or `ms_run[n]:reference`",
             "msg"
         );
         assert_eq!(
@@ -224,10 +250,20 @@ mod tests {
         );
         let ok = SpectraRef::parse("ms_run[12]:scan=3:x").expect("valid fixture");
         assert_eq!(
-            (ok.ms_run.get(), ok.reference.as_str()),
-            (12, "scan=3:x"),
+            (
+                ok.ms_run.get(),
+                ok.reference.as_ref().map(super::Text::as_str)
+            ),
+            (12, Some("scan=3:x")),
             "parts"
         );
         assert_eq!(ok.to_string(), "ms_run[12]:scan=3:x", "display");
+        let bare = SpectraRef::parse("ms_run[4]").expect("valid bare ms_run");
+        assert_eq!(
+            (bare.ms_run.get(), bare.reference.as_ref()),
+            (4, None),
+            "bare"
+        );
+        assert_eq!(bare.to_string(), "ms_run[4]", "bare display");
     }
 }

@@ -432,6 +432,7 @@ fn cases() -> Vec<(Code, Vec<u8>)> {
             Code::SmlListLength,
             d().cell(sml, 1, "chemical_formula", "C6H12O6").bytes(),
         ),
+        (Code::ChargeZero, d().cell(smf, 1, "charge", "0").bytes()),
         (
             Code::TermValueType,
             d().cell(sme, 1, "ms_level", "[MS, MS:1000511, ms level, two]")

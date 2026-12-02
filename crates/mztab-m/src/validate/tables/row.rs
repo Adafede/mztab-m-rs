@@ -92,6 +92,13 @@ impl Rows<'_, '_, '_> {
         }
     }
 
+    pub(super) fn charge(&mut self, cell: &Cell<'_, i32>, col: usize) {
+        self.valid(cell, col);
+        if cell.value() == Some(&0) {
+            self.add(Code::ChargeZero, col, Detail::None);
+        }
+    }
+
     pub(super) fn decimal_list(&mut self, cell: &Cell<'_, List<'_, Decimal<'_>>>, col: usize) {
         let bad_item = cell
             .value()

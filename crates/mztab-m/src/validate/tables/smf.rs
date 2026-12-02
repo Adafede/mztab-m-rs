@@ -119,7 +119,7 @@ fn check_row(row: &SmfRow<'_>, ctx: &SmfCtx, r: &mut Rows<'_, '_, '_>) {
     r.valid(&row.sme_id_ref_ambiguity_code, c.sme_id_ref_ambiguity_code);
     r.valid(&row.adduct_ion, c.adduct_ion);
     r.valid(&row.isotopomer, c.isotopomer);
-    r.valid(&row.charge, c.charge);
+    r.charge(&row.charge, c.charge);
     for (cell, col) in [
         (&row.exp_mass_to_charge, c.exp_mass_to_charge),
         (&row.retention_time_in_seconds, c.retention_time_in_seconds),

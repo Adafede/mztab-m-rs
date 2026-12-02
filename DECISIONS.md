@@ -1028,3 +1028,27 @@ place in `validate/` to change if you decide otherwise.
   `UO:0000221` dalton) resolve with matching names and non-obsolete status;
   files declaring a `cv[n]` for `UO` report `MZT-X010` against
   `releases/2026-10-12`.
+
+### D-080: Signed non-zero ion charge (`charge`) — PROPOSED
+
+- **Sources:** FREF (`smf-charge`, `sme-charge`) describes `charge` as
+  positive integers for both positive and negative polarity modes, whereas
+  JSCH types it as integer and four real-world corpus files (`MTBLS263`,
+  `msdial_*`) plus `jmzTab-m` emit/accept negative values (`-1`). Neutral `0`
+  has no defined polarity or m/z charge state for an observed/theoretical ion.
+- **Choice:** `SmfRow::charge` and `SmeRow::charge` keep `i32` so signed
+  charges parse losslessly without breaking corpus files, while SMF/SME row
+  validation rejects `0` with `MZT-T040` (`Code::ChargeZero`).
+- **Corpus check:** zero corpus files emit `charge = 0`.
+
+### D-081: Bare `ms_run[n]` in `SpectraRef` — PROPOSED
+
+- **Sources:** FREF (`sme-spectra_ref`) states that when no fragmentation
+  spectrum was used, `spectra_ref` should indicate the `ms_run` alone (e.g.,
+  `ms_run[1]`), and JSCH `SpectraReference.reference` allows `null`.
+- **Choice:** `SpectraRef::reference` is `Option<Text<'a>>`, parsing both
+  `ms_run[n]` (`None`) and `ms_run[n]:reference` (`Some(...)`), while still
+  rejecting trailing empty `ms_run[n]:`. Semantic/structural checks verify the
+  referenced `ms_run[n]` exists (`MZT-T017`) and skip `id_format` nativeID
+  checking (`MZT-T038`) when `reference` is `None`. JSON emits and accepts
+  `{"ms_run": n, "reference": null}` (or omitted `reference`) for bare runs.
