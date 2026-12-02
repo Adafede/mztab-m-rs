@@ -8,11 +8,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyBytes, PyDict, PyMapping, PyString};
 
 /// A Python `ValueError` for a bad argument or an unwritable document.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "a function for `map_err`, which passes the error by value"
-)]
-fn error(e: Error) -> PyErr {
+fn error(e: &Error) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
@@ -34,7 +30,7 @@ fn bytes(text: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
 fn format(given: Option<&str>, bytes: &[u8]) -> PyResult<Format> {
     given.map_or_else(
         || Ok(Format::sniff("", bytes)),
-        |f| f.parse::<Format>().map_err(error),
+        |f| f.parse::<Format>().map_err(|e| error(&e)),
     )
 }
 
@@ -60,12 +56,12 @@ fn validate<'py>(
     let format = self::format(format, &bytes)?;
     let parsed_layer = layer
         .parse::<Layer>()
-        .map_err(|_| error(Error::Layer(layer.to_owned())))?;
+        .map_err(|_| error(&Error::Layer(layer.to_owned())))?;
     let mut settings = Settings::default().layer(parsed_layer);
     if let Some(map) = severities {
         for item in map.items()?.iter() {
             let (code, level) = item.extract::<(String, String)>()?;
-            settings = settings.set_code(&code, &level).map_err(error)?;
+            settings = settings.set_code(&code, &level).map_err(|e| error(&e))?;
         }
     }
     let obos: Vec<String> = match vocabularies {
@@ -115,8 +111,8 @@ fn convert(
 ) -> PyResult<String> {
     let bytes = bytes(text)?;
     let from = self::format(format, &bytes)?;
-    let to = to.parse::<Format>().map_err(error)?;
-    mztab_m_api::convert(&bytes, from, to, lossy).map_err(error)
+    let to = to.parse::<Format>().map_err(|e| error(&e))?;
+    mztab_m_api::convert(&bytes, from, to, lossy).map_err(|e| error(&e))
 }
 
 /// The canonical form of a document, in its own format.
@@ -125,7 +121,7 @@ fn convert(
 fn canonical(text: &Bound<'_, PyAny>, format: Option<&str>) -> PyResult<String> {
     let bytes = bytes(text)?;
     let format = self::format(format, &bytes)?;
-    mztab_m_api::convert(&bytes, format, format, false).map_err(error)
+    mztab_m_api::convert(&bytes, format, format, false).map_err(|e| error(&e))
 }
 
 /// A summary of a document: version, profile, element counts, rows per
