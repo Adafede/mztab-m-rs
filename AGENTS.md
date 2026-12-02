@@ -67,7 +67,7 @@ Golden files are rewritten with `BLESS=1`; see the README in each
 - No panics on input: `unwrap_used`, `panic`, `indexing_slicing` are denied.
 - 100% line coverage is a ratchet; do not lower `COVERAGE_FAIL_UNDER_LINES`
   in `mk.local`.
-- `mk` and `mk.versions` come from the rusti-graben template. Put
+- `mk`, `mk.versions`, and `.mk/*` come from the rusti-graben template. Put
   repository-specific gates in `mk.local`.
 - Conventional Commits. Commits are GPG-signed by the user's config.
 - Never publish (crates.io, PyPI, CRAN), push, or create remotes without

@@ -37,6 +37,7 @@ mutants.out*/
 /bindings/python/python/mztab_m/*.pyd
 __pycache__/
 *.pyc
+*.py[cod]
 /bindings/r/src/Makevars
 /bindings/r/src/rust/target/
 /bindings/r/src/rust/crates/
