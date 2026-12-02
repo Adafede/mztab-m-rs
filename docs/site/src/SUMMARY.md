@@ -1,7 +1,6 @@
 # Summary
 
 - [Introduction](introduction.md)
-- [Status](status.md)
 - [Install](install.md)
 - [Quickstart (CLI)](quickstart.md)
 - [Using the Library (Rust)](library.md)

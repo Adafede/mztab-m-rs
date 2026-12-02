@@ -1,6 +1,6 @@
 > Provenance: progress log kept by the AI coding agent that built the
-> milestones in [PLAN.md](PLAN.md). For the current state of the project,
-> read [STATUS.md](../../STATUS.md) instead.
+> milestones in [PLAN.md](PLAN.md). For the current overview, read
+> [README.md](../../README.md).
 
 # Milestones
 

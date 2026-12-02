@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking. This project is early (see [STATUS.md](STATUS.md)), so
+Thanks for looking. This project is in early pre-`1.0` development, so
 outside eyes are worth a lot, and small contributions are as welcome as big
 ones.
 
@@ -13,9 +13,9 @@ ones.
 - **Review of [DECISIONS.md](DECISIONS.md).** Many entries are `PROPOSED` or
   `OPEN`: each is this project's reading of an ambiguous spot in the draft
   spec. If you know how the spec is meant to be read, say so in an issue.
-- **The jmzTab-m comparison.** `tests/oracle.rs` has no jmzTab-m outputs to
-  compare with yet. Running jmzTab-m over the corpus and explaining the
-  differences is the single biggest gap.
+- **The jmzTab-m comparison.** `crates/mztab-m/tests/oracle.rs` compares
+  structural/syntactic findings against the 23 committed jmzTab-m outputs;
+  semantic comparison (`jmztabm-cli -s`) remains future work.
 - **Bindings on other platforms.** The Python and R packages have mainly been
   tested on macOS arm64; Linux CI exists, Windows is untested.
 - **Other vocabularies** (UO, OBI, NCBITaxon, …), pinned and checked like

@@ -17,7 +17,7 @@ Read, write, validate, format, and convert
 > `mztab-m-rs` passes on every example file in the specification, but the target
 > draft (`2.1.0-M` at `e66c19e`) is unreleased, crates are not yet published on
 > crates.io, and several spec interpretations in [DECISIONS.md](DECISIONS.md)
-> await community review. See [STATUS.md](STATUS.md) for what is verified today.
+> await community review.
 
 ## Quickstart
 
@@ -105,8 +105,8 @@ for private vulnerability reports.
 | [`DECISIONS.md`](DECISIONS.md) | Recorded spec ambiguities and jmzTab-m deviations. |
 
 Most code and documents were written with AI coding agents directed by the
-maintainer; checks described in [STATUS.md](STATUS.md) were actually run, and
-agent-authored internal docs carry a provenance header ([AGENTS.md](AGENTS.md)).
+maintainer; agent-authored internal docs carry a provenance header
+([AGENTS.md](AGENTS.md)).
 
 </details>
 

@@ -254,7 +254,7 @@ JSON routes **through TSV text** in both directions (D-071):
   compile and pass tests on `wasm32-unknown-unknown`.
 - **Oracle:** `tests/oracle.rs` compares findings against the committed
   jmzTab-m outputs in `crates/mztab-m/tests/oracle/` (verified by
-  `oracle.yml`; [STATUS.md](../STATUS.md)).
+  `oracle.yml`).
 
 ## What it costs
 

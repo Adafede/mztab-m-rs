@@ -1,8 +1,7 @@
 # mztab-m (Python)
 
 **Status: prototype.** Builds from source and passes its tests on macOS
-(arm64) and Linux (`x86_64` in CI); not on PyPI, and Windows is untested. See
-[STATUS.md](https://github.com/Adafede/mztab-m-rs/blob/main/STATUS.md).
+(arm64) and Linux (`x86_64` in CI); not on PyPI, and Windows is untested.
 
 Read, validate, convert and inspect [mzTab-M](https://github.com/HUPO-PSI/mzTab-M)
 metabolomics files, as TSV or JSON, from Python. It is the Rust library

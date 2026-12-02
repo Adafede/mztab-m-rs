@@ -1,8 +1,7 @@
 # mztabm (R)
 
 **Status: prototype.** Installs from source and passes its tests on macOS
-(arm64) and Linux (`x86_64` in CI); not on CRAN, and Windows is untested. See
-[STATUS.md](https://github.com/Adafede/mztab-m-rs/blob/main/STATUS.md).
+(arm64) and Linux (`x86_64` in CI); not on CRAN, and Windows is untested.
 
 Read, validate, convert and inspect [mzTab-M](https://github.com/HUPO-PSI/mzTab-M)
 metabolomics files, as TSV or JSON, from R. It is the Rust library

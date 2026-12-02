@@ -53,5 +53,5 @@ read-only and the network is filtered, do this instead.
   (`cargo mutants --in-diff … --jobs 2 --timeout 240`).
 - Run `cargo fuzz` with `--target aarch64-apple-darwin` when the installed
   cargo-fuzz is an x86_64 build.
-- The jmzTab-m oracle needs a JDK 25 and a Maven download; it has never been
-  run (see [STATUS.md](../../STATUS.md)).
+- The jmzTab-m oracle workflow (`.github/workflows/oracle.yml`) needs a JDK 25
+  and a Maven download; committed outputs live in `crates/mztab-m/tests/oracle/`.

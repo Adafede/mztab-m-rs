@@ -9,8 +9,6 @@ here disagrees with a linked doc, the linked doc wins; fix this file.
 ## Read first
 
 - [README.md](README.md): what the project is, crate layout.
-- [STATUS.md](STATUS.md): what works, what is verified, known issues.
-  Keep it truthful when you change behaviour or verify something new.
 - [CONTRIBUTING.md](CONTRIBUTING.md): setup, gates, commit style, the rules
   for lint exceptions and spec decisions. They apply to agents too.
 - [docs/DESIGN.md](docs/DESIGN.md): architecture and its constraints.
