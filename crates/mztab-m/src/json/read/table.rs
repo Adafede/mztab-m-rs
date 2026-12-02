@@ -175,7 +175,7 @@ fn push_array_columns(
     len: usize,
     tsv: &Tsv,
 ) {
-    let ids = tsv.ids.get(array.element).cloned().unwrap_or_default();
+    let ids = tsv.ids.get(array.element).map_or(&[][..], Vec::as_slice);
     for p in 0..len {
         let id = ids
             .get(p)

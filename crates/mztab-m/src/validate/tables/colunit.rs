@@ -1,13 +1,13 @@
 //! `colunit-*` validation against table headers.
 
-use alloc::string::ToString as _;
+use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use crate::diag::code::Code;
 use crate::meta::key::MtdKey;
 use crate::model::colunit::ColUnit;
 use crate::model::document::MzTab;
-use crate::model::table::{Column, Table};
+use crate::model::table::Table;
 use crate::validate::label;
 use crate::validate::report::{Report, Site};
 use crate::value::cell::Cell;
@@ -48,13 +48,7 @@ fn check_table<S: core::fmt::Display, R>(
         .header
         .columns
         .iter()
-        .map(|c| match c {
-            Column::Stable(s) => s.to_string(),
-            Column::Abundance(a) => a.to_string(),
-            Column::IdConfidence(i) => i.to_string(),
-            Column::Opt(o) => o.to_string(),
-            Column::Unknown(raw) => raw.as_str().into(),
-        })
+        .map(ToString::to_string)
         .collect();
     for (nth, unit) in units.iter().enumerate() {
         let Some(ColUnit { column, .. }) = unit.value() else {

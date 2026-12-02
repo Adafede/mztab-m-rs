@@ -48,11 +48,8 @@ pub(super) fn header_line<S: fmt::Display>(
     for column in &header.columns {
         out.str("\t")?;
         match column {
-            Column::Stable(s) => out.display(s)?,
-            Column::Abundance(a) => out.display(a)?,
-            Column::IdConfidence(i) => out.display(i)?,
-            Column::Opt(o) => out.display(o)?,
             Column::Unknown(raw) => out.checked(raw.as_str())?,
+            other => out.display(other)?,
         }
     }
     Ok(())

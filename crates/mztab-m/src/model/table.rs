@@ -55,6 +55,18 @@ pub enum Column<'a, S> {
     Unknown(Raw<'a>),
 }
 
+impl<S: fmt::Display> fmt::Display for Column<'_, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stable(s) => s.fmt(f),
+            Self::Abundance(a) => a.fmt(f),
+            Self::IdConfidence(i) => i.fmt(f),
+            Self::Opt(o) => o.fmt(f),
+            Self::Unknown(raw) => f.write_str(raw.as_str()),
+        }
+    }
+}
+
 /// The kind of an `abundance_*` column and the element it refers to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AbundanceColumn {
@@ -270,9 +282,11 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::{AbundanceColumn, OptColumn, OptTarget, SmeColumn, SmfColumn, SmlColumn, SmlId};
-    use crate::id::{AssayId, MsRunId, StudyVariableId};
-    use crate::value::text::Text;
+    use super::{
+        AbundanceColumn, Column, OptColumn, OptTarget, SmeColumn, SmfColumn, SmlColumn, SmlId,
+    };
+    use crate::id::{AssayId, IdConfidenceMeasureId, MsRunId, StudyVariableId};
+    use crate::value::text::{Raw, Text};
     use alloc::string::ToString as _;
 
     #[test]
@@ -341,5 +355,35 @@ mod tests {
             );
         }
         assert_eq!(SmlId(4).to_string(), "4", "row id");
+        let id_conf = IdConfidenceMeasureId::new(4).expect("valid fixture");
+        assert_eq!(
+            Column::Stable(SmlColumn::SmlId).to_string(),
+            "SML_ID",
+            "stable column display"
+        );
+        assert_eq!(
+            Column::<SmlColumn>::Abundance(AbundanceColumn::Assay(assay)).to_string(),
+            "abundance_assay[1]",
+            "abundance column display"
+        );
+        assert_eq!(
+            Column::<SmeColumn>::IdConfidence(id_conf).to_string(),
+            "id_confidence_measure[4]",
+            "id_confidence column display"
+        );
+        assert_eq!(
+            Column::<SmlColumn>::Opt(OptColumn {
+                target: OptTarget::Global,
+                name,
+            })
+            .to_string(),
+            "opt_global_cv_MS:1002217_decoy_peptide",
+            "opt column display"
+        );
+        assert_eq!(
+            Column::<SmlColumn>::Unknown(Raw::new("custom_col")).to_string(),
+            "custom_col",
+            "unknown column display"
+        );
     }
 }
