@@ -11,7 +11,7 @@ use super::emit::{
     CellBad, cell_ambiguity, cell_decimal, cell_int, cell_list_decimal, cell_list_ids,
     cell_list_text, cell_param, cell_raw_text, cell_spectra_refs, cell_text,
 };
-use super::{ReadCx, items};
+use super::{LazyPath, ReadCx, items};
 use crate::diag::code::Code;
 use crate::diag::finding::{Detail, Finding};
 use crate::diag::location::Path;
@@ -67,21 +67,18 @@ fn row_key(schema: &RowSchema, key: &str) -> Option<Key> {
 /// Non-generic column metadata needed during row decoding and error location.
 enum ColKind<'a> {
     Stable(&'static str),
-    Array { json_key: &'static str, pos: usize },
-    DupArray { json_key: &'static str, pos: usize },
+    Array {
+        array_idx: usize,
+        json_key: &'static str,
+        pos: usize,
+    },
+    DupArray {
+        array_idx: usize,
+        json_key: &'static str,
+        pos: usize,
+    },
     Opt(&'a str),
     InvalidOpt(&'a str),
-}
-
-fn array_item<'a>(
-    by_key: &BTreeMap<&str, &'a Node<'a>>,
-    json_key: &str,
-    pos: usize,
-) -> Option<&'a Node<'a>> {
-    match by_key.get(json_key).map(|n| &n.value) {
-        Some(Value::Array(arr)) => arr.get(pos),
-        _ => None,
-    }
 }
 
 /// Reads all present JSCH tables into `mztab`.
@@ -228,7 +225,7 @@ trait RowBuilder {
         col_idx: usize,
         node: Option<&Node<'_>>,
         is_last: bool,
-        at: &Path,
+        at: LazyPath<'_>,
         findings: &mut Vec<Finding>,
     ) -> Result<(), CellBad>;
     fn push_number(&mut self, cell: Cell<'static, Decimal<'static>>);
@@ -244,14 +241,21 @@ struct TypedRowBuilder<'r, S: 'static, R, F> {
 
 impl<S: Copy + 'static, R: TypedRow, F> RowBuilder for TypedRowBuilder<'_, S, R, F>
 where
-    F: Fn(&mut R, S, Option<&Node<'_>>, bool, &Path, &mut Vec<Finding>) -> Result<(), CellBad>,
+    F: Fn(
+        &mut R,
+        S,
+        Option<&Node<'_>>,
+        bool,
+        LazyPath<'_>,
+        &mut Vec<Finding>,
+    ) -> Result<(), CellBad>,
 {
     fn set_stable(
         &mut self,
         col_idx: usize,
         node: Option<&Node<'_>>,
         is_last: bool,
-        at: &Path,
+        at: LazyPath<'_>,
         findings: &mut Vec<Finding>,
     ) -> Result<(), CellBad> {
         self.stable_cols
@@ -359,7 +363,7 @@ fn prepare_table<'a>(
 }
 
 type SetStableFn<S, R> =
-    fn(&mut R, S, Option<&Node<'_>>, bool, &Path, &mut Vec<Finding>) -> Result<(), CellBad>;
+    fn(&mut R, S, Option<&Node<'_>>, bool, LazyPath<'_>, &mut Vec<Finding>) -> Result<(), CellBad>;
 
 fn read_one_table<S: Copy + PartialEq + 'static, R: TypedRow>(
     schema: &'static TableSchema<S>,
@@ -490,10 +494,19 @@ fn fill_table_row(
         }
     }
 
+    let mut arrays: [Option<&[Node<'_>]>; 3] = [None; 3];
+    for (slot, key) in arrays.iter_mut().zip(&row_schema.array_keys) {
+        *slot = match by_key.get(key).map(|n| &n.value) {
+            Some(Value::Array(arr)) => Some(arr.as_slice()),
+            _ => None,
+        };
+    }
+
     let mut row_findings = Vec::new();
     let mut fill = RowFillCtx {
         here,
         by_key: &by_key,
+        arrays,
         by_opt: &by_opt,
         findings: &mut row_findings,
         builder,
@@ -507,7 +520,7 @@ fn fill_table_row(
             stable_idx += 1;
         }
         if let Some(bad_at) = fill_one_cell(col, idx, is_last, &mut fill) {
-            cx.report(Code::JsonText, &bad_at, Detail::None);
+            cx.report(Code::JsonText, &bad_at.to_path(), Detail::None);
             return false;
         }
     }
@@ -518,49 +531,87 @@ fn fill_table_row(
 struct RowFillCtx<'r, 'a> {
     here: &'r Path,
     by_key: &'r BTreeMap<&'a str, &'a Node<'a>>,
+    arrays: [Option<&'r [Node<'a>]>; 3],
     by_opt: &'r BTreeMap<&'a str, (u32, &'a Node<'a>)>,
     findings: &'r mut Vec<Finding>,
     builder: &'r mut dyn RowBuilder,
 }
 
-fn fill_one_cell(
+fn fail_at<T>(
+    res: Result<T, CellBad>,
+    cell_at: LazyPath<'_>,
+    mut push: impl FnMut(T),
+) -> Option<LazyPath<'_>> {
+    match res {
+        Ok(v) => {
+            push(v);
+            None
+        }
+        Err(CellBad) => Some(cell_at),
+    }
+}
+
+fn fill_one_cell<'r>(
     col: &ColKind<'_>,
     stable_idx: usize,
     is_last: bool,
-    ctx: &mut RowFillCtx<'_, '_>,
-) -> Option<Path> {
+    ctx: &mut RowFillCtx<'r, '_>,
+) -> Option<LazyPath<'r>> {
     match col {
         ColKind::Stable(json_key) => {
             let val = ctx.by_key.get(json_key).copied();
-            let cell_at = ctx.here.clone().key(*json_key);
+            let cell_at = LazyPath::Key(ctx.here, json_key);
             ctx.builder
-                .set_stable(stable_idx, val, is_last, &cell_at, ctx.findings)
+                .set_stable(stable_idx, val, is_last, cell_at, ctx.findings)
                 .err()
                 .map(|_| cell_at)
         }
-        ColKind::Array { json_key, pos } => {
-            let item = array_item(ctx.by_key, json_key, *pos);
-            let cell_at = ctx.here.clone().key(*json_key).index(u32_of(*pos));
-            cell_decimal(item, is_last, &cell_at, ctx.findings)
-                .map(|c| ctx.builder.push_number(c))
-                .err()
-                .map(|_| cell_at)
+        ColKind::Array {
+            array_idx,
+            json_key,
+            pos,
+        } => {
+            let item = ctx
+                .arrays
+                .get(*array_idx)
+                .and_then(|arr| arr.and_then(|slice| slice.get(*pos)));
+            let cell_at = LazyPath::Index(ctx.here, json_key, u32_of(*pos));
+            fail_at(
+                cell_decimal(item, is_last, cell_at, ctx.findings),
+                cell_at,
+                |c| {
+                    ctx.builder.push_number(c);
+                },
+            )
         }
-        ColKind::DupArray { json_key, pos } => {
-            let item = array_item(ctx.by_key, json_key, *pos);
-            let cell_at = ctx.here.clone().key(*json_key).index(u32_of(*pos));
-            cell_raw_text(item, is_last, &cell_at, ctx.findings)
-                .map(|r| ctx.builder.push_unknown(r))
-                .err()
-                .map(|_| cell_at)
+        ColKind::DupArray {
+            array_idx,
+            json_key,
+            pos,
+        } => {
+            let item = ctx
+                .arrays
+                .get(*array_idx)
+                .and_then(|arr| arr.and_then(|slice| slice.get(*pos)));
+            let cell_at = LazyPath::Index(ctx.here, json_key, u32_of(*pos));
+            fail_at(
+                cell_raw_text(item, is_last, cell_at, ctx.findings),
+                cell_at,
+                |r| {
+                    ctx.builder.push_unknown(r);
+                },
+            )
         }
         ColKind::Opt(ident) => {
             if let Some((opt_idx, opt)) = ctx.by_opt.get(ident).copied() {
-                let cell_at = ctx.here.clone().key("opt").index(opt_idx).key("value");
-                cell_text(opt.get("value"), is_last, &cell_at, ctx.findings)
-                    .map(|c| ctx.builder.push_opt(c))
-                    .err()
-                    .map(|_| cell_at)
+                let cell_at = LazyPath::OptValue(ctx.here, opt_idx);
+                fail_at(
+                    cell_text(opt.get("value"), is_last, cell_at, ctx.findings),
+                    cell_at,
+                    |c| {
+                        ctx.builder.push_opt(c);
+                    },
+                )
             } else {
                 ctx.builder.push_opt(Cell::Null);
                 None
@@ -568,11 +619,14 @@ fn fill_one_cell(
         }
         ColKind::InvalidOpt(ident) => {
             if let Some((opt_idx, opt)) = ctx.by_opt.get(ident).copied() {
-                let cell_at = ctx.here.clone().key("opt").index(opt_idx).key("value");
-                cell_raw_text(opt.get("value"), is_last, &cell_at, ctx.findings)
-                    .map(|r| ctx.builder.push_unknown(r))
-                    .err()
-                    .map(|_| cell_at)
+                let cell_at = LazyPath::OptValue(ctx.here, opt_idx);
+                fail_at(
+                    cell_raw_text(opt.get("value"), is_last, cell_at, ctx.findings),
+                    cell_at,
+                    |r| {
+                        ctx.builder.push_unknown(r);
+                    },
+                )
             } else {
                 ctx.builder.push_unknown(Raw::new(crate::value::NULL));
                 None
@@ -659,13 +713,21 @@ fn infer_columns<'a>(
                                     arr_idx,
                                     NonZeroU32::new(id).unwrap_or(NonZeroU32::MIN),
                                 ));
-                                kinds.push(ColKind::Array { json_key, pos });
+                                kinds.push(ColKind::Array {
+                                    array_idx: arr_idx,
+                                    json_key,
+                                    pos,
+                                });
                             } else {
                                 cx.report(Code::DuplicateColumn, at, Detail::None);
                                 header_cols.push(HeaderToken::Unknown(Raw::owned(format!(
                                     "{prefix}[{id}]"
                                 ))));
-                                kinds.push(ColKind::DupArray { json_key, pos });
+                                kinds.push(ColKind::DupArray {
+                                    array_idx: arr_idx,
+                                    json_key,
+                                    pos,
+                                });
                             }
                         }
                     }
@@ -776,7 +838,7 @@ fn set_sml_stable(
     c: SmlColumn,
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<(), CellBad> {
     match c {
@@ -818,7 +880,7 @@ fn set_smf_stable(
     c: SmfColumn,
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<(), CellBad> {
     match c {
@@ -853,7 +915,7 @@ fn set_sme_stable(
     c: SmeColumn,
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<(), CellBad> {
     match c {

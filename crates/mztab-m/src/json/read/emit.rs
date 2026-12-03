@@ -6,7 +6,7 @@ use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::str::FromStr;
 
-use super::{ReadCx, items, reanchor_findings, shape_error, type_into};
+use super::{LazyPath, ReadCx, items, reanchor_findings, shape_error, type_into};
 use crate::diag::code::Code;
 use crate::diag::finding::{Detail, Finding};
 use crate::diag::location::{Location, Path};
@@ -38,18 +38,18 @@ pub(super) fn has_bad_tsv_chars(text: &str, ends_line: bool) -> bool {
     text.contains(['\t', '\n']) || (ends_line && text.ends_with('\r'))
 }
 
-fn push_shape(findings: &mut Vec<Finding>, at: &Path, expected: &'static str) {
+fn push_shape(findings: &mut Vec<Finding>, at: LazyPath<'_>, expected: &'static str) {
     findings.push(Finding::new(
         Code::JsonShape,
-        Location::Json(at.clone()),
+        Location::Json(at.to_path()),
         Detail::Expected(expected),
     ));
 }
 
-fn push_text(findings: &mut Vec<Finding>, at: &Path) {
+fn push_text(findings: &mut Vec<Finding>, at: LazyPath<'_>) {
     findings.push(Finding::new(
         Code::JsonText,
-        Location::Json(at.clone()),
+        Location::Json(at.to_path()),
         Detail::None,
     ));
 }
@@ -57,7 +57,7 @@ fn push_text(findings: &mut Vec<Finding>, at: &Path) {
 /// Decodes a `Parameter` JSON object directly into an owned [`Param`].
 pub(super) fn read_param(
     node: &Node<'_>,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Option<Param<'static>> {
     let str_field = |key: &str| -> Result<Option<&str>, ()> {
@@ -168,7 +168,7 @@ pub(super) fn read_meta_field(
             }
         }
         (Value::Object(_), Shape::Param | Shape::Indexed) => {
-            if let Some(p) = read_param(node, at, &mut cx.findings) {
+            if let Some(p) = read_param(node, LazyPath::Exact(at), &mut cx.findings) {
                 let val = match shape {
                     Shape::Param => MtdValue::Param(Cell::Value(p)),
                     _ => MtdValue::ParamList(Cell::Value(alloc::vec![Cell::Value(p)])),
@@ -177,7 +177,7 @@ pub(super) fn read_meta_field(
             }
         }
         (Value::Object(_), Shape::TextOrParam) => {
-            if let Some(p) = read_param(node, at, &mut cx.findings) {
+            if let Some(p) = read_param(node, LazyPath::Exact(at), &mut cx.findings) {
                 insert_mtd_string(key, &p.to_string(), at, meta, cx);
             }
         }
@@ -245,7 +245,7 @@ fn read_meta_params(
                 collected.push(ItemKind::Str(s.as_ref()));
             }
             Value::Object(_) => {
-                if let Some(p) = read_param(item, here, &mut cx.findings) {
+                if let Some(p) = read_param(item, LazyPath::Exact(here), &mut cx.findings) {
                     collected.push(ItemKind::Obj(p));
                 } else {
                     aborted = true;
@@ -374,7 +374,7 @@ fn read_meta_refs(
                     ),
             ),
             _ => {
-                push_shape(findings, here, "an integer");
+                push_shape(findings, LazyPath::Exact(here), "an integer");
                 return MetaScanItem::Error;
             }
         }
@@ -424,10 +424,10 @@ fn build_ref_cells<
         let cell = match item {
             RefItem::Null => Cell::Null,
             RefItem::Id(id) => Cell::Value(I::from(*id)),
-            RefItem::BadNum(s) => type_into(s, at, findings, |tcx, raw| {
+            RefItem::BadNum(s) => type_into(s, LazyPath::Exact(at), findings, |tcx, raw| {
                 typing::reference::<I>(tcx, raw, expected)
             }),
-            RefItem::Str(s) => type_into(s, at, findings, |tcx, raw| {
+            RefItem::Str(s) => type_into(s, LazyPath::Exact(at), findings, |tcx, raw| {
                 typing::reference::<I>(tcx, raw, expected)
             }),
         };
@@ -465,7 +465,7 @@ fn read_meta_publications(
                     }
                     (Some(kind), Some(acc)) => parsed.push(PubRaw::Pair(kind, acc)),
                     _ => {
-                        push_shape(findings, here, "a publication item");
+                        push_shape(findings, LazyPath::Exact(here), "a publication item");
                         return MetaScanItem::Error;
                     }
                 }
@@ -494,7 +494,7 @@ fn type_pub_item(
     at: &Path,
     findings: &mut Vec<Finding>,
 ) -> Cell<'static, PublicationItem<'static>> {
-    type_into(s, at, findings, |tcx, raw| {
+    type_into(s, LazyPath::Exact(at), findings, |tcx, raw| {
         typing::typed(
             tcx,
             raw,
@@ -533,7 +533,8 @@ pub(super) fn read_colunit_item(
                 shape_error::<()>(cx, &param_at, "a parameter");
                 return;
             };
-            let Some(param) = read_param(param_node, &param_at, &mut cx.findings) else {
+            let Some(param) = read_param(param_node, LazyPath::Exact(&param_at), &mut cx.findings)
+            else {
                 return;
             };
             if col_s.contains(['\t', '\n']) {
@@ -586,7 +587,7 @@ pub(super) fn plain_int(lexeme: &str) -> Option<String> {
         }
         int
     } else {
-        p.as_str()
+        p.as_ref()
     };
     Some(if int == "-0" {
         "0".to_string()
@@ -603,12 +604,12 @@ pub(super) fn parse_positive_int(lexeme: &str) -> Option<u32> {
 }
 
 /// A JSON number in plain decimal notation (`mzTab` forbids exponents): `1.5e3` -> `1500`.
-pub(super) fn plain(lexeme: &str) -> String {
+pub(super) fn plain(lexeme: &str) -> Cow<'_, str> {
     let Some((mantissa, exponent)) = lexeme.split_once(['e', 'E']) else {
-        return lexeme.to_string();
+        return Cow::Borrowed(lexeme);
     };
     let Ok(exponent) = exponent.parse::<i64>() else {
-        return lexeme.to_string();
+        return Cow::Borrowed(lexeme);
     };
     let (sign, mantissa) = mantissa
         .strip_prefix('-')
@@ -616,14 +617,14 @@ pub(super) fn plain(lexeme: &str) -> String {
     let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let digits = format!("{int}{frac}");
     if digits.bytes().all(|b| b == b'0') {
-        return format!("{sign}0");
+        return Cow::Owned(format!("{sign}0"));
     }
     let point = i64::try_from(int.len())
         .unwrap_or(i64::MAX)
         .saturating_add(exponent);
     let len = i64::try_from(digits.len()).unwrap_or(i64::MAX);
     if point < -1000 || point.saturating_sub(len) > 1000 {
-        return lexeme.to_string();
+        return Cow::Borrowed(lexeme);
     }
     let (int, frac) = if point <= 0 {
         let zeros = "0".repeat(usize::try_from(-point).unwrap_or(0));
@@ -639,9 +640,9 @@ pub(super) fn plain(lexeme: &str) -> String {
     let int = int.trim_start_matches('0');
     let int = if int.is_empty() { "0" } else { int };
     if frac.is_empty() {
-        format!("{sign}{int}")
+        Cow::Owned(format!("{sign}{int}"))
     } else {
-        format!("{sign}{int}.{frac}")
+        Cow::Owned(format!("{sign}{int}.{frac}"))
     }
 }
 
@@ -658,7 +659,7 @@ fn check_row_string(s: &str, is_last: bool) -> Result<&str, CellBad> {
 pub(super) fn cell_text(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Cell<'static, Text<'static>>, CellBad> {
     let Some(node) = node else {
@@ -681,7 +682,7 @@ pub(super) fn cell_text(
 pub(super) fn cell_raw_text(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Raw<'static>, CellBad> {
     let Some(node) = node else {
@@ -690,7 +691,7 @@ pub(super) fn cell_raw_text(
     match &node.value {
         Value::Null => Ok(Raw::new(NULL)),
         Value::String(s) => Ok(Raw::owned(check_row_string(s, is_last)?.to_string())),
-        Value::Number(n) => Ok(Raw::owned(plain(n))),
+        Value::Number(n) => Ok(Raw::owned(plain(n).into_owned())),
         _ => {
             push_shape(findings, at, "a string");
             Ok(Raw::new(NULL))
@@ -701,7 +702,7 @@ pub(super) fn cell_raw_text(
 pub(super) fn cell_decimal(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Cell<'static, Decimal<'static>>, CellBad> {
     let Some(node) = node else {
@@ -724,7 +725,7 @@ pub(super) fn cell_decimal(
 pub(super) fn cell_param(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Cell<'static, Param<'static>>, CellBad> {
     let Some(node) = node else {
@@ -747,7 +748,7 @@ pub(super) fn cell_param(
 pub(super) fn cell_ambiguity(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Cell<'static, AmbiguityCode>, CellBad> {
     let Some(node) = node else {
@@ -760,7 +761,7 @@ pub(super) fn cell_ambiguity(
             Ok(type_into(s, at, findings, typing::ambiguity))
         }
         Value::Number(n) => {
-            let s = plain_int(n).unwrap_or_else(|| plain(n));
+            let s = plain_int(n).map_or_else(|| plain(n), Cow::Owned);
             Ok(type_into(&s, at, findings, typing::ambiguity))
         }
         _ => {
@@ -789,7 +790,7 @@ fn prepare_int_input<'a>(
         Value::String(s) => IntInput::Str(check_row_string(s, is_last)?),
         Value::Number(n) => {
             if n.contains(['.', 'e', 'E']) {
-                IntInput::Num(Cow::Owned(plain_int(n).unwrap_or_else(|| plain(n))))
+                IntInput::Num(plain_int(n).map_or_else(|| plain(n), Cow::Owned))
             } else {
                 IntInput::Num(Cow::Borrowed(n))
             }
@@ -807,7 +808,7 @@ enum IntCell<'a> {
 fn prepare_int_cell<'a>(
     node: Option<&'a Node<'a>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<IntCell<'a>, CellBad> {
     match prepare_int_input(node, is_last)? {
@@ -824,7 +825,7 @@ fn prepare_int_cell<'a>(
 pub(super) fn cell_int<T: FromStr + crate::owned::IntoOwned<Owned = T> + 'static>(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Cell<'static, T>, CellBad> {
     match prepare_int_cell(node, is_last, at, findings)? {
@@ -844,13 +845,13 @@ enum RowListKind<'n> {
 }
 
 type RowListVisit<'v, 'n, 'a> =
-    &'v mut dyn FnMut(&'n Node<'a>, bool, &Path, &mut Vec<Finding>) -> bool;
+    &'v mut dyn FnMut(&'n Node<'a>, bool, LazyPath<'_>, &mut Vec<Finding>) -> bool;
 
 fn prepare_row_list<'n, 'a>(
     node: Option<&'n Node<'a>>,
     is_last: bool,
     expected: &'static str,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
     visit: RowListVisit<'_, 'n, 'a>,
 ) -> Result<RowListKind<'n>, CellBad> {
@@ -864,27 +865,29 @@ fn prepare_row_list<'n, 'a>(
             if items.is_empty() {
                 return Ok(RowListKind::Null);
             }
+            let base = at.to_path();
             let single = items.len() == 1;
             let last = items.len() - 1;
             let mut aborted = false;
             for (idx, item) in items.iter().enumerate() {
-                let item_at = at.clone().index(u32::try_from(idx).unwrap_or(u32::MAX));
+                let item_path = base.clone().index(u32::try_from(idx).unwrap_or(u32::MAX));
+                let item_at = LazyPath::Exact(&item_path);
                 if let Value::String(s) = &item.value {
                     if has_bad_tsv_chars(s, is_last && idx == last) {
                         return Err(CellBad);
                     }
                     if single && s == NULL {
-                        push_text(findings, &item_at);
+                        push_text(findings, item_at);
                         aborted = true;
                         continue;
                     }
                     if s.contains('|') {
-                        push_text(findings, &item_at);
+                        push_text(findings, item_at);
                         aborted = true;
                         continue;
                     }
                 }
-                if !visit(item, is_last && idx == last, &item_at, findings) {
+                if !visit(item, is_last && idx == last, item_at, findings) {
                     aborted = true;
                 }
             }
@@ -905,12 +908,12 @@ fn read_row_list<'n, 'a, T: crate::owned::IntoOwned<Owned = T> + 'static>(
     node: Option<&'n Node<'a>>,
     is_last: bool,
     expected: &'static str,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
     mut decode_item: impl FnMut(
         &'n Node<'a>,
         bool,
-        &Path,
+        LazyPath<'_>,
         &mut Vec<Finding>,
     ) -> Option<Cell<'static, T>>,
     parse_tsv_item: impl Fn(&mut typing::Cx<'_>, RawCell<'_>) -> Cell<'static, T>,
@@ -958,7 +961,7 @@ fn read_row_list<'n, 'a, T: crate::owned::IntoOwned<Owned = T> + 'static>(
 pub(super) fn cell_list_text(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Cell<'static, List<'static, Text<'static>>>, CellBad> {
     read_row_list(
@@ -984,7 +987,7 @@ pub(super) fn cell_list_text(
 pub(super) fn cell_list_decimal(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Cell<'static, List<'static, Decimal<'static>>>, CellBad> {
     read_row_list(
@@ -1010,7 +1013,7 @@ pub(super) fn cell_list_decimal(
 pub(super) fn cell_list_int(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Cell<'static, List<'static, u32>>, CellBad> {
     read_row_list(
@@ -1036,7 +1039,7 @@ pub(super) fn cell_list_int(
 pub(super) fn cell_list_ids<I>(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
     wrap: fn(u32) -> I,
 ) -> Result<Cell<'static, List<'static, I>>, CellBad> {
@@ -1047,7 +1050,7 @@ pub(super) fn cell_list_ids<I>(
 pub(super) fn cell_spectra_refs(
     node: Option<&Node<'_>>,
     is_last: bool,
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<Cell<'static, List<'static, SpectraRef<'static>>>, CellBad> {
     let Some(node) = node else {
@@ -1078,7 +1081,7 @@ pub(super) fn cell_spectra_refs(
 fn decode_spectra_ref_item(
     item: &Node<'_>,
     _item_last: bool,
-    item_at: &Path,
+    item_at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Option<Cell<'static, SpectraRef<'static>>> {
     enum Sr<'a> {
@@ -1135,7 +1138,7 @@ fn decode_spectra_ref_item(
 fn decode_spectra_ref_obj(
     run: &str,
     reference: Option<&str>,
-    item_at: &Path,
+    item_at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Cell<'static, SpectraRef<'static>> {
     if let Some(id) = parse_positive_int(run).and_then(MsRunId::from_index) {
@@ -1151,7 +1154,7 @@ fn decode_spectra_ref_obj(
                 if trimmed.len() != r.len() {
                     findings.push(Finding::new(
                         Code::CellWhitespace,
-                        Location::Json(item_at.clone()),
+                        Location::Json(item_at.to_path()),
                         Detail::None,
                     ));
                 }
@@ -1163,7 +1166,7 @@ fn decode_spectra_ref_obj(
                     Err(err) => {
                         findings.push(Finding::new(
                             Code::TextCell,
-                            Location::Json(item_at.clone()),
+                            Location::Json(item_at.to_path()),
                             Detail::Text(err),
                         ));
                         Cell::Invalid(Raw::owned(format!("ms_run[{}]:{r}", id.get())))

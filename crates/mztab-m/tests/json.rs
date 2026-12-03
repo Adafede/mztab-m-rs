@@ -2811,4 +2811,34 @@ fn gap09_json_opt_column_grammar() {
             .any(|c| matches!(c, Column::Opt(o) if o.name.as_str() == "A-z:0[1]")),
         "allowed characters become OptColumn"
     );
+
+    // Tab characters inside `abundance_assay` and a valid `opt` entry emit JsonText at exact pointer.
+    let bad_arr =
+        json::parse(r#"{"smallMoleculeSummary": [{"sml_id": 1, "abundance_assay": ["1\t2"]}]}"#);
+    assert!(
+        bad_arr.findings.iter().any(|f| {
+            f.code == Code::JsonText
+                && f.location == pointer("/smallMoleculeSummary/0/abundance_assay/0")
+        }),
+        "tab in abundance_assay reports JsonText at /0/abundance_assay/0: {:?}",
+        bad_arr.findings
+    );
+    let bad_opt_val = json::parse(
+        r#"{"smallMoleculeSummary": [{"sml_id": 1, "opt": [{"identifier": "global_note", "value": "a\tb"}]}]}"#,
+    );
+    assert!(
+        bad_opt_val.findings.iter().any(|f| {
+            f.code == Code::JsonText && f.location == pointer("/smallMoleculeSummary/0/opt/0/value")
+        }),
+        "tab in opt value reports JsonText at /0/opt/0/value: {:?}",
+        bad_opt_val.findings
+    );
+
+    // Description-only sample stays active during direct JSON metadata writing.
+    let desc_sample = parse("MTD\tsample[1]-description\tonly desc\n").mztab;
+    let desc_json = json::to_string(&desc_sample).expect("writable");
+    assert!(
+        desc_json.contains(r#""description":"only desc""#),
+        "description-only sample serialized: {desc_json}"
+    );
 }

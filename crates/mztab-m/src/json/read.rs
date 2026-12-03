@@ -42,13 +42,37 @@ impl ReadCx {
         at: &Path,
         f: impl FnOnce(&mut typing::Cx<'_>, RawCell<'a>) -> T,
     ) -> T::Owned {
-        type_into(text, at, &mut self.findings, f)
+        type_into(text, LazyPath::Exact(at), &mut self.findings, f)
     }
 }
 
-pub(super) fn reanchor_findings(at: &Path, raw: Vec<Finding>, out: &mut Vec<Finding>) {
+/// Deferred JSON pointer path so valid table cells avoid cloning `Vec<Segment>`.
+#[derive(Clone, Copy)]
+pub(super) enum LazyPath<'r> {
+    Exact(&'r Path),
+    Key(&'r Path, &'static str),
+    Index(&'r Path, &'static str, u32),
+    OptValue(&'r Path, u32),
+}
+
+impl LazyPath<'_> {
+    pub(super) fn to_path(self) -> Path {
+        match self {
+            Self::Exact(path) => path.clone(),
+            Self::Key(path, key) => path.clone().key(key),
+            Self::Index(path, key, idx) => path.clone().key(key).index(idx),
+            Self::OptValue(path, idx) => path.clone().key("opt").index(idx).key("value"),
+        }
+    }
+}
+
+pub(super) fn reanchor_findings(at: LazyPath<'_>, raw: Vec<Finding>, out: &mut Vec<Finding>) {
+    if raw.is_empty() {
+        return;
+    }
+    let path = at.to_path();
     for mut finding in raw {
-        finding.location = Location::Json(at.clone());
+        finding.location = Location::Json(path.clone());
         out.push(finding);
     }
 }
@@ -56,7 +80,7 @@ pub(super) fn reanchor_findings(at: &Path, raw: Vec<Finding>, out: &mut Vec<Find
 /// Runs a TSV cell typer on `text` and re-anchors every emitted finding to `at`.
 pub(super) fn type_into<'a, T: IntoOwned>(
     text: &'a str,
-    at: &Path,
+    at: LazyPath<'_>,
     out: &mut Vec<Finding>,
     f: impl FnOnce(&mut typing::Cx<'_>, RawCell<'a>) -> T,
 ) -> T::Owned {
