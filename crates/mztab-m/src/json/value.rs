@@ -60,6 +60,12 @@ pub(crate) struct SyntaxError {
 /// Returns [`fmt::Error`] if writing to `out` fails.
 pub fn write_string(out: &mut dyn fmt::Write, text: &str) -> fmt::Result {
     out.write_char('"')?;
+    write_escaped(out, text)?;
+    out.write_char('"')
+}
+
+/// Writes the JSON-escaped body of `text` without surrounding quotes.
+pub(crate) fn write_escaped(out: &mut dyn fmt::Write, text: &str) -> fmt::Result {
     let mut start = 0;
     for (idx, byte) in text.bytes().enumerate() {
         let esc = match byte {
@@ -87,7 +93,7 @@ pub fn write_string(out: &mut dyn fmt::Write, text: &str) -> fmt::Result {
     if start < text.len() {
         out.write_str(text.get(start..).unwrap_or_default())?;
     }
-    out.write_char('"')
+    Ok(())
 }
 
 #[cfg(test)]

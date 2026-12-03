@@ -1472,3 +1472,648 @@ fn json_tsv_roundtrip_nan_opt_and_comments() {
         "JSON -> model -> JSON invariant"
     );
 }
+
+fn assert_model_unwritable(m: &MzTab<'_>) {
+    assert!(
+        matches!(
+            json::to_string(m),
+            Err(mztab_m::WriteError::Unwritable { .. })
+        ),
+        "expected model to be rejected as Unwritable"
+    );
+}
+
+#[test]
+fn empty_and_edge_cells_serialize_cleanly() {
+    use mztab_m::{Contact, ContactId};
+
+    let mut empty = MzTab::default();
+    empty
+        .metadata
+        .contact
+        .insert(ContactId::new(1).expect("nz"), Contact::default());
+    let json_text = json::to_string(&empty).expect("empty writable");
+    assert!(json_text.contains(r#""contact":null"#), "{json_text}");
+    assert!(json_text.contains(r#""mzTab-version":null"#), "{json_text}");
+
+    let tsv = concat!(
+        "MTD\tmzTab-version\tnull\n",
+        "MTD\tmzTab-profile\tM+S\n",
+        "MTD\tquantification_method\tnull\n",
+        "MTD\tpublication[1]\tnull\n",
+        "MTD\tpublication[2]\tbad\n",
+        "MTD\tprotocol[1]-parameters\tnull\n",
+        "MTD\tprotocol[2]-parameters\t\n",
+        "MTD\tprotocol[3]-parameters\tnull|bad\n",
+        "MTD\tsample_processing[1]\tnull\n",
+        "MTD\tsample_processing[2]\tnull|bad\n",
+        "MTD\tsoftware[1]\t[, , tool, 1]\n",
+        "MTD\tassay[1]-sample_ref\tnull\n",
+        "MTD\tassay[1]-ms_run_ref\tnull\n",
+        "MTD\tassay[2]-ms_run_ref\tbad\n",
+        "MTD\tassay[3]-ms_run_ref\tms_run[1]|null\n",
+        "MTD\turi[1]\tnull\n",
+        "MTD\turi[2]\t\n",
+        "MTD\tcustom[1]\tnull\n",
+        "MTD\tcustom[2]\tnull|bad\n",
+        "\n",
+        "SMH\tSML_ID\tSMF_ID_REFS\tdatabase_identifier\ttheoretical_neutral_mass\tbest_id_confidence_measure\tabundance_assay[1]\tabundance_assay[2]\tabundance_assay[3]\topt_global_n\n",
+        "SML\t1\t1|null\tbad\tbad\t[bad\t1.0\n",
+        "\n",
+        "SFH\tSMF_ID\tSME_ID_REFS\tisotopomer\tcharge\n",
+        "SMF\t1\tbad\t[bad\t99999999999999\n",
+        "\n",
+        "SEH\tSME_ID\tspectra_ref\trank\n",
+        "SME\t1\tnull\t1\n",
+        "SME\t2\tms_run[1]|null\t1\n",
+        "SME\t3\tbad\t1\n",
+    );
+    let model = parse(tsv).mztab;
+    let out = json::to_string(&model).expect("writable");
+    assert!(out.contains(r#""mzTab-version":"null""#), "{out}");
+    assert!(out.contains(r#""quantification_method":"null""#), "{out}");
+    assert!(out.contains(r#""smf_id_refs":[1,null]"#), "{out}");
+    assert!(out.contains(r#""charge":99999999999999"#), "{out}");
+    assert!(
+        out.contains(r#""abundance_assay":[1.0,null,null]"#),
+        "{out}"
+    );
+    assert!(
+        out.contains(r#""opt":[{"identifier":"global_n","param":null,"value":null}]"#),
+        "{out}"
+    );
+}
+
+#[test]
+fn metadata_edge_cells_and_empty_smf_serialize_cleanly() {
+    use mztab_m::{
+        AbundanceColumn, AssayId, Cell, Header, Ix, MsRunId, ProtocolId, PublicationId, Raw,
+        SmfColumn, SmlColumn, SoftwareId, StudyVariableId, Table, Text,
+    };
+
+    let mut p2 = MzTab::default();
+    p2.metadata.version = Some(Cell::Invalid(Raw::new("bad_ver")));
+    p2.metadata
+        .software
+        .get_or_insert_default(SoftwareId::new(1).expect("nz"))
+        .param = Some(Cell::Null);
+    p2.metadata
+        .protocol
+        .get_or_insert_default(ProtocolId::new(1).expect("nz"))
+        .type_ = Some(Cell::Null);
+    p2.metadata
+        .assay
+        .get_or_insert_default(AssayId::new(1).expect("nz"))
+        .ms_run_ref = Some(Cell::Value(vec![
+        Cell::Null,
+        Cell::Value(MsRunId::new(1).expect("nz")),
+        Cell::Invalid(Raw::new("bad")),
+    ]));
+    let assay2 = p2
+        .metadata
+        .assay
+        .get_or_insert_default(AssayId::new(2).expect("nz"));
+    assay2.sample_ref = Some(Cell::Invalid(Raw::new("bad_sample")));
+    assay2.ms_run_ref = Some(Cell::Invalid(Raw::new("bad_ref")));
+    p2.metadata.publication.insert(
+        PublicationId::new(1).expect("nz"),
+        Cell::Invalid(Raw::new("bad_pub")),
+    );
+    p2.metadata.colunit_small_molecule.push(Cell::Null);
+    let run1 = p2
+        .metadata
+        .ms_run
+        .get_or_insert_default(MsRunId::new(1).expect("nz"));
+    run1.location = Some(Cell::Value(Text::new("file:///a").expect("text")));
+    run1.fragmentation_method
+        .insert(Ix::new(1).expect("nz"), Cell::Invalid(Raw::new("bad_frag")));
+    p2.metadata
+        .ms_run
+        .get_or_insert_default(MsRunId::new(2).expect("nz"))
+        .usi_identifier = Some(Cell::Value(
+        Text::new("mzspec:PXD000001:a:scan:1").expect("text"),
+    ));
+    p2.metadata
+        .study_variable
+        .get_or_insert_default(StudyVariableId::new(1).expect("nz"))
+        .name = Some(Cell::Value(Text::new("sv1").expect("text")));
+    p2.sml = Some(Table {
+        header: Header {
+            columns: {
+                let mut cols: Vec<_> = SmlColumn::ALL.iter().copied().map(Column::Stable).collect();
+                cols.push(Column::Abundance(AbundanceColumn::Assay(
+                    AssayId::new(1).expect("nz"),
+                )));
+                cols.push(Column::Abundance(AbundanceColumn::Assay(
+                    AssayId::new(2).expect("nz"),
+                )));
+                cols.push(Column::Abundance(AbundanceColumn::StudyVariable(
+                    StudyVariableId::new(1).expect("nz"),
+                )));
+                cols.push(Column::Abundance(AbundanceColumn::VariationStudyVariable(
+                    StudyVariableId::new(1).expect("nz"),
+                )));
+                cols
+            },
+        },
+        rows: vec![],
+    });
+    p2.smf = Some(Table {
+        header: Header {
+            columns: {
+                let mut cols: Vec<_> = SmfColumn::ALL.iter().copied().map(Column::Stable).collect();
+                cols.push(Column::Abundance(AbundanceColumn::Assay(
+                    AssayId::new(1).expect("nz"),
+                )));
+                cols.push(Column::Abundance(AbundanceColumn::Assay(
+                    AssayId::new(2).expect("nz"),
+                )));
+                cols
+            },
+        },
+        rows: vec![],
+    });
+    let p2_out = json::to_string(&p2).expect("writable");
+    assert!(p2_out.contains(r#""setting":null"#), "{p2_out}");
+    assert!(
+        p2_out.contains(r#""ms_run_ref":"null|ms_run[1]|bad""#),
+        "{p2_out}"
+    );
+}
+
+#[test]
+fn invalid_table_cells_serialize_cleanly() {
+    use mztab_m::{Cell, Header, Raw, SmeColumn, SmeId, Table, Text};
+
+    let mut table_invalids = parse(
+        "MTD\tms_run[1]-location\tfile:///a\n\
+         SMH\tSML_ID\tchemical_formula\tdatabase_identifier\tchemical_name\ttheoretical_neutral_mass\n\
+         SML\t1\tnull\tnull\tnull\tnull\n\
+         SFH\tSMF_ID\tadduct_ion\tSME_ID_REFS\n\
+         SMF\t1\tnull\tnull\n\
+         SMF\t2\tnull\tnull\n\
+         SEH\tSME_ID\tspectra_ref\n\
+         SME\t1\tnull\n",
+    )
+    .mztab;
+    let small_mol_row = table_invalids
+        .sml
+        .as_mut()
+        .expect("sml")
+        .rows
+        .first_mut()
+        .expect("sml row");
+    small_mol_row.chemical_formula = Cell::Invalid(Raw::new(" bad_cf"));
+    small_mol_row.database_identifier = Cell::Invalid(Raw::new("bad_db"));
+    small_mol_row.chemical_name = Cell::Value(vec![
+        Cell::Null,
+        Cell::Invalid(Raw::new("bad_cn")),
+        Cell::Value(Text::new("ok_cn").expect("text")),
+    ]);
+    small_mol_row.theoretical_neutral_mass = Cell::Invalid(Raw::new("bad_mass"));
+    let smf_rows = &mut table_invalids.smf.as_mut().expect("smf").rows;
+    let feature_row = smf_rows.first_mut().expect("smf row 1");
+    feature_row.adduct_ion = Cell::Invalid(Raw::new(" bad_adduct"));
+    feature_row.sme_id_refs = Cell::Invalid(Raw::new("bad_sme_refs"));
+    smf_rows.get_mut(1).expect("smf row 2").sme_id_refs = Cell::Value(vec![
+        Cell::Null,
+        Cell::Value(SmeId(1)),
+        Cell::Invalid(Raw::new("bad_sme")),
+    ]);
+    table_invalids
+        .sme
+        .as_mut()
+        .expect("sme")
+        .rows
+        .first_mut()
+        .expect("sme row")
+        .spectra_ref = Cell::Invalid(Raw::new("bad_spectra_ref"));
+    let invalids_json = json::to_string(&table_invalids).expect("invalids writable");
+    assert!(
+        invalids_json.contains(r#""spectra_ref":"bad_spectra_ref""#),
+        "{invalids_json}"
+    );
+
+    let sme_unknown = MzTab {
+        sme: Some(Table {
+            header: Header {
+                columns: vec![
+                    Column::Stable(SmeColumn::SmeId),
+                    Column::Unknown(Raw::new("bogus")),
+                ],
+            },
+            rows: vec![],
+        }),
+        ..MzTab::default()
+    };
+    assert_model_unwritable(&sme_unknown);
+}
+
+#[test]
+fn unwritable_metadata_models_are_refused() {
+    use mztab_m::{AssayId, Cell, ColUnit, IndexMap, Param, PublicationId, Raw, Text};
+
+    let mut m = MzTab::default();
+    for bad in ["a\tb", "a\r", " null "] {
+        m.metadata.title = Some(Cell::Invalid(Raw::new(bad)));
+        assert_model_unwritable(&m);
+    }
+
+    m.metadata.title = None;
+    m.metadata.colunit_small_molecule.push(Cell::Value(ColUnit {
+        column: Text::new("a=b").expect("text"),
+        param: Param::parse("[, , u, ]").expect("param"),
+    }));
+    assert_model_unwritable(&m);
+
+    m.metadata.colunit_small_molecule.clear();
+    for list in [vec![], vec![Cell::Null], vec![Cell::Invalid(Raw::new(" "))]] {
+        m.metadata
+            .publication
+            .insert(PublicationId::new(1).expect("nz"), Cell::Value(list));
+        assert_model_unwritable(&m);
+    }
+
+    m.metadata.publication = IndexMap::default();
+    m.metadata
+        .assay
+        .get_or_insert_default(AssayId::new(1).expect("nz"))
+        .parameters = Some(Cell::Value(vec![
+        Cell::Invalid(Raw::new("[open")),
+        Cell::Invalid(Raw::new("x")),
+    ]));
+    assert_model_unwritable(&m);
+}
+
+#[test]
+fn unwritable_table_models_are_refused() {
+    use mztab_m::{
+        Cell, Header, MsRunId, OptColumn, OptTarget, SmfColumn, SmlColumn, SmlId, SmlRow,
+        SpectraRef, Table, Text,
+    };
+
+    let row_pipe = MzTab {
+        sml: Some(Table {
+            header: Header {
+                columns: vec![
+                    Column::Stable(SmlColumn::SmlId),
+                    Column::Stable(SmlColumn::ChemicalName),
+                ],
+            },
+            rows: vec![SmlRow {
+                sml_id: Cell::Value(SmlId(1)),
+                smf_id_refs: Cell::Null,
+                database_identifier: Cell::Null,
+                chemical_formula: Cell::Null,
+                smiles: Cell::Null,
+                inchi: Cell::Null,
+                chemical_name: Cell::Value(vec![Cell::Value(Text::new("a|b").expect("text"))]),
+                uri: Cell::Null,
+                theoretical_neutral_mass: Cell::Null,
+                adduct_ions: Cell::Null,
+                reliability: Cell::Null,
+                best_id_confidence_measure: Cell::Null,
+                best_id_confidence_value: Cell::Null,
+                abundance: vec![],
+                opt: vec![],
+                unknown: vec![],
+                extra: vec![],
+            }],
+        }),
+        ..MzTab::default()
+    };
+    assert_model_unwritable(&row_pipe);
+
+    let smf = MzTab {
+        smf: Some(Table {
+            header: Header {
+                columns: vec![
+                    Column::Stable(SmfColumn::SmfId),
+                    Column::Opt(OptColumn {
+                        target: OptTarget::Global,
+                        name: Text::new("x").expect("text"),
+                    }),
+                ],
+            },
+            rows: vec![],
+        }),
+        ..MzTab::default()
+    };
+    assert_model_unwritable(&smf);
+
+    let mut sme = parse(
+        "MTD\tid_confidence_measure[1]\t[, , s, ]\n\
+         SEH\tSME_ID\tspectra_ref\tid_confidence_measure[1]\topt_global_x\n\
+         SME\t1\tnull\n",
+    )
+    .mztab;
+    let sme_row = sme
+        .sme
+        .as_mut()
+        .expect("sme")
+        .rows
+        .first_mut()
+        .expect("row");
+    sme_row.spectra_ref = Cell::Value(vec![Cell::Value(SpectraRef {
+        ms_run: MsRunId::new(1).expect("nz"),
+        reference: Some(Text::new("a|b").expect("text")),
+    })]);
+    sme_row.id_confidence.clear();
+    sme_row.opt.clear();
+    assert_model_unwritable(&sme);
+}
+
+#[test]
+fn short_sme_row_pads_missing_arrays_and_skips_opt() {
+    let mut sme_short = parse(
+        "MTD\tid_confidence_measure[1]\t[, , s, ]\n\
+         SEH\tSME_ID\tid_confidence_measure[1]\topt_global_x\n\
+         SME\t1\n",
+    )
+    .mztab;
+    let short_row = sme_short
+        .sme
+        .as_mut()
+        .expect("sme")
+        .rows
+        .first_mut()
+        .expect("row");
+    short_row.id_confidence.clear();
+    short_row.opt.clear();
+    let sme_short_json = json::to_string(&sme_short).expect("short row writable");
+    assert!(
+        sme_short_json.contains(r#""id_confidence_measure":[null]"#),
+        "{sme_short_json}"
+    );
+}
+
+#[test]
+fn latched_fmt_error_stops_writing_and_returns_fmt() {
+    struct FailWriter {
+        calls: usize,
+    }
+    impl core::fmt::Write for FailWriter {
+        fn write_str(&mut self, _s: &str) -> core::fmt::Result {
+            self.calls += 1;
+            Err(core::fmt::Error)
+        }
+    }
+    let mut sink = FailWriter { calls: 0 };
+    let res = json::write(&MzTab::default(), &mut sink);
+    assert_eq!(res, Err(mztab_m::WriteError::Fmt));
+    assert_eq!(sink.calls, 1);
+}
+
+fn assert_unwritable_eq(m: &MzTab<'_>, expected_line: u32, expected_reason: &'static str) {
+    assert_eq!(
+        json::to_string(m),
+        Err(mztab_m::WriteError::Unwritable {
+            line: expected_line,
+            reason: expected_reason,
+        }),
+        "expected exact Unwritable error"
+    );
+}
+
+#[test]
+fn stage1a_meta_padding_and_active_filters_kill_mutants() {
+    use mztab_m::{Assay, AssayId, Cell, Ix, MsRunId, Param, Raw, StudyVariable, StudyVariableId};
+
+    let mut m = MzTab::default();
+    // Empty Assay and StudyVariable must be skipped (kills assay_is_active/sv_is_active -> true),
+    // while fragmentation_method-only MsRun must be emitted (kills write_ms_runs `!` deletion).
+    m.metadata
+        .assay
+        .insert(AssayId::new(1).expect("nz"), Assay::default());
+    m.metadata.study_variable.insert(
+        StudyVariableId::new(1).expect("nz"),
+        StudyVariable::default(),
+    );
+    m.metadata
+        .ms_run
+        .get_or_insert_default(MsRunId::new(1).expect("nz"))
+        .fragmentation_method
+        .insert(
+            Ix::new(1).expect("nz"),
+            Cell::Value(vec![Cell::Value(
+                Param::parse("[, , CID, ]").expect("param"),
+            )]),
+        );
+    // Non-last list item ending in `\r` is writable (`ends_line` only applies to last item).
+    m.metadata
+        .assay
+        .get_or_insert_default(AssayId::new(1).expect("nz"))
+        .parameters = Some(Cell::Value(vec![
+        Cell::Invalid(Raw::new("bad\r")),
+        Cell::Value(Param::parse("[, , p, ]").expect("param")),
+    ]));
+    // custom[1] param + custom[3] invalid exercises len += 1 in write_positioned_params.
+    m.metadata.custom.insert(
+        Ix::new(1).expect("nz"),
+        Cell::Value(vec![Cell::Value(Param::parse("[, , a, ]").expect("param"))]),
+    );
+    m.metadata
+        .custom
+        .insert(Ix::new(3).expect("nz"), Cell::Invalid(Raw::new("bad")));
+    let out = json::to_string(&m).expect("writable");
+    assert!(out.contains(r#""study_variable":null"#), "{out}");
+    assert!(out.contains(r#""ms_run":[{"id":1"#), "{out}");
+    assert!(
+        out.contains(
+            r#""custom":[{"id":1,"cv_label":null,"cv_accession":null,"name":"a","value":null},null,"bad"]"#
+        ),
+        "{out}"
+    );
+
+    let mut empty_run = MzTab::default();
+    empty_run
+        .metadata
+        .ms_run
+        .get_or_insert_default(MsRunId::new(1).expect("nz"));
+    empty_run
+        .metadata
+        .assay
+        .insert(AssayId::new(1).expect("nz"), Assay::default());
+    empty_run.metadata.study_variable.insert(
+        StudyVariableId::new(1).expect("nz"),
+        StudyVariable::default(),
+    );
+    let empty_json = json::to_string(&empty_run).expect("writable");
+    assert!(empty_json.contains(r#""ms_run":null"#), "{empty_json}");
+    assert!(empty_json.contains(r#""assay":null"#), "{empty_json}");
+    assert!(
+        empty_json.contains(r#""study_variable":null"#),
+        "{empty_json}"
+    );
+}
+
+#[test]
+fn stage1a_meta_padding_boundaries_kill_mutants() {
+    use mztab_m::{Cell, Ix, Param, Raw};
+
+    let mut p_ok1 = MzTab::default();
+    p_ok1.metadata.custom.insert(
+        Ix::new(1).expect("nz"),
+        Cell::Value(vec![Cell::Value(Param::parse("[, , a, ]").expect("param"))]),
+    );
+    p_ok1.metadata.custom.insert(
+        Ix::new(1027).expect("nz"),
+        Cell::Value(vec![Cell::Value(Param::parse("[, , b, ]").expect("param"))]),
+    );
+    assert!(
+        json::to_string(&p_ok1).is_ok(),
+        "valid single-param items skip null padding beyond MAX_PADDING"
+    );
+
+    p_ok1.metadata.custom = mztab_m::IndexMap::default();
+    p_ok1.metadata.custom.insert(
+        Ix::new(1).expect("nz"),
+        Cell::Value(vec![Cell::Value(Param::parse("[, , a, ]").expect("param"))]),
+    );
+    p_ok1
+        .metadata
+        .custom
+        .insert(Ix::new(1026).expect("nz"), Cell::Invalid(Raw::new("bad")));
+    assert!(
+        json::to_string(&p_ok1).is_ok(),
+        "param at 1 advances len to 1 so 1026 needs 1024 nulls"
+    );
+
+    p_ok1.metadata.custom = mztab_m::IndexMap::default();
+    p_ok1
+        .metadata
+        .custom
+        .insert(Ix::new(1).expect("nz"), Cell::Invalid(Raw::new("bad1")));
+    p_ok1
+        .metadata
+        .custom
+        .insert(Ix::new(1027).expect("nz"), Cell::Invalid(Raw::new("bad2")));
+    assert_unwritable_eq(&p_ok1, 2, "indices too far apart to place in a JSON array");
+
+    let mut p_zero = MzTab::default();
+    p_zero
+        .metadata
+        .custom
+        .insert(Ix::new(1).expect("nz"), Cell::Invalid(Raw::new("bad1")));
+    p_zero
+        .metadata
+        .custom
+        .insert(Ix::new(1026).expect("nz"), Cell::Invalid(Raw::new("bad2")));
+    let p_zero_json = json::to_string(&p_zero).expect("writable");
+    assert!(
+        p_zero_json.contains(r#""custom":["bad1",null,"#),
+        "invalid at 1 advances len to 1 so 1026 needs 1024 nulls: {p_zero_json}"
+    );
+
+    p_zero
+        .metadata
+        .custom
+        .insert(Ix::new(1).expect("nz"), Cell::Invalid(Raw::new("a\tb")));
+    assert_unwritable_eq(&p_zero, 1, "raw text with a tab or line break");
+}
+
+#[test]
+fn stage1a_table_row_checks_kill_mutants() {
+    use mztab_m::{Cell, Header, Raw, SmeColumn, SmfColumn, SmfId, SmfRow, Table};
+
+    let sme_unknown = MzTab {
+        sme: Some(Table {
+            header: Header {
+                columns: vec![
+                    Column::Unknown(Raw::new("col\r")),
+                    Column::Stable(SmeColumn::SmeId),
+                ],
+            },
+            rows: vec![],
+        }),
+        ..MzTab::default()
+    };
+    assert_unwritable_eq(&sme_unknown, 1, "column has no JSON form");
+
+    let mut smf_tab = parse(
+        "MTD\tassay[1]-external_uri\tfile:///a\n\
+         SFH\tSMF_ID\tadduct_ion\tabundance_assay[1]\topt_global_x\n\
+         SMF\t1\t[M+H]+\t1.0\tok\n",
+    )
+    .mztab;
+    let row = smf_tab
+        .smf
+        .as_mut()
+        .expect("smf")
+        .rows
+        .first_mut()
+        .expect("row");
+    row.adduct_ion = Cell::Invalid(Raw::new("bad\tb"));
+    assert_unwritable_eq(&smf_tab, 4, "raw text with a tab or line break");
+
+    let row = smf_tab
+        .smf
+        .as_mut()
+        .expect("smf")
+        .rows
+        .first_mut()
+        .expect("row");
+    row.adduct_ion = Cell::Null;
+    row.abundance = vec![Cell::Invalid(Raw::new("bad\tnum"))];
+    assert_unwritable_eq(&smf_tab, 4, "raw text with a tab or line break");
+
+    let row = smf_tab
+        .smf
+        .as_mut()
+        .expect("smf")
+        .rows
+        .first_mut()
+        .expect("row");
+    row.abundance = vec![];
+    row.opt = vec![Cell::Invalid(Raw::new("bad\topt"))];
+    assert_unwritable_eq(&smf_tab, 4, "raw text with a tab or line break");
+
+    // Non-last column invalid ending with `\r` is writable; extra cells delay ends-line check.
+    let mut ends_check = MzTab {
+        smf: Some(Table {
+            header: Header {
+                columns: vec![
+                    Column::Stable(SmfColumn::SmfId),
+                    Column::Stable(SmfColumn::AdductIon),
+                ],
+            },
+            rows: vec![SmfRow {
+                smf_id: Cell::Invalid(Raw::new("1\r")),
+                sme_id_refs: Cell::Null,
+                sme_id_ref_ambiguity_code: Cell::Null,
+                adduct_ion: Cell::Null,
+                isotopomer: Cell::Null,
+                exp_mass_to_charge: Cell::Null,
+                charge: Cell::Null,
+                retention_time_in_seconds: Cell::Null,
+                retention_time_in_seconds_start: Cell::Null,
+                retention_time_in_seconds_end: Cell::Null,
+                abundance: vec![],
+                opt: vec![],
+                unknown: vec![],
+                extra: vec![],
+            }],
+        }),
+        ..MzTab::default()
+    };
+    assert!(
+        json::to_string(&ends_check).is_ok(),
+        "non-last invalid ending in CR must be writable"
+    );
+
+    let r0 = ends_check
+        .smf
+        .as_mut()
+        .expect("smf")
+        .rows
+        .first_mut()
+        .expect("row");
+    r0.smf_id = Cell::Value(SmfId(1));
+    r0.adduct_ion = Cell::Invalid(Raw::new("x\r"));
+    r0.extra = vec![Raw::new("e1\r"), Raw::new("e2")];
+    assert_unwritable_eq(
+        &ends_check,
+        2,
+        "row has another number of cells than its header",
+    );
+}

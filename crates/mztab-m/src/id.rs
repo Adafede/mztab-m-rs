@@ -43,6 +43,9 @@ pub(crate) trait ElementId: Copy {
 
     /// The id with index `n`, or `None` for `0`.
     fn from_index(n: u32) -> Option<Self>;
+
+    /// The 1-based index `n`.
+    fn index(self) -> u32;
 }
 
 macro_rules! ids {
@@ -79,6 +82,10 @@ macro_rules! ids {
 
             fn from_index(n: u32) -> Option<Self> {
                 Self::new(n)
+            }
+
+            fn index(self) -> u32 {
+                self.0.get()
             }
         }
 
