@@ -1,7 +1,7 @@
 //! JSCH JSON table schemas, static column key mappings, and standard empty-table headers.
 
-use alloc::string::{String, ToString as _};
-use alloc::vec::Vec;
+use crate::id::{AssayId, IdConfidenceMeasureId, StudyVariableId};
+use crate::model::table::{AbundanceColumn, Column, SmeColumn, SmfColumn, SmlColumn};
 
 /// The JSON form of a table column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,157 +16,173 @@ pub(super) enum Col {
     SpectraRefs,
 }
 
-/// A table: its JSON array, TSV prefixes, and stable columns `(tsv_name, json_key, form)`.
+/// Maps a 1-based element id to a typed table column.
+pub(super) type MakeArrayColumn<S> = fn(core::num::NonZeroU32) -> Column<'static, S>;
+
+fn sml_assay_col(id: core::num::NonZeroU32) -> Column<'static, SmlColumn> {
+    Column::Abundance(AbundanceColumn::Assay(AssayId::from(id)))
+}
+
+fn sml_sv_col(id: core::num::NonZeroU32) -> Column<'static, SmlColumn> {
+    Column::Abundance(AbundanceColumn::StudyVariable(StudyVariableId::from(id)))
+}
+
+fn sml_vsv_col(id: core::num::NonZeroU32) -> Column<'static, SmlColumn> {
+    Column::Abundance(AbundanceColumn::VariationStudyVariable(
+        StudyVariableId::from(id),
+    ))
+}
+
+fn smf_assay_col(id: core::num::NonZeroU32) -> Column<'static, SmfColumn> {
+    Column::Abundance(AbundanceColumn::Assay(AssayId::from(id)))
+}
+
+fn sme_icm_col(id: core::num::NonZeroU32) -> Column<'static, SmeColumn> {
+    Column::IdConfidence(IdConfidenceMeasureId::from(id))
+}
+
+/// A table: its JSON array, stable columns `(stable, json_key, form)`, and abundance arrays.
 #[derive(Debug)]
-pub(super) struct Table {
+pub(super) struct Table<S: 'static> {
     pub(super) json: &'static str,
-    pub(super) header: &'static str,
-    pub(super) row: &'static str,
-    pub(super) columns: &'static [(&'static str, &'static str, Col)],
-    /// The abundance arrays: JSON name, the metadata element whose ids
-    /// index it, the column name before `[n]`.
-    pub(super) arrays: &'static [(&'static str, &'static str, &'static str)],
+    pub(super) columns: &'static [(S, &'static str, Col)],
+    /// The abundance arrays: JSON name, metadata element whose ids index it, prefix, column builder.
+    pub(super) arrays: &'static [(&'static str, &'static str, &'static str, MakeArrayColumn<S>)],
 }
 
-pub(super) const TABLES: [Table; 3] = [
-    Table {
-        json: "smallMoleculeSummary",
-        header: "SMH",
-        row: "SML",
-        columns: &[
-            ("SML_ID", "sml_id", Col::Integer),
-            ("SMF_ID_REFS", "smf_id_refs", Col::Integers),
-            ("database_identifier", "database_identifier", Col::Texts),
-            ("chemical_formula", "chemical_formula", Col::Texts),
-            ("smiles", "smiles", Col::Texts),
-            ("inchi", "inchi", Col::Texts),
-            ("chemical_name", "chemical_name", Col::Texts),
-            ("uri", "uri", Col::Texts),
-            (
-                "theoretical_neutral_mass",
-                "theoretical_neutral_mass",
-                Col::Numbers,
-            ),
-            ("adduct_ions", "adduct_ions", Col::Texts),
-            ("reliability", "reliability", Col::Text),
-            (
-                "best_id_confidence_measure",
-                "best_id_confidence_measure",
-                Col::Param,
-            ),
-            (
-                "best_id_confidence_value",
-                "best_id_confidence_value",
-                Col::Number,
-            ),
-        ],
-        arrays: &[
-            ("abundance_assay", "assay", "abundance_assay"),
-            (
-                "abundance_study_variable",
-                "study_variable",
-                "abundance_study_variable",
-            ),
-            (
-                "abundance_variation_study_variable",
-                "study_variable",
-                "abundance_variation_study_variable",
-            ),
-        ],
-    },
-    Table {
-        json: "smallMoleculeFeature",
-        header: "SFH",
-        row: "SMF",
-        columns: &[
-            ("SMF_ID", "smf_id", Col::Integer),
-            ("SME_ID_REFS", "sme_id_refs", Col::Integers),
-            (
-                "SME_ID_REF_ambiguity_code",
-                "sme_id_ref_ambiguity_code",
-                Col::Integer,
-            ),
-            ("adduct_ion", "adduct_ion", Col::Text),
-            ("isotopomer", "isotopomer", Col::Param),
-            ("exp_mass_to_charge", "exp_mass_to_charge", Col::Number),
-            ("charge", "charge", Col::Integer),
-            (
-                "retention_time_in_seconds",
-                "retention_time_in_seconds",
-                Col::Number,
-            ),
-            (
-                "retention_time_in_seconds_start",
-                "retention_time_in_seconds_start",
-                Col::Number,
-            ),
-            (
-                "retention_time_in_seconds_end",
-                "retention_time_in_seconds_end",
-                Col::Number,
-            ),
-        ],
-        arrays: &[("abundance_assay", "assay", "abundance_assay")],
-    },
-    Table {
-        json: "smallMoleculeEvidence",
-        header: "SEH",
-        row: "SME",
-        columns: &[
-            ("SME_ID", "sme_id", Col::Integer),
-            ("evidence_input_id", "evidence_input_id", Col::Text),
-            ("database_identifier", "database_identifier", Col::Text),
-            ("chemical_formula", "chemical_formula", Col::Text),
-            ("smiles", "smiles", Col::Text),
-            ("inchi", "inchi", Col::Text),
-            ("chemical_name", "chemical_name", Col::Text),
-            ("uri", "uri", Col::Text),
-            ("derivatized_form", "derivatized_form", Col::Param),
-            ("adduct_ion", "adduct_ion", Col::Text),
-            ("exp_mass_to_charge", "exp_mass_to_charge", Col::Number),
-            ("charge", "charge", Col::Integer),
-            (
-                "theoretical_mass_to_charge",
-                "theoretical_mass_to_charge",
-                Col::Number,
-            ),
-            ("spectra_ref", "spectra_ref", Col::SpectraRefs),
-            ("identification_method", "identification_method", Col::Param),
-            ("ms_level", "ms_level", Col::Param),
-            ("rank", "rank", Col::Integer),
-        ],
-        arrays: &[(
-            "id_confidence_measure",
-            "id_confidence_measure",
-            "id_confidence_measure",
-        )],
-    },
-];
+pub(super) const SML_TABLE: Table<SmlColumn> = Table {
+    json: "smallMoleculeSummary",
+    columns: &[
+        (SmlColumn::SmlId, "sml_id", Col::Integer),
+        (SmlColumn::SmfIdRefs, "smf_id_refs", Col::Integers),
+        (
+            SmlColumn::DatabaseIdentifier,
+            "database_identifier",
+            Col::Texts,
+        ),
+        (SmlColumn::ChemicalFormula, "chemical_formula", Col::Texts),
+        (SmlColumn::Smiles, "smiles", Col::Texts),
+        (SmlColumn::Inchi, "inchi", Col::Texts),
+        (SmlColumn::ChemicalName, "chemical_name", Col::Texts),
+        (SmlColumn::Uri, "uri", Col::Texts),
+        (
+            SmlColumn::TheoreticalNeutralMass,
+            "theoretical_neutral_mass",
+            Col::Numbers,
+        ),
+        (SmlColumn::AdductIons, "adduct_ions", Col::Texts),
+        (SmlColumn::Reliability, "reliability", Col::Text),
+        (
+            SmlColumn::BestIdConfidenceMeasure,
+            "best_id_confidence_measure",
+            Col::Param,
+        ),
+        (
+            SmlColumn::BestIdConfidenceValue,
+            "best_id_confidence_value",
+            Col::Number,
+        ),
+    ],
+    arrays: &[
+        ("abundance_assay", "assay", "abundance_assay", sml_assay_col),
+        (
+            "abundance_study_variable",
+            "study_variable",
+            "abundance_study_variable",
+            sml_sv_col,
+        ),
+        (
+            "abundance_variation_study_variable",
+            "study_variable",
+            "abundance_variation_study_variable",
+            sml_vsv_col,
+        ),
+    ],
+};
 
-/// The header a table without rows reads back with: its stable columns in
-/// the spec's order, with one array column per id of `ids(element)`
-/// (SME's `id_confidence_measure[n]` before `rank`, abundance last).
-pub(super) fn standard_header(table: &Table, ids: impl Fn(&str) -> Vec<u32>) -> Vec<String> {
-    let split = table
-        .columns
-        .iter()
-        .position(|(name, ..)| *name == "rank")
-        .unwrap_or(table.columns.len());
-    let (before, after) = table.columns.split_at(split);
-    let mut out: Vec<String> = before
-        .iter()
-        .map(|(name, ..)| (*name).to_string())
-        .collect();
-    for (_, element, prefix) in table.arrays {
-        out.extend(
-            ids(element)
-                .iter()
-                .map(|id| alloc::format!("{prefix}[{id}]")),
-        );
-    }
-    out.extend(after.iter().map(|(name, ..)| (*name).to_string()));
-    out
-}
+pub(super) const SMF_TABLE: Table<SmfColumn> = Table {
+    json: "smallMoleculeFeature",
+    columns: &[
+        (SmfColumn::SmfId, "smf_id", Col::Integer),
+        (SmfColumn::SmeIdRefs, "sme_id_refs", Col::Integers),
+        (
+            SmfColumn::SmeIdRefAmbiguityCode,
+            "sme_id_ref_ambiguity_code",
+            Col::Integer,
+        ),
+        (SmfColumn::AdductIon, "adduct_ion", Col::Text),
+        (SmfColumn::Isotopomer, "isotopomer", Col::Param),
+        (
+            SmfColumn::ExpMassToCharge,
+            "exp_mass_to_charge",
+            Col::Number,
+        ),
+        (SmfColumn::Charge, "charge", Col::Integer),
+        (
+            SmfColumn::RetentionTimeInSeconds,
+            "retention_time_in_seconds",
+            Col::Number,
+        ),
+        (
+            SmfColumn::RetentionTimeInSecondsStart,
+            "retention_time_in_seconds_start",
+            Col::Number,
+        ),
+        (
+            SmfColumn::RetentionTimeInSecondsEnd,
+            "retention_time_in_seconds_end",
+            Col::Number,
+        ),
+    ],
+    arrays: &[("abundance_assay", "assay", "abundance_assay", smf_assay_col)],
+};
+
+pub(super) const SME_TABLE: Table<SmeColumn> = Table {
+    json: "smallMoleculeEvidence",
+    columns: &[
+        (SmeColumn::SmeId, "sme_id", Col::Integer),
+        (SmeColumn::EvidenceInputId, "evidence_input_id", Col::Text),
+        (
+            SmeColumn::DatabaseIdentifier,
+            "database_identifier",
+            Col::Text,
+        ),
+        (SmeColumn::ChemicalFormula, "chemical_formula", Col::Text),
+        (SmeColumn::Smiles, "smiles", Col::Text),
+        (SmeColumn::Inchi, "inchi", Col::Text),
+        (SmeColumn::ChemicalName, "chemical_name", Col::Text),
+        (SmeColumn::Uri, "uri", Col::Text),
+        (SmeColumn::DerivatizedForm, "derivatized_form", Col::Param),
+        (SmeColumn::AdductIon, "adduct_ion", Col::Text),
+        (
+            SmeColumn::ExpMassToCharge,
+            "exp_mass_to_charge",
+            Col::Number,
+        ),
+        (SmeColumn::Charge, "charge", Col::Integer),
+        (
+            SmeColumn::TheoreticalMassToCharge,
+            "theoretical_mass_to_charge",
+            Col::Number,
+        ),
+        (SmeColumn::SpectraRef, "spectra_ref", Col::SpectraRefs),
+        (
+            SmeColumn::IdentificationMethod,
+            "identification_method",
+            Col::Param,
+        ),
+        (SmeColumn::MsLevel, "ms_level", Col::Param),
+        (SmeColumn::Rank, "rank", Col::Integer),
+    ],
+    arrays: &[(
+        "id_confidence_measure",
+        "id_confidence_measure",
+        "id_confidence_measure",
+        sme_icm_col,
+    )],
+};
+
+pub(super) const TABLE_JSON_KEYS: [&str; 3] = [SML_TABLE.json, SMF_TABLE.json, SME_TABLE.json];
 
 /// The top-level keys of the `snake_case` dialect some tools write
 /// (`MetaboScape`), which JSCH does not define (DECISIONS D-004).

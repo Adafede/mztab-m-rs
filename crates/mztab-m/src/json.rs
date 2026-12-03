@@ -1,11 +1,10 @@
 //! mzTab-M as JSON, in the shape of the specification's JSON schema
 //! (`schema/mzTab_2_1-M.json`, "JSCH"). Feature `json`.
 //!
-//! [`parse()`] reads JSCH JSON into the same model as the TSV reader, with
-//! findings located by JSON pointer; [`write()`] and [`to_string`] write a
-//! model as compact JSCH JSON. Both go through TSV text: a JSON value is
-//! the TSV cell that holds it, typed by the TSV grammars, so a document
-//! reads the same from either format (DECISIONS D-071).
+//! [`parse()`] reads JSCH JSON directly into the same typed model as the TSV
+//! reader with findings located by JSON pointer; [`write()`] and [`to_string`]
+//! serialize typed model values directly to compact JSCH JSON without
+//! intermediate TSV text (DECISIONS D-071).
 //!
 //! ```
 //! use mztab_m::{json, parse};

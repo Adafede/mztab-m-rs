@@ -67,7 +67,7 @@ impl Cx<'_> {
 
 /// Whether [`typed`] parses the text with its surrounding spaces removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Spaces {
+pub(crate) enum Spaces {
     /// Strings: spaces are part of the value (and still reported).
     Keep,
     /// Everything else: spaces are reported and ignored (DECISIONS J-01).
@@ -125,7 +125,7 @@ impl<'a> Pre<'a> {
 /// all-space) cell or a parse error gives [`Cell::Invalid`] and a finding;
 /// surrounding spaces give a warning. `explain` maps a parse error to a
 /// code, a byte offset inside the parsed text, and the detail.
-pub(super) fn typed<'a, T, E>(
+pub(crate) fn typed<'a, T, E>(
     cx: &mut Cx<'_>,
     raw: RawCell<'a>,
     spaces: Spaces,
@@ -147,19 +147,19 @@ pub(super) fn typed<'a, T, E>(
     }
 }
 
-pub(super) fn text<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Text<'a>> {
+pub(crate) fn text<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Text<'a>> {
     typed(cx, raw, Spaces::Keep, Text::new, |e| {
         (Code::TextCell, e.offset(), Detail::Text(e))
     })
 }
 
-pub(super) fn param<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Param<'a>> {
+pub(crate) fn param<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Param<'a>> {
     typed(cx, raw, Spaces::Trim, Param::parse, |e: ParamError| {
         (Code::ParamSyntax, e.offset, Detail::Param(e))
     })
 }
 
-pub(super) fn decimal<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Decimal<'a>> {
+pub(crate) fn decimal<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Decimal<'a>> {
     let cell = typed(cx, raw, Spaces::Trim, Decimal::parse, |e| {
         (Code::NumberSyntax, e.offset, Detail::Number(e))
     });
@@ -169,13 +169,13 @@ pub(super) fn decimal<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Decimal
     cell
 }
 
-pub(super) fn integer<'a, T: FromStr>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, T> {
+pub(crate) fn integer<'a, T: FromStr>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, T> {
     typed(cx, raw, Spaces::Trim, str::parse, |_| {
         (Code::NumberSyntax, 0, Detail::Expected("an integer"))
     })
 }
 
-pub(super) fn ambiguity<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, AmbiguityCode> {
+pub(crate) fn ambiguity<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, AmbiguityCode> {
     typed(cx, raw, Spaces::Trim, str::parse, |_| {
         (
             Code::ValueSyntax,
@@ -187,7 +187,7 @@ pub(super) fn ambiguity<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Ambig
 
 /// Maps a `TextError` in the suffix after the first `:` of a trimmed cell to
 /// a `TextCell` diagnostic tuple anchored past that colon.
-pub(super) fn text_after_colon(raw: RawCell<'_>, t: TextError) -> (Code, usize, Detail) {
+pub(crate) fn text_after_colon(raw: RawCell<'_>, t: TextError) -> (Code, usize, Detail) {
     let at = raw
         .text
         .trim_start_matches(' ')
@@ -196,7 +196,7 @@ pub(super) fn text_after_colon(raw: RawCell<'_>, t: TextError) -> (Code, usize, 
     (Code::TextCell, at + t.offset(), Detail::Text(t))
 }
 
-pub(super) fn spectra_ref<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, SpectraRef<'a>> {
+pub(crate) fn spectra_ref<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, SpectraRef<'a>> {
     typed(cx, raw, Spaces::Trim, SpectraRef::parse, |e| match e {
         SpectraRefError::MsRun => (
             Code::ValueSyntax,
@@ -216,7 +216,7 @@ pub(super) fn indexed<I: ElementId>(label: &str, prefix: &str) -> Option<I> {
     I::from_index(parse_index(inner)?)
 }
 
-pub(super) fn reference<'a, I: ElementId>(
+pub(crate) fn reference<'a, I: ElementId>(
     cx: &mut Cx<'_>,
     raw: RawCell<'a>,
     expected: &'static str,
@@ -232,7 +232,7 @@ pub(super) fn reference<'a, I: ElementId>(
 
 /// Types a `|`-separated list. A whole-cell `null` is [`Cell::Null`]; each
 /// item is typed with `item`, which reports its own findings.
-pub(super) fn list<'a, T>(
+pub(crate) fn list<'a, T>(
     cx: &mut Cx<'_>,
     raw: RawCell<'a>,
     brackets: bool,

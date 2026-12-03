@@ -1,69 +1,108 @@
-//! JSCH JSON -> model, through TSV text.
-//!
-//! Each JSON value is carried into the TSV line that holds it, and the
-//! TSV reader types the result; its findings are then relocated to JSON
-//! pointers. A string where a structured value is expected is taken as
-//! that value's TSV text, so whatever the writer could not express in JSON
-//! form reads back unchanged.
+//! JSCH JSON -> typed [`MzTab`] model, built directly without TSV round-tripping.
 
 mod emit;
 mod meta;
 mod table;
-mod tsv;
 
 use alloc::borrow::Cow;
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 
 use super::lexer;
-use super::schema::{SNAKE_DIALECT, TABLES};
+use super::schema::{SNAKE_DIALECT, TABLE_JSON_KEYS};
 use super::value::{Node, Value};
 use crate::diag::code::Code;
 use crate::diag::finding::{Detail, Finding, Findings};
 use crate::diag::location::{Location, Path};
-use crate::owned::IntoOwned as _;
+use crate::model::document::MzTab;
+use crate::model::layout::{ExtraLine, LineContent, LineEnding, SourceLayout, SourceLine};
+use crate::owned::IntoOwned;
 use crate::read::event::Parsed;
+use crate::tsv::typing::{self, RawCell};
+use crate::value::text::Raw;
 
-use tsv::{ColKind, Tsv, mtd};
+/// Shared reader state: accumulated located findings and active metadata element IDs.
+#[derive(Default)]
+pub(super) struct ReadCx {
+    pub(super) findings: Vec<Finding>,
+    pub(super) ids: BTreeMap<&'static str, Vec<u32>>,
+}
+
+impl ReadCx {
+    pub(super) fn report(&mut self, code: Code, at: &Path, detail: Detail) {
+        self.findings
+            .push(Finding::new(code, Location::Json(at.clone()), detail));
+    }
+
+    pub(super) fn type_cell<'a, T: IntoOwned>(
+        &mut self,
+        text: &'a str,
+        at: &Path,
+        f: impl FnOnce(&mut typing::Cx<'_>, RawCell<'a>) -> T,
+    ) -> T::Owned {
+        type_into(text, at, &mut self.findings, f)
+    }
+}
+
+pub(super) fn reanchor_findings(at: &Path, raw: Vec<Finding>, out: &mut Vec<Finding>) {
+    for mut finding in raw {
+        finding.location = Location::Json(at.clone());
+        out.push(finding);
+    }
+}
+
+/// Runs a TSV cell typer on `text` and re-anchors every emitted finding to `at`.
+pub(super) fn type_into<'a, T: IntoOwned>(
+    text: &'a str,
+    at: &Path,
+    out: &mut Vec<Finding>,
+    f: impl FnOnce(&mut typing::Cx<'_>, RawCell<'a>) -> T,
+) -> T::Owned {
+    let mut raw_findings = Vec::new();
+    let mut cx = typing::Cx {
+        line: text,
+        number: 1,
+        findings: &mut raw_findings,
+    };
+    let value = f(
+        &mut cx,
+        RawCell {
+            text,
+            number: 1,
+            offset: 0,
+        },
+    );
+    reanchor_findings(at, raw_findings, out);
+    value.into_owned()
+}
 
 /// Reads JSCH JSON. See the [module documentation](super).
 pub(super) fn parse(input: &str) -> Parsed<'static> {
-    let mut findings = Vec::new();
     let text = input.strip_prefix('\u{feff}').unwrap_or(input);
     let root = match lexer::parse(text) {
         Ok(root) => root,
         Err(e) => {
             let (line, column) = line_column(text, e.at);
-            findings.push(Finding::new(
-                Code::JsonSyntax,
-                Location::text(line, column),
-                Detail::Expected(e.what),
-            ));
             return Parsed {
-                mztab: crate::model::document::MzTab::default(),
-                findings: collect(findings),
+                mztab: MzTab::default(),
+                findings: collect(alloc::vec![Finding::new(
+                    Code::JsonSyntax,
+                    Location::text(line, column),
+                    Detail::Expected(e.what),
+                )]),
             };
         }
     };
-    let mut tsv = Tsv::default();
-    let layout = if transcode(&root, &mut tsv) {
-        comments(&root, &mut tsv)
-    } else {
-        crate::model::layout::SourceLayout::default()
-    };
-    let parsed = crate::read::builder::parse(&tsv.text);
-    let mut mztab = parsed.mztab.into_owned();
-    mztab.layout = layout;
-    findings.append(&mut tsv.findings);
-    for mut finding in parsed.findings.into_vec() {
-        finding.location = tsv.relocate(&finding.location);
-        findings.push(finding);
+    let mut cx = ReadCx::default();
+    let mut mztab = MzTab::default();
+    if read_document(&root, &mut mztab, &mut cx) {
+        mztab.layout = comments(&root, &mut cx);
     }
     Parsed {
         mztab,
-        findings: collect(findings),
+        findings: collect(cx.findings),
     }
 }
 
@@ -90,24 +129,61 @@ pub(super) fn parse_bytes(input: &[u8]) -> Parsed<'static> {
     }
 }
 
+fn read_document(root: &Node<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) -> bool {
+    let top = Path::new();
+    let Value::Object(members) = &root.value else {
+        cx.report(Code::JsonShape, &top, Detail::Expected("an object"));
+        return false;
+    };
+    if members
+        .iter()
+        .any(|(k, _)| SNAKE_DIALECT.contains(&k.as_ref()))
+    {
+        cx.report(
+            Code::JsonDialect,
+            &top,
+            Detail::Label(Cow::Borrowed("snake_case keys (MetaboScape)")),
+        );
+        return false;
+    }
+    let [summary_key, feature_key, evidence_key] = TABLE_JSON_KEYS;
+    let known = [
+        "metadata",
+        "comment",
+        summary_key,
+        feature_key,
+        evidence_key,
+    ];
+    unknown_keys(members, &known, &top, cx);
+    if let Some(metadata) = root.get("metadata").filter(|n| !n.is_null()) {
+        meta::read_metadata(
+            metadata,
+            &Path::new().key("metadata"),
+            &mut mztab.metadata,
+            cx,
+        );
+    }
+    table::read_tables(root, mztab, cx);
+    true
+}
+
 /// The document's `comment` items as a layout of `COM` lines only: written
 /// as TSV they follow the metadata (D-075).
-fn comments(root: &Node<'_>, tsv: &mut Tsv) -> crate::model::layout::SourceLayout<'static> {
-    use crate::model::layout::{ExtraLine, LineContent, LineEnding, SourceLayout, SourceLine};
+fn comments(root: &Node<'_>, cx: &mut ReadCx) -> SourceLayout<'static> {
     let mut layout = SourceLayout::default();
     let Some(node) = root.get("comment").filter(|n| !n.is_null()) else {
         return layout;
     };
     let at = Path::new().key("comment");
-    for (_, item, here) in items(node, &at, tsv) {
+    for (_, item, here) in items(node, &at, cx) {
         let Value::Object(members) = &item.value else {
-            tsv.report(Code::JsonShape, &here, Detail::Expected("a comment"));
+            cx.report(Code::JsonShape, &here, Detail::Expected("a comment"));
             continue;
         };
-        unknown_keys(members, &["prefix", "msg", "line_number"], &here, tsv);
+        unknown_keys(members, &["prefix", "msg", "line_number"], &here, cx);
         let valid_prefix = match item.get("prefix").filter(|n| !n.is_null()) {
             Some(prefix) if !matches!(&prefix.value, Value::String(s) if s == "COM") => {
-                tsv.report(
+                cx.report(
                     Code::JsonShape,
                     &here.clone().key("prefix"),
                     Detail::Expected("`COM`"),
@@ -117,9 +193,13 @@ fn comments(root: &Node<'_>, tsv: &mut Tsv) -> crate::model::layout::SourceLayou
             _ => true,
         };
         let valid_line = match item.get("line_number").filter(|n| !n.is_null()) {
-            Some(line) if !matches!(&line.value, Value::Number(n) if emit::parse_positive_int(n).is_some()) =>
+            Some(line)
+                if !matches!(
+                    &line.value,
+                    Value::Number(n) if emit::parse_positive_int(n).is_some()
+                ) =>
             {
-                tsv.report(
+                cx.report(
                     Code::JsonShape,
                     &here.clone().key("line_number"),
                     Detail::Expected("a positive integer"),
@@ -129,24 +209,22 @@ fn comments(root: &Node<'_>, tsv: &mut Tsv) -> crate::model::layout::SourceLayou
             _ => true,
         };
         let msg = match item.get("msg").map(|n| &n.value) {
-            Some(Value::String(s)) => s.to_string(),
-            Some(Value::Null) | None => String::new(),
+            Some(Value::String(s)) => s.as_ref(),
+            Some(Value::Null) | None => "",
             Some(_) => {
-                tsv.report(Code::JsonShape, &here, Detail::Expected("a comment"));
+                cx.report(Code::JsonShape, &here, Detail::Expected("a comment"));
                 continue;
             }
         };
         if msg.contains(['\n', '\r']) {
-            tsv.report(Code::JsonText, &here, Detail::None);
+            cx.report(Code::JsonText, &here, Detail::None);
             continue;
         }
         if !valid_prefix || !valid_line {
             continue;
         }
         layout.lines.push(SourceLine {
-            content: LineContent::Extra(ExtraLine::Comment(crate::value::text::Raw::owned(
-                format!("COM\t{msg}"),
-            ))),
+            content: LineContent::Extra(ExtraLine::Comment(Raw::owned(format!("COM\t{msg}")))),
             ending: LineEnding::Lf,
             verbatim: None,
         });
@@ -173,59 +251,37 @@ fn line_column(text: &str, at: usize) -> (u32, u32) {
     (n(line), n(column))
 }
 
-fn transcode(root: &Node<'_>, tsv: &mut Tsv) -> bool {
-    let top = Path::new();
-    let Value::Object(members) = &root.value else {
-        tsv.report(Code::JsonShape, &top, Detail::Expected("an object"));
-        return false;
-    };
-    if members
-        .iter()
-        .any(|(k, _)| SNAKE_DIALECT.contains(&k.as_ref()))
-    {
-        tsv.report(
-            Code::JsonDialect,
-            &top,
-            Detail::Label(Cow::Borrowed("snake_case keys (MetaboScape)")),
-        );
-        return false;
-    }
-    let [ref sml, ref smf, ref sme] = TABLES;
-    let known = ["metadata", "comment", sml.json, smf.json, sme.json];
-    unknown_keys(members, &known, &top, tsv);
-    if let Some(metadata) = root.get("metadata").filter(|n| !n.is_null()) {
-        meta::metadata_lines(metadata, &Path::new().key("metadata"), tsv);
-    }
-    for table in &TABLES {
-        if let Some(rows) = root.get(table.json).filter(|n| !n.is_null()) {
-            table::table_lines(table, rows, &Path::new().key(table.json), tsv);
-        }
-    }
-    true
-}
-
 /// Reports members not in `known`, and repeated members (the first one is read).
-fn unknown_keys(members: &[(Cow<'_, str>, Node<'_>)], known: &[&str], at: &Path, tsv: &mut Tsv) {
+pub(super) fn unknown_keys(
+    members: &[(Cow<'_, str>, Node<'_>)],
+    known: &[&str],
+    at: &Path,
+    cx: &mut ReadCx,
+) {
     let mut seen = BTreeSet::new();
     for (key, _) in members {
         if !seen.insert(key.as_ref()) {
             let here = at.clone().key(key.to_string());
-            tsv.report(
+            cx.report(
                 Code::JsonShape,
                 &here,
                 Detail::Expected("a member only once"),
             );
         } else if !known.contains(&key.as_ref()) {
             let here = at.clone().key(key.to_string());
-            tsv.report(Code::JsonUnknownKey, &here, Detail::None);
+            cx.report(Code::JsonUnknownKey, &here, Detail::None);
         }
     }
 }
 
 /// The items of an array, with their positions and pointers.
-fn items<'n, 'a>(node: &'n Node<'a>, at: &Path, tsv: &mut Tsv) -> Vec<(u32, &'n Node<'a>, Path)> {
+pub(super) fn items<'n, 'a>(
+    node: &'n Node<'a>,
+    at: &Path,
+    cx: &mut ReadCx,
+) -> Vec<(u32, &'n Node<'a>, Path)> {
     let Value::Array(items) = &node.value else {
-        tsv.report(Code::JsonShape, at, Detail::Expected("an array"));
+        cx.report(Code::JsonShape, at, Detail::Expected("an array"));
         return Vec::new();
     };
     items
@@ -238,7 +294,7 @@ fn items<'n, 'a>(node: &'n Node<'a>, at: &Path, tsv: &mut Tsv) -> Vec<(u32, &'n 
         .collect()
 }
 
-fn shape_error<T>(tsv: &mut Tsv, at: &Path, expected: &'static str) -> Option<T> {
-    tsv.report(Code::JsonShape, at, Detail::Expected(expected));
+pub(super) fn shape_error<T>(cx: &mut ReadCx, at: &Path, expected: &'static str) -> Option<T> {
+    cx.report(Code::JsonShape, at, Detail::Expected(expected));
     None
 }

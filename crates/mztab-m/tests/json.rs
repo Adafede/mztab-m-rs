@@ -2117,3 +2117,654 @@ fn stage1a_table_row_checks_kill_mutants() {
         "row has another number of cells than its header",
     );
 }
+
+#[test]
+fn stage1b_direct_reader_empty_tables() {
+    let empty_doc = json::parse(
+        r#"{"metadata": {"assay": [{"id": 1}], "study_variable": [{"id": 1}], "id_confidence_measure": [{"id": 1}]}, "smallMoleculeSummary": [], "smallMoleculeEvidence": []}"#,
+    );
+    assert!(
+        empty_doc
+            .mztab
+            .sml
+            .as_ref()
+            .is_some_and(|t| t.rows.is_empty())
+            && empty_doc
+                .mztab
+                .sme
+                .as_ref()
+                .is_some_and(|t| t.rows.is_empty()),
+        "empty SML and SME with metadata IDs: {:?}",
+        empty_doc.findings
+    );
+    let empty_bare = json::parse(r#"{"metadata": {}, "smallMoleculeSummary": []}"#);
+    assert!(
+        empty_bare
+            .mztab
+            .sml
+            .as_ref()
+            .is_some_and(|t| t.rows.is_empty()),
+        "empty SML without metadata IDs: {:?}",
+        empty_bare.findings
+    );
+}
+
+#[test]
+fn stage1b_direct_reader_edges() {
+    let meta_doc = json::parse(
+        r#"{
+  "metadata": {
+    "mzTab-version": "2.1.0-M",
+    "ms_run": [
+      {"id": 1, "instrument_ref": 0, "scan_polarity": [5]}
+    ],
+    "software": [
+      {"id": 1, "setting": 42},
+      {"id": 2, "setting": [42]}
+    ],
+    "study_variable": [
+      {"id": 1, "name": {"name": 123}},
+      {"id": 2, "name": {"name": "sv2"}}
+    ],
+    "protocol": [
+      {"id": 1, "parameters": ["bad\tparam"]},
+      {"id": 2, "parameters": ["a|b", {"name": "ok"}, null, "c"]},
+      {"id": 3, "parameters": [{}, 5, {"name": "ok", "value": ""}, {"cv_label": "", "cv_accession": "MS:1", "name": "ok"}, {"cv_label": "MS", "cv_accession": "", "name": "ok"}]}
+    ],
+    "assay": [
+      {"id": 1, "ms_run_ref": ["bad\tref"]},
+      {"id": 2, "ms_run_ref": ["null"]},
+      {"id": 3, "ms_run_ref": ["ms_run[1]|ms_run[2]"]},
+      {"id": 4, "ms_run_ref": [null, "ms_run[1]", 0]}
+    ],
+    "publication": [
+      {"id": 1, "publication_items": [null, "pubmed:1", {"type": "pubmed", "accession": "a|b"}, {"type": "pubmed"}]},
+      {"id": 2, "publication_items": [null, "bogus:1", {"type": "doi", "accession": ""}]}
+    ],
+    "colunit-small_molecule": [
+      {"column_name": "c", "param": 5},
+      {"column_name": "bad\tcol", "param": {"name": "u"}},
+      {"column_name": "a=b", "param": {"name": "u"}},
+      {"column_name": " col ", "param": {"name": "u"}},
+      {"column_name": "null", "param": {"name": "u"}},
+      {"column_name": "a\rb", "param": {"name": "u"}}
+    ]
+  }
+}"#,
+    );
+    assert!(
+        meta_doc
+            .findings
+            .iter()
+            .any(|f| f.code == Code::JsonText
+                && f.location == pointer("/metadata/assay/1/ms_run_ref/0")),
+        "single null ref emits JsonText at item pointer: {:?}",
+        meta_doc.findings
+    );
+    assert!(
+        meta_doc.findings.iter().any(|f| f.code == Code::ValueSyntax
+            && f.location == pointer("/metadata/publication/1/publication_items")),
+        "bad pub qualifier emits ValueSyntax: {:?}",
+        meta_doc.findings
+    );
+    assert!(
+        meta_doc
+            .findings
+            .iter()
+            .any(|f| f.code == Code::CellWhitespace
+                && f.location == pointer("/metadata/colunit-small_molecule/3")),
+        "padded colunit column_name emits CellWhitespace: {:?}",
+        meta_doc.findings
+    );
+    assert!(
+        meta_doc.mztab.metadata.colunit_small_molecule.len() >= 2,
+        "valid + invalid ColUnits collected"
+    );
+
+    let sv_group_doc = json::parse(
+        r#"{"metadata": {"study_variable_group": [{"id": 1, "study_variable_refs": [null, 1]}], "assay": [{"id": 1, "protocol_refs": [null, 0, "bad"]}], "study_variable": [{"id": 1, "assay_refs": [null, 0, "bad"]}]}}"#,
+    );
+    assert!(
+        json::to_string(&sv_group_doc.mztab).is_ok_and(|s| s.contains("study_variable_refs")),
+        "study_variable_group with only study_variable_refs serializes cleanly"
+    );
+    let sv_group_bad = json::parse(
+        r#"{"metadata": {"study_variable_group": [{"id": 1, "study_variable_refs": [null, 0, "bad"]}]}}"#,
+    );
+    assert!(
+        sv_group_bad
+            .findings
+            .iter()
+            .any(|f| f.code == Code::ValueSyntax),
+        "bad study_variable_refs emits ValueSyntax: {:?}",
+        sv_group_bad.findings
+    );
+}
+
+#[test]
+fn stage1b_ref_kinds_and_null_setting() {
+    use mztab_m::{AssayId, Cell, MsRunId, Raw, StudyVariableGroupId, StudyVariableId};
+
+    let doc = json::parse(
+        r#"{
+  "metadata": {
+    "software": [{"id": 1, "setting": [null, "fast"]}],
+    "ms_run": [{"id": 1, "instrument_ref": 0}],
+    "assay": [{"id": 1, "sample_ref": 0, "ms_run_ref": [0], "protocol_refs": [0]}],
+    "study_variable": [{"id": 1, "assay_refs": [0]}],
+    "study_variable_group": [{"id": 1, "study_variable_refs": [0]}]
+  }
+}"#,
+    );
+    assert!(
+        !doc.findings.iter().any(|f| f.code == Code::JsonShape),
+        "null item in software setting must not trigger JsonShape: {:?}",
+        doc.findings
+    );
+    let ms1 = doc
+        .mztab
+        .metadata
+        .ms_run
+        .get(MsRunId::new(1).expect("id"))
+        .expect("ms_run[1]");
+    assert_eq!(
+        ms1.instrument_ref,
+        Some(Cell::Invalid(Raw::new("instrument[0]"))),
+        "instrument_ref 0 formats instrument[0]"
+    );
+    let a1 = doc
+        .mztab
+        .metadata
+        .assay
+        .get(AssayId::new(1).expect("id"))
+        .expect("assay[1]");
+    assert_eq!(
+        a1.sample_ref,
+        Some(Cell::Invalid(Raw::new("sample[0]"))),
+        "sample_ref 0 formats sample[0]"
+    );
+    assert_eq!(
+        a1.ms_run_ref,
+        Some(Cell::Value(vec![Cell::Invalid(Raw::new("ms_run[0]"))])),
+        "ms_run_ref [0] formats ms_run[0]"
+    );
+    assert_eq!(
+        a1.protocol_refs,
+        Some(Cell::Value(vec![Cell::Invalid(Raw::new("protocol[0]"))])),
+        "protocol_refs [0] formats protocol[0]"
+    );
+    let sv1 = doc
+        .mztab
+        .metadata
+        .study_variable
+        .get(StudyVariableId::new(1).expect("id"))
+        .expect("sv[1]");
+    assert_eq!(
+        sv1.assay_refs,
+        Some(Cell::Value(vec![Cell::Invalid(Raw::new("assay[0]"))])),
+        "assay_refs [0] formats assay[0]"
+    );
+    let group1 = doc
+        .mztab
+        .metadata
+        .study_variable_group
+        .get(StudyVariableGroupId::new(1).expect("id"))
+        .expect("svg[1]");
+    assert_eq!(
+        group1.study_variable_refs,
+        Some(Cell::Value(vec![Cell::Invalid(Raw::new(
+            "study_variable[0]"
+        ))])),
+        "study_variable_refs [0] formats study_variable[0]"
+    );
+}
+
+#[test]
+fn stage1b_cr_and_null_boundaries() {
+    use mztab_m::{AssayId, Cell, MsRunId};
+
+    let sml_last_res_rows = json::parse(
+        r#"{
+  "metadata": {
+    "protocol": [
+      {"id": 1, "parameters": ["[,,a,]", "[,,b,]"]},
+      {"id": 2, "parameters": ["ok\r", "[,,ok,]"]},
+      {"id": 3, "parameters": ["[,,ok,]", "bad\r"]},
+      {"id": 4, "parameters": ["null", {"name": "ok"}]},
+      {"id": 5, "parameters": ["[,,a", "b,]"]},
+      {"id": 6, "parameters": ["a|b", {"name": "c"}, null]}
+    ],
+    "assay": [
+      {"id": 1, "ms_run_ref": ["ms_run[1]\r", "ms_run[2]"]},
+      {"id": 2, "ms_run_ref": ["ms_run[1]", "ms_run[2]\r"]},
+      {"id": 3, "ms_run_ref": ["null", "ms_run[1]"]}
+    ]
+  },
+  "smallMoleculeSummary": [
+    {"sml_id": 1, "chemical_formula": ["null", "H2O"]},
+    {"sml_id": 2, "adduct_ions": ["[M+H]1+\r", "[M+Na]1+"]},
+    {"sml_id": 3, "adduct_ions": ["[M+H]1+", "[M+Na]1+\r"]}
+  ]
+}"#,
+    );
+    let m2 = &sml_last_res_rows.mztab.metadata;
+    assert!(
+        sml_last_res_rows.findings.iter().any(|f| {
+            f.code == Code::JsonText && f.location == pointer("/metadata/protocol/2/parameters")
+        }) && !sml_last_res_rows.findings.iter().any(|f| {
+            f.code == Code::JsonText && f.location == pointer("/metadata/protocol/1/parameters")
+        }),
+        "protocol trailing CR only rejected on last item: {:?}",
+        sml_last_res_rows.findings
+    );
+    assert!(
+        !sml_last_res_rows.findings.iter().any(|f| {
+            f.code == Code::JsonText && f.location == pointer("/metadata/protocol/3/parameters/0")
+        }),
+        "multi-item null in parameters must not trigger JsonText: {:?}",
+        sml_last_res_rows.findings
+    );
+    let p4 = m2
+        .protocol
+        .get(mztab_m::ProtocolId::new(5).expect("id"))
+        .and_then(|p| p.parameters.as_ref())
+        .and_then(|c| c.value())
+        .expect("p5 params");
+    assert_eq!(p4.len(), 1, "unclosed bracket across params joins cleanly");
+    let p6 = m2
+        .protocol
+        .get(mztab_m::ProtocolId::new(6).expect("id"))
+        .and_then(|p| p.parameters.as_ref())
+        .and_then(|c| c.value())
+        .expect("p6 params");
+    assert_eq!(
+        p6.len(),
+        4,
+        "joined pipe params include all 3 elements split cleanly: {p6:?}"
+    );
+    assert!(
+        sml_last_res_rows.findings.iter().any(|f| {
+            f.code == Code::JsonText && f.location == pointer("/metadata/assay/1/ms_run_ref")
+        }) && !sml_last_res_rows.findings.iter().any(|f| {
+            f.code == Code::JsonText && f.location == pointer("/metadata/assay/0/ms_run_ref")
+        }),
+        "assay refs trailing CR only rejected on last item: {:?}",
+        sml_last_res_rows.findings
+    );
+    let a3 = m2
+        .assay
+        .get(AssayId::new(3).expect("id"))
+        .and_then(|a| a.ms_run_ref.as_ref())
+        .and_then(|c| c.value())
+        .expect("a3 refs");
+    assert_eq!(
+        a3,
+        &vec![Cell::Null, Cell::Value(MsRunId::new(1).expect("id"))],
+        "multi-item null in ms_run_ref parses as Cell::Null"
+    );
+    assert!(
+        sml_last_res_rows.findings.iter().any(|f| {
+            f.code == Code::JsonText && f.location == pointer("/smallMoleculeSummary/2/adduct_ions")
+        }) && !sml_last_res_rows.findings.iter().any(|f| {
+            f.code == Code::JsonText && f.location == pointer("/smallMoleculeSummary/1/adduct_ions")
+        }) && !sml_last_res_rows.findings.iter().any(|f| {
+            f.code == Code::JsonText
+                && f.location == pointer("/smallMoleculeSummary/0/chemical_formula/0")
+        }),
+        "row list boundary CR and multi-item null checks: {:?}",
+        sml_last_res_rows.findings
+    );
+}
+
+#[test]
+fn stage1b_sme_cr_and_null_ref() {
+    let sme_cr_doc = json::parse(
+        r#"{
+  "smallMoleculeEvidence": [
+    {"sme_id": 1, "spectra_ref": [{"ms_run": 1, "reference": "scan=1\r"}, {"ms_run": 1, "reference": "scan=2"}]},
+    {"sme_id": 2, "spectra_ref": [{"ms_run": 1, "reference": "scan=1"}, {"ms_run": 1, "reference": "scan=2\r"}]},
+    {"sme_id": 3, "spectra_ref": [{"ms_run": 1, "reference": "null"}]}
+  ]
+}"#,
+    );
+    assert!(
+        sme_cr_doc.findings.iter().any(|f| {
+            f.code == Code::JsonText
+                && f.location == pointer("/smallMoleculeEvidence/1/spectra_ref")
+        }) && !sme_cr_doc.findings.iter().any(|f| {
+            f.code == Code::JsonText
+                && f.location == pointer("/smallMoleculeEvidence/0/spectra_ref")
+        }) && sme_cr_doc.findings.iter().any(|f| {
+            f.code == Code::TextCell
+                && f.location == pointer("/smallMoleculeEvidence/2/spectra_ref/0")
+        }),
+        "spectra_ref trailing CR and null reference checks: {:?}",
+        sme_cr_doc.findings
+    );
+
+    let join_and_cr = json::parse(
+        r#"{
+  "metadata": {
+    "protocol": [{"id": 7, "parameters": ["[,,a", "b"]}]
+  },
+  "smallMoleculeSummary": [
+    {"sml_id": 1, "adduct_ions": ["[M+H]1+\r", "[M+Na]1+"]}
+  ]
+}"#,
+    );
+    let p7 = join_and_cr
+        .mztab
+        .metadata
+        .protocol
+        .get(mztab_m::ProtocolId::new(7).expect("id"))
+        .and_then(|p| p.parameters.as_ref())
+        .and_then(|c| c.value())
+        .expect("p7 params");
+    assert_eq!(p7.len(), 1, "unclosed param across last item joins: {p7:?}");
+    assert!(
+        join_and_cr.findings.iter().any(|f| {
+            f.code == Code::TextCell
+                && f.location == pointer("/smallMoleculeSummary/0/adduct_ions/0")
+        }) && join_and_cr
+            .mztab
+            .sml
+            .expect("sml")
+            .rows
+            .first()
+            .expect("row 0")
+            .adduct_ions
+            .value()
+            .is_some(),
+        "non-last item trailing CR in last column keeps row with TextCell: {:?}",
+        join_and_cr.findings
+    );
+}
+
+#[test]
+fn stage1b_count_slots_exact_capacities() {
+    let cap_zero = json::parse(r#"{"smallMoleculeSummary": [{"sml_id": 1}]}"#);
+    let sml_zero = cap_zero.mztab.sml.expect("sml");
+    let r_zero = sml_zero.rows.first().expect("row");
+    assert_eq!(
+        (
+            r_zero.abundance.capacity(),
+            r_zero.opt.capacity(),
+            r_zero.unknown.capacity()
+        ),
+        (0, 0, 0),
+        "zero-slot table preallocates zero capacity"
+    );
+    let cap_three = json::parse(
+        r#"{
+  "metadata": {"assay": [{"id": 2}]},
+  "smallMoleculeSummary": [{
+    "sml_id": 1,
+    "abundance_assay": [1, 2],
+    "abundance_study_variable": [1, 2],
+    "opt": [
+      {"identifier": "global_a", "value": "1"},
+      {"identifier": "global_b", "value": "2"},
+      {"identifier": "global_c", "value": "3"},
+      {"identifier": "bad_1", "value": "x"},
+      {"identifier": "bad_2", "value": "y"}
+    ]
+  }]
+}"#,
+    );
+    let sml_three = cap_three.mztab.sml.expect("sml");
+    let r_three = sml_three.rows.first().expect("row");
+    assert_eq!(
+        (
+            r_three.abundance.capacity(),
+            r_three.opt.capacity(),
+            r_three.unknown.capacity()
+        ),
+        (3, 3, 3),
+        "three-slot table preallocates exact capacities"
+    );
+}
+
+#[test]
+fn stage1b_direct_reader_table_edges() {
+    let tables_doc = json::parse(
+        r#"{
+  "metadata": {
+    "assay": [{"id": 2}]
+  },
+  "smallMoleculeSummary": [
+    {
+      "sml_id": 1,
+      "smf_id_refs": "1|2",
+      "chemical_formula": "C6H12O6|C2H6O",
+      "theoretical_neutral_mass": "180.0|46.0",
+      "best_id_confidence_measure": "[MS, MS:1002890, score, ]",
+      "abundance_assay": [1.0, 2.0],
+      "opt": [{"identifier": "global$bad", "value": "v"}]
+    },
+    {
+      "sml_id": 2,
+      "smf_id_refs": [null],
+      "opt": [{"identifier": "global$bad", "value": 99}]
+    },
+    {
+      "sml_id": 3,
+      "abundance_assay": [1.0, {}],
+      "opt": [{"identifier": "global$bad", "value": {}}]
+    },
+    {
+      "sml_id": 4,
+      "opt": [{"identifier": "global$bad", "value": null}]
+    },
+    {
+      "sml_id": 5,
+      "opt": [{"identifier": "global$bad", "value": "bad\topt"}]
+    },
+    {
+      "sml_id": 6,
+      "abundance_assay": [1.0, "bad\tdup"]
+    },
+    {
+      "sml_id": 7,
+      "database_identifier": ["ok", "bad\tid"]
+    },
+    {
+      "sml_id": 8,
+      "theoretical_neutral_mass": [{}]
+    }
+  ],
+  "smallMoleculeFeature": [
+    {
+      "smf_id": 1,
+      "charge": null,
+      "sme_id_ref_ambiguity_code": "1",
+      "opt": [{"identifier": "global$bad", "value": "x"}]
+    },
+    {
+      "smf_id": 2,
+      "sme_id_ref_ambiguity_code": {},
+      "opt": [{"identifier": "global$bad", "value": "bad\tsmf"}]
+    },
+    {
+      "smf_id": 3,
+      "sme_id_ref_ambiguity_code": 1.5
+    },
+    {
+      "smf_id": 4
+    }
+  ]
+}"#,
+    );
+    assert!(
+        tables_doc
+            .findings
+            .iter()
+            .any(|f| f.code == Code::DuplicateColumn
+                && f.location == pointer("/smallMoleculeSummary")),
+        "duplicate assay ID produces DuplicateColumn on SML: {:?}",
+        tables_doc.findings
+    );
+    assert!(
+        tables_doc.findings.iter().any(|f| f.code == Code::JsonText
+            && f.location == pointer("/smallMoleculeSummary/5/abundance_assay/1")),
+        "DupArray bad char points to item pointer: {:?}",
+        tables_doc.findings
+    );
+    assert!(
+        tables_doc.findings.iter().any(|f| f.code == Code::JsonText
+            && f.location == pointer("/smallMoleculeSummary/4/opt/0/value")),
+        "InvalidOpt bad char points to opt value: {:?}",
+        tables_doc.findings
+    );
+    assert!(
+        tables_doc.findings.iter().any(|f| f.code == Code::JsonText
+            && f.location == pointer("/smallMoleculeSummary/6/database_identifier")),
+        "inner tab in list item discards row at column pointer: {:?}",
+        tables_doc.findings
+    );
+}
+
+#[test]
+fn stage1b_table_null_param_and_raw_checks() {
+    let tables_doc = json::parse(
+        r#"{
+  "smallMoleculeSummary": [
+    {
+      "sml_id": 1,
+      "smf_id_refs": "1|2",
+      "best_id_confidence_measure": "[MS, MS:1002890, score, ]",
+      "opt": [{"identifier": "global$bad", "value": "v"}]
+    },
+    {
+      "sml_id": 2,
+      "smf_id_refs": [null],
+      "opt": [{"identifier": "global$bad", "value": 99}]
+    },
+    {
+      "sml_id": 4,
+      "opt": [{"identifier": "global$bad", "value": null}]
+    }
+  ],
+  "smallMoleculeFeature": [
+    {"smf_id": 1, "charge": null},
+    {"smf_id": 2, "charge": -0.0}
+  ]
+}"#,
+    );
+    let sml = tables_doc.mztab.sml.expect("sml");
+    let r0 = sml.rows.first().expect("row 0");
+    let r1 = sml.rows.get(1).expect("row 1");
+    let r2 = sml.rows.get(2).expect("row 2");
+    assert_eq!(
+        r0.best_id_confidence_measure,
+        mztab_m::Cell::Value(mztab_m::Param::parse("[MS, MS:1002890, score, ]").expect("param")),
+        "string best_id_confidence_measure parses as Param"
+    );
+    assert_eq!(
+        r1.smf_id_refs,
+        mztab_m::Cell::Value(vec![mztab_m::Cell::Null]),
+        "null item in smf_id_refs keeps Cell::Null"
+    );
+    assert_eq!(
+        r1.unknown,
+        vec![mztab_m::Raw::new("99")],
+        "number in InvalidOpt preserves decimal lexeme"
+    );
+    assert_eq!(
+        r2.unknown,
+        vec![mztab_m::Raw::new("null")],
+        "null in InvalidOpt preserves Raw(null)"
+    );
+    assert!(
+        !tables_doc.findings.iter().any(|f| {
+            f.code == Code::JsonShape
+                && (f.location == pointer("/smallMoleculeSummary/1/smf_id_refs/0")
+                    || f.location == pointer("/smallMoleculeSummary/2/opt/0/value")
+                    || f.location == pointer("/smallMoleculeFeature/0/charge"))
+        }),
+        "null list/int/raw cells must not emit JsonShape: {:?}",
+        tables_doc.findings
+    );
+    let smf = tables_doc.mztab.smf.expect("smf");
+    assert_eq!(
+        smf.rows.first().expect("smf 0").charge,
+        mztab_m::Cell::Null,
+        "null charge parses as Cell::Null"
+    );
+    assert_eq!(
+        smf.rows.get(1).expect("smf 1").charge,
+        mztab_m::Cell::Value(0),
+        "negative zero float charge normalizes to 0"
+    );
+}
+
+#[test]
+fn stage1b_direct_reader_sme_edges() {
+    let sme_doc = json::parse(
+        r#"{
+  "smallMoleculeEvidence": [
+    {
+      "sme_id": 1,
+      "id_confidence_measure": [0.9],
+      "opt": [{"identifier": "global_ok", "value": "ok"}, {"identifier": "global$bad", "value": "y"}]
+    },
+    {
+      "sme_id": 2,
+      "spectra_ref": [
+        null,
+        "ms_run[1]:scan=1",
+        {"ms_run": 1},
+        {"ms_run": 1, "reference": " padded "},
+        {"ms_run": 0, "reference": "ref"},
+        {"ms_run": 0}
+      ]
+    },
+    {
+      "sme_id": 3,
+      "spectra_ref": [{"ms_run": 1, "reference": "bad\tref"}]
+    },
+    {
+      "sme_id": 4,
+      "opt": [{"identifier": "global$bad", "value": "bad\tsme"}]
+    }
+  ]
+}"#,
+    );
+    assert!(
+        sme_doc
+            .findings
+            .iter()
+            .any(|f| f.code == Code::CellWhitespace
+                && f.location == pointer("/smallMoleculeEvidence/1/spectra_ref/3")),
+        "padded spectra_ref reference reports CellWhitespace: {:?}",
+        sme_doc.findings
+    );
+    assert!(
+        sme_doc.findings.iter().any(|f| f.code == Code::JsonText
+            && f.location == pointer("/smallMoleculeEvidence/2/spectra_ref")),
+        "tab in spectra_ref reference discards row: {:?}",
+        sme_doc.findings
+    );
+    assert!(
+        sme_doc.findings.iter().any(|f| f.code == Code::JsonText
+            && f.location == pointer("/smallMoleculeEvidence/3/opt/0/value")),
+        "tab in InvalidOpt discards row: {:?}",
+        sme_doc.findings
+    );
+    let sme = sme_doc.mztab.sme.expect("sme");
+    let refs = sme
+        .rows
+        .get(1)
+        .expect("sme 1")
+        .spectra_ref
+        .value()
+        .expect("spectra_ref");
+    assert_eq!(
+        refs.first().expect("item 0"),
+        &mztab_m::Cell::Null,
+        "null spectra_ref item becomes Cell::Null"
+    );
+    assert!(
+        refs.get(1).expect("item 1").value().is_some(),
+        "string spectra_ref item parses cleanly"
+    );
+}

@@ -769,6 +769,17 @@ place in `validate/` to change if you decide otherwise.
 - Codes `S014`-`S018` (syntax layer): not JSON, wrong JSON form, unknown
   member (warning, ignored), other dialect, a string with a tab or line
   feed (or ending a line with a carriage return), which TSV cannot carry.
+- **Direct codec addendum — PROPOSED (M15):** Both `json::write` and
+  `json::parse` now convert directly between JSCH JSON and typed
+  `MzTab` model values without emitting or parsing an intermediate TSV
+  document (`LineOrigin` relocation removed). Typed JSON values construct
+  `Param`, `Decimal`, `Text`, `ColUnit`, `SpectraRef`, indexed ids, and
+  table rows directly; only string-carried fallback cells and plain
+  scalars delegate to `tsv::typing` / `tsv::mtd` with findings anchored
+  directly at their RFC 6901 `Location::Json(Path)`. Nested `Parameter`
+  objects inside `ExtendedParameter.value` are explicitly rejected with
+  `Code::JsonShape` (`expected a parameter`) because `Param::value`
+  is flat text/number in the mzTab-M TSV model.
 
 ## CLI and WASM demo (M7)
 

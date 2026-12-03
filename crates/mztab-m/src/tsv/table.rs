@@ -69,7 +69,11 @@ fn target_prefix<I: ElementId>(text: &str) -> Option<(I, &str)> {
 
 /// Parses `opt_{identifier}_{name}`.
 fn opt_column(label: &str) -> Option<OptColumn<'_>> {
-    let rest = label.strip_prefix("opt_")?;
+    parse_opt_rest(label.strip_prefix("opt_")?)
+}
+
+/// Parses the `{identifier}_{name}` tail of an `opt_` column label.
+pub(crate) fn parse_opt_rest(rest: &str) -> Option<OptColumn<'_>> {
     let (target, name) = if let Some(name) = rest.strip_prefix("global_") {
         (OptTarget::Global, name)
     } else if let Some((id, name)) = target_prefix::<AssayId>(rest) {

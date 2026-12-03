@@ -45,6 +45,7 @@ pub(crate) trait ElementId: Copy {
     fn from_index(n: u32) -> Option<Self>;
 
     /// The 1-based index `n`.
+    #[cfg(feature = "json")]
     fn index(self) -> u32;
 }
 
@@ -84,6 +85,7 @@ macro_rules! ids {
                 Self::new(n)
             }
 
+            #[cfg(feature = "json")]
             fn index(self) -> u32 {
                 self.0.get()
             }

@@ -1,113 +1,65 @@
-//! Value coercion from JSON AST nodes into TSV cell/metadata strings.
+//! Direct JSON AST node decoding into typed [`Cell`], [`Param`], and metadata/row values.
 
+use alloc::borrow::Cow;
 use alloc::format;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
+use core::str::FromStr;
 
-use super::{Tsv, items, shape_error};
+use super::{ReadCx, items, reanchor_findings, shape_error, type_into};
 use crate::diag::code::Code;
-use crate::diag::finding::Detail;
-use crate::diag::location::Path;
-use crate::json::schema::{Col, Shape};
+use crate::diag::finding::{Detail, Finding};
+use crate::diag::location::{Location, Path};
+use crate::id::{AssayId, ElementId, InstrumentId, MsRunId, ProtocolId, SampleId, StudyVariableId};
+use crate::json::schema::{RefKind, RefsKind, Shape};
 use crate::json::value::{Node, Value};
+use crate::meta::key::MtdKey;
+use crate::model::List;
+use crate::model::colunit::{ColUnit, SpectraRef};
+use crate::model::meta_value::{InsertError, MtdValue};
+use crate::model::metadata::Metadata;
+use crate::owned::IntoOwned as _;
 use crate::param::Param;
 use crate::param::text::{Accession, ParamText};
+use crate::tsv::mtd::mtd_value;
+use crate::tsv::splitter::Splitter;
+use crate::tsv::typing::{self, RawCell};
+use crate::value::NULL;
+use crate::value::cell::Cell;
+use crate::value::decimal::Decimal;
+use crate::value::text::{Raw, Text};
+use crate::vocab::field::{AmbiguityCode, PublicationItem, PublicationItemError};
 
-/// The TSV text of a metadata value.
-pub(super) fn text(node: &Node<'_>, shape: Shape, at: &Path, tsv: &mut Tsv) -> Option<String> {
-    match (&node.value, shape) {
-        // JSON `null` is an absent key; the string `"null"` is a `null` value.
-        (Value::Null, _) => None,
-        (Value::String(s), _) => Some(s.to_string()),
-        (Value::Number(n), Shape::Text | Shape::Strings) => Some(plain(n)),
-        (Value::Number(n), Shape::Ref(element)) => {
-            let id = plain_int(n).unwrap_or_else(|| (*n).to_string());
-            Some(format!("{element}[{id}]"))
-        }
-        (Value::Object(_), Shape::Param | Shape::Indexed | Shape::TextOrParam) => {
-            param_text(node, at, tsv)
-        }
-        (Value::Array(_), Shape::Params) => joined(node, at, tsv, None, false, param_text),
-        (Value::Array(_), Shape::Refs(element)) => {
-            joined(node, at, tsv, None, true, |item, here, tsv| {
-                match &item.value {
-                    Value::Number(n) => {
-                        let id = plain_int(n).unwrap_or_else(|| (*n).to_string());
-                        Some(format!("{element}[{id}]"))
-                    }
-                    _ => shape_error(tsv, here, "an integer"),
-                }
-            })
-        }
-        (Value::Array(_), Shape::Publication) => {
-            joined(node, at, tsv, None, true, |item, here, tsv| {
-                let field = |key: &str| match item.get(key).map(|n| &n.value) {
-                    Some(Value::String(s)) => Some(s.to_string()),
-                    _ => None,
-                };
-                match (field("type"), field("accession")) {
-                    (Some(kind), Some(accession)) => Some(format!("{kind}:{accession}")),
-                    _ => shape_error(tsv, here, "a publication item"),
-                }
-            })
-        }
-        _ => shape_error(tsv, at, expected(shape)),
-    }
+/// Signals a table cell carrying unrepresentable TSV line characters (`\t`, `\n`, trailing `\r`).
+pub(super) struct CellBad;
+
+/// Whether `text` contains control characters forbidden in a TSV cell.
+pub(super) fn has_bad_tsv_chars(text: &str, ends_line: bool) -> bool {
+    text.contains(['\t', '\n']) || (ends_line && text.ends_with('\r'))
 }
 
-const fn expected(shape: Shape) -> &'static str {
-    match shape {
-        Shape::Text | Shape::Strings => "a string",
-        Shape::TextOrParam => "a string or a parameter",
-        Shape::Param | Shape::Indexed => "a parameter",
-        Shape::Params => "an array of parameters",
-        Shape::Ref(_) => "an integer",
-        Shape::Refs(_) => "an array of integers",
-        Shape::Publication => "an array of publication items",
-    }
+fn push_shape(findings: &mut Vec<Finding>, at: &Path, expected: &'static str) {
+    findings.push(Finding::new(
+        Code::JsonShape,
+        Location::Json(at.clone()),
+        Detail::Expected(expected),
+    ));
 }
 
-/// Items joined with `|`; an empty array uses `empty`.
-pub(super) fn joined(
+fn push_text(findings: &mut Vec<Finding>, at: &Path) {
+    findings.push(Finding::new(
+        Code::JsonText,
+        Location::Json(at.clone()),
+        Detail::None,
+    ));
+}
+
+/// Decodes a `Parameter` JSON object directly into an owned [`Param`].
+pub(super) fn read_param(
     node: &Node<'_>,
     at: &Path,
-    tsv: &mut Tsv,
-    empty: Option<&str>,
-    check_pipe: bool,
-    mut item: impl FnMut(&Node<'_>, &Path, &mut Tsv) -> Option<String>,
-) -> Option<String> {
-    let raw_items = items(node, at, tsv);
-    if raw_items.is_empty() {
-        return empty.map(str::to_string);
-    }
-    let single = raw_items.len() == 1;
-    let parts: Vec<Option<String>> = raw_items
-        .into_iter()
-        .map(|(_, node, here)| {
-            let text = match &node.value {
-                Value::Null => Some("null".to_string()),
-                Value::String(s) => {
-                    if single && s == "null" {
-                        tsv.report(Code::JsonText, &here, Detail::None);
-                        return None;
-                    }
-                    Some(s.to_string())
-                }
-                _ => item(node, &here, tsv),
-            }?;
-            if check_pipe && text.contains('|') {
-                tsv.report(Code::JsonText, &here, Detail::None);
-                return None;
-            }
-            Some(text)
-        })
-        .collect();
-    let parts: Option<Vec<String>> = parts.into_iter().collect();
-    parts.map(|p| p.join("|"))
-}
-
-/// The TSV text of a `Parameter` object.
-pub(super) fn param_text(node: &Node<'_>, at: &Path, tsv: &mut Tsv) -> Option<String> {
+    findings: &mut Vec<Finding>,
+) -> Option<Param<'static>> {
     let str_field = |key: &str| -> Result<Option<&str>, ()> {
         match node.get(key).map(|n| &n.value) {
             None | Some(Value::Null) => Ok(None),
@@ -129,7 +81,8 @@ pub(super) fn param_text(node: &Node<'_>, at: &Path, tsv: &mut Tsv) -> Option<St
         str_field("name"),
         value,
     ) else {
-        return shape_error(tsv, at, "a parameter");
+        push_shape(findings, at, "a parameter");
+        return None;
     };
     let built = (|| {
         let value = value.map(ParamText::new).transpose().ok()?;
@@ -146,33 +99,482 @@ pub(super) fn param_text(node: &Node<'_>, at: &Path, tsv: &mut Tsv) -> Option<St
         })
     })();
     built.map_or_else(
-        || shape_error(tsv, at, "a parameter"),
-        |param| Some(param.to_string()),
+        || {
+            push_shape(findings, at, "a parameter");
+            None
+        },
+        |param| Some(param.into_owned()),
     )
 }
 
-pub(super) fn colunit_text(node: &Node<'_>, at: &Path, tsv: &mut Tsv) -> Option<String> {
-    let column = match node.get("column_name").map(|n| &n.value) {
-        Some(Value::String(s)) => s.to_string(),
-        _ => return shape_error(tsv, at, "a column unit mapping"),
-    };
-    let param_at = at.clone().key("param");
-    let Some(param) = node.get("param") else {
-        return shape_error(tsv, &param_at, "a parameter");
-    };
-    let unit = param_text(param, &param_at, tsv)?;
-    Some(format!("{column}={unit}"))
+/// Types a metadata string via the TSV metadata typer and inserts it into `meta`.
+pub(super) fn insert_mtd_string(
+    key: MtdKey,
+    text: &str,
+    at: &Path,
+    meta: &mut Metadata<'static>,
+    cx: &mut ReadCx,
+) {
+    if has_bad_tsv_chars(text, true) {
+        cx.report(Code::JsonText, at, Detail::None);
+        return;
+    }
+    let val = cx.type_cell(text, at, |tcx, raw| mtd_value(tcx, key.kind(), raw));
+    insert_mtd(key, val, at, meta, cx);
 }
 
-/// Parses a JSON number as a positive `u32` integer (accepting `1.0`, `1e1`, `1.50e1`).
-pub(super) fn parse_positive_int(lexeme: &str) -> Option<u32> {
-    let int = plain_int(lexeme)?;
-    let n = int.parse::<u32>().ok()?;
-    (n > 0).then_some(n)
+pub(super) fn insert_mtd(
+    key: MtdKey,
+    val: MtdValue<'static>,
+    at: &Path,
+    meta: &mut Metadata<'static>,
+    cx: &mut ReadCx,
+) {
+    if meta.insert(key, val) == Err(InsertError::Occupied) {
+        cx.report(Code::DuplicateMtdKey, at, Detail::None);
+    }
 }
 
-/// Converts a JSON number with an integer value (e.g. `1e1`, `1.0`, `1.50e1`)
-/// to its integer string, returning `None` if fractional or overflowed.
+/// Decodes a JSON metadata value directly into `meta` at `key`.
+pub(super) fn read_meta_field(
+    node: &Node<'_>,
+    shape: Shape,
+    key: MtdKey,
+    at: &Path,
+    meta: &mut Metadata<'static>,
+    cx: &mut ReadCx,
+) {
+    match (&node.value, shape) {
+        (Value::Null, _) => {}
+        (Value::String(s), _) => insert_mtd_string(key, s, at, meta, cx),
+        (Value::Number(n), Shape::Text) => {
+            insert_mtd_string(key, &plain(n), at, meta, cx);
+        }
+        (Value::Number(n), Shape::Ref(kind)) => {
+            let id = parse_positive_int(n);
+            let val = match kind {
+                RefKind::Instrument => id
+                    .and_then(InstrumentId::from_index)
+                    .map(|i| MtdValue::InstrumentRef(Cell::Value(i))),
+                RefKind::Sample => id
+                    .and_then(SampleId::from_index)
+                    .map(|i| MtdValue::SampleRef(Cell::Value(i))),
+            };
+            if let Some(val) = val {
+                insert_mtd(key, val, at, meta, cx);
+            } else {
+                let raw = plain_int(n).unwrap_or_else(|| (*n).to_string());
+                insert_mtd_string(key, &format!("{}[{raw}]", kind.element()), at, meta, cx);
+            }
+        }
+        (Value::Object(_), Shape::Param | Shape::Indexed) => {
+            if let Some(p) = read_param(node, at, &mut cx.findings) {
+                let val = match shape {
+                    Shape::Param => MtdValue::Param(Cell::Value(p)),
+                    _ => MtdValue::ParamList(Cell::Value(alloc::vec![Cell::Value(p)])),
+                };
+                insert_mtd(key, val, at, meta, cx);
+            }
+        }
+        (Value::Object(_), Shape::TextOrParam) => {
+            if let Some(p) = read_param(node, at, &mut cx.findings) {
+                insert_mtd_string(key, &p.to_string(), at, meta, cx);
+            }
+        }
+        (Value::Array(_), Shape::Params) => read_meta_params(node, key, at, meta, cx),
+        (Value::Array(_), Shape::Refs(kind)) => {
+            read_meta_refs(node, kind, key, at, meta, cx);
+        }
+        (Value::Array(_), Shape::Publication) => read_meta_publications(node, key, at, meta, cx),
+        _ => {
+            shape_error::<()>(cx, at, expected_shape(shape));
+        }
+    }
+}
+
+const fn expected_shape(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Text | Shape::Strings => "a string",
+        Shape::TextOrParam => "a string or a parameter",
+        Shape::Param | Shape::Indexed => "a parameter",
+        Shape::Params => "an array of parameters",
+        Shape::Ref(_) => "an integer",
+        Shape::Refs(_) => "an array of integers",
+        Shape::Publication => "an array of publication items",
+    }
+}
+
+fn read_meta_params(
+    node: &Node<'_>,
+    key: MtdKey,
+    at: &Path,
+    meta: &mut Metadata<'static>,
+    cx: &mut ReadCx,
+) {
+    enum ItemKind<'a> {
+        Null,
+        Obj(Param<'static>),
+        Str(&'a str),
+    }
+
+    let raw_items = items(node, at, cx);
+    if raw_items.is_empty() {
+        return;
+    }
+    let last = raw_items.len() - 1;
+    let mut splitter = Splitter::new(true);
+    let mut needs_tsv_join = false;
+    let mut collected = Vec::with_capacity(raw_items.len());
+    let mut aborted = false;
+    for (idx, item, here) in &raw_items {
+        match &item.value {
+            Value::Null => collected.push(ItemKind::Null),
+            Value::String(s) => {
+                if has_bad_tsv_chars(s, usize::try_from(*idx).unwrap_or(usize::MAX) == last) {
+                    cx.report(Code::JsonText, at, Detail::None);
+                    return;
+                }
+                if raw_items.len() == 1 && s == NULL {
+                    cx.report(Code::JsonText, here, Detail::None);
+                    aborted = true;
+                    continue;
+                }
+                if s.bytes().any(|b| splitter.step(b)) || !splitter.at_rest() {
+                    needs_tsv_join = true;
+                }
+                collected.push(ItemKind::Str(s.as_ref()));
+            }
+            Value::Object(_) => {
+                if let Some(p) = read_param(item, here, &mut cx.findings) {
+                    collected.push(ItemKind::Obj(p));
+                } else {
+                    aborted = true;
+                }
+            }
+            _ => {
+                cx.report(Code::JsonShape, here, Detail::Expected("a parameter"));
+                aborted = true;
+            }
+        }
+    }
+    if aborted {
+        return;
+    }
+    if needs_tsv_join {
+        let mut joined = String::new();
+        for (i, item) in collected.into_iter().enumerate() {
+            if i > 0 {
+                joined.push('|');
+            }
+            match item {
+                ItemKind::Null => joined.push_str(NULL),
+                ItemKind::Str(s) => joined.push_str(s),
+                ItemKind::Obj(p) => joined.push_str(&p.to_string()),
+            }
+        }
+        let val = cx.type_cell(&joined, at, |tcx, raw| mtd_value(tcx, key.kind(), raw));
+        insert_mtd(key, val, at, meta, cx);
+        return;
+    }
+    let out = collected
+        .into_iter()
+        .map(|item| match item {
+            ItemKind::Null => Cell::Null,
+            ItemKind::Obj(p) => Cell::Value(p),
+            ItemKind::Str(s) => cx.type_cell(s, at, typing::param),
+        })
+        .collect();
+    insert_mtd(key, MtdValue::ParamList(Cell::Value(out)), at, meta, cx);
+}
+
+enum RefItem<'a> {
+    Null,
+    Id(core::num::NonZeroU32),
+    BadNum(String),
+    Str(&'a str),
+}
+
+enum MetaScanItem {
+    Ok,
+    Pipe,
+    Error,
+}
+
+fn scan_meta_array<'n, 'a>(
+    raw_items: &[(u32, &'n Node<'a>, Path)],
+    at: &Path,
+    cx: &mut ReadCx,
+    visit: &mut dyn FnMut(&'n Node<'a>, &Path, &mut Vec<Finding>) -> MetaScanItem,
+) -> bool {
+    if raw_items.is_empty() {
+        return false;
+    }
+    let single = raw_items.len() == 1;
+    let last = raw_items.len() - 1;
+    let mut has_bad_line = false;
+    let mut aborted = false;
+    for (idx, item, here) in raw_items {
+        if let Value::String(s) = &item.value {
+            if has_bad_tsv_chars(s, usize::try_from(*idx).unwrap_or(usize::MAX) == last) {
+                has_bad_line = true;
+            }
+            if single && s == NULL {
+                cx.report(Code::JsonText, here, Detail::None);
+                aborted = true;
+                continue;
+            }
+            if s.contains('|') {
+                cx.report(Code::JsonText, here, Detail::None);
+                aborted = true;
+                continue;
+            }
+        }
+        match visit(item, here, &mut cx.findings) {
+            MetaScanItem::Ok => {}
+            MetaScanItem::Pipe => {
+                cx.report(Code::JsonText, here, Detail::None);
+                aborted = true;
+            }
+            MetaScanItem::Error => aborted = true,
+        }
+    }
+    if has_bad_line {
+        cx.report(Code::JsonText, at, Detail::None);
+        return false;
+    }
+    !aborted
+}
+
+fn read_meta_refs(
+    node: &Node<'_>,
+    kind: RefsKind,
+    key: MtdKey,
+    at: &Path,
+    meta: &mut Metadata<'static>,
+    cx: &mut ReadCx,
+) {
+    let element = kind.element();
+    let raw_items = items(node, at, cx);
+    let mut parsed = Vec::with_capacity(raw_items.len());
+    if !scan_meta_array(&raw_items, at, cx, &mut |item, here, findings| {
+        match &item.value {
+            Value::Null => parsed.push(RefItem::Null),
+            Value::String(s) => parsed.push(RefItem::Str(s.as_ref())),
+            Value::Number(n) => parsed.push(
+                parse_positive_int(n)
+                    .and_then(core::num::NonZeroU32::new)
+                    .map_or_else(
+                        || {
+                            RefItem::BadNum(format!(
+                                "{element}[{}]",
+                                plain_int(n).unwrap_or_else(|| (*n).to_string())
+                            ))
+                        },
+                        RefItem::Id,
+                    ),
+            ),
+            _ => {
+                push_shape(findings, here, "an integer");
+                return MetaScanItem::Error;
+            }
+        }
+        MetaScanItem::Ok
+    }) {
+        return;
+    }
+    let val =
+        match kind {
+            RefsKind::MsRun => MtdValue::MsRunRefs(Cell::Value(build_ref_cells::<MsRunId>(
+                &parsed,
+                "`ms_run[n]`",
+                at,
+                &mut cx.findings,
+            ))),
+            RefsKind::Protocol => MtdValue::ProtocolRefs(Cell::Value(
+                build_ref_cells::<ProtocolId>(&parsed, "`protocol[n]`", at, &mut cx.findings),
+            )),
+            RefsKind::Assay => MtdValue::AssayRefs(Cell::Value(build_ref_cells::<AssayId>(
+                &parsed,
+                "`assay[n]`",
+                at,
+                &mut cx.findings,
+            ))),
+            RefsKind::StudyVariable => {
+                MtdValue::StudyVariableRefs(Cell::Value(build_ref_cells::<StudyVariableId>(
+                    &parsed,
+                    "`study_variable[n]`",
+                    at,
+                    &mut cx.findings,
+                )))
+            }
+        };
+    insert_mtd(key, val, at, meta, cx);
+}
+
+fn build_ref_cells<
+    I: From<core::num::NonZeroU32> + ElementId + crate::owned::IntoOwned<Owned = I>,
+>(
+    parsed: &[RefItem<'_>],
+    expected: &'static str,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> List<'static, I> {
+    let mut out = Vec::with_capacity(parsed.len());
+    for item in parsed {
+        let cell = match item {
+            RefItem::Null => Cell::Null,
+            RefItem::Id(id) => Cell::Value(I::from(*id)),
+            RefItem::BadNum(s) => type_into(s, at, findings, |tcx, raw| {
+                typing::reference::<I>(tcx, raw, expected)
+            }),
+            RefItem::Str(s) => type_into(s, at, findings, |tcx, raw| {
+                typing::reference::<I>(tcx, raw, expected)
+            }),
+        };
+        out.push(cell);
+    }
+    out
+}
+
+fn read_meta_publications(
+    node: &Node<'_>,
+    key: MtdKey,
+    at: &Path,
+    meta: &mut Metadata<'static>,
+    cx: &mut ReadCx,
+) {
+    enum PubRaw<'a> {
+        Null,
+        Str(&'a str),
+        Pair(&'a str, &'a str),
+    }
+    let raw_items = items(node, at, cx);
+    let mut parsed = Vec::with_capacity(raw_items.len());
+    if !scan_meta_array(&raw_items, at, cx, &mut |item, here, findings| {
+        match &item.value {
+            Value::Null => parsed.push(PubRaw::Null),
+            Value::String(s) => parsed.push(PubRaw::Str(s.as_ref())),
+            _ => {
+                let field = |k: &str| match item.get(k).map(|n| &n.value) {
+                    Some(Value::String(s)) => Some(s.as_ref()),
+                    _ => None,
+                };
+                match (field("type"), field("accession")) {
+                    (Some(kind), Some(acc)) if kind.contains('|') || acc.contains('|') => {
+                        return MetaScanItem::Pipe;
+                    }
+                    (Some(kind), Some(acc)) => parsed.push(PubRaw::Pair(kind, acc)),
+                    _ => {
+                        push_shape(findings, here, "a publication item");
+                        return MetaScanItem::Error;
+                    }
+                }
+            }
+        }
+        MetaScanItem::Ok
+    }) {
+        return;
+    }
+    let list = parsed
+        .into_iter()
+        .map(|item| {
+            let s: Cow<'_, str> = match item {
+                PubRaw::Null => return Cell::Null,
+                PubRaw::Str(s) => Cow::Borrowed(s),
+                PubRaw::Pair(kind, acc) => Cow::Owned(format!("{kind}:{acc}")),
+            };
+            type_pub_item(&s, at, &mut cx.findings)
+        })
+        .collect();
+    insert_mtd(key, MtdValue::Publication(Cell::Value(list)), at, meta, cx);
+}
+
+fn type_pub_item(
+    s: &str,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Cell<'static, PublicationItem<'static>> {
+    type_into(s, at, findings, |tcx, raw| {
+        typing::typed(
+            tcx,
+            raw,
+            typing::Spaces::Trim,
+            PublicationItem::parse,
+            |e| match e {
+                PublicationItemError::Qualifier => (
+                    Code::ValueSyntax,
+                    0,
+                    Detail::Expected("`pubmed:`, `doi:` or `uri:` followed by an accession"),
+                ),
+                PublicationItemError::Accession(t) => typing::text_after_colon(raw, t),
+            },
+        )
+    })
+}
+
+/// Decodes a `colunit-*` JSON item (string or `{"column_name": ..., "param": ...}`) into `meta`.
+pub(super) fn read_colunit_item(
+    key: MtdKey,
+    unit: &Node<'_>,
+    at: &Path,
+    meta: &mut Metadata<'static>,
+    cx: &mut ReadCx,
+) {
+    match &unit.value {
+        Value::String(s) => insert_mtd_string(key, s, at, meta, cx),
+        Value::Object(_) => {
+            let Some(Value::String(col_s)) = unit.get("column_name").map(|n| &n.value) else {
+                shape_error::<()>(cx, at, "a column unit mapping");
+                return;
+            };
+            let col_s = col_s.as_ref();
+            let param_at = at.clone().key("param");
+            let Some(param_node) = unit.get("param") else {
+                shape_error::<()>(cx, &param_at, "a parameter");
+                return;
+            };
+            let Some(param) = read_param(param_node, &param_at, &mut cx.findings) else {
+                return;
+            };
+            if col_s.contains(['\t', '\n']) {
+                cx.report(Code::JsonText, at, Detail::None);
+                return;
+            }
+            if col_s.contains('=') {
+                insert_mtd_string(key, &format!("{col_s}={param}"), at, meta, cx);
+                return;
+            }
+            let trimmed = col_s.trim_matches(' ');
+            if trimmed.len() == col_s.len()
+                && let Ok(column) = Text::new(col_s)
+            {
+                let unit_val = ColUnit {
+                    column: column.into_owned(),
+                    param,
+                };
+                insert_mtd(key, MtdValue::ColUnit(Cell::Value(unit_val)), at, meta, cx);
+            } else {
+                let col_cell = cx.type_cell(col_s, at, |tcx, raw| {
+                    typing::typed(tcx, raw, typing::Spaces::Trim, Text::new, |t| {
+                        (Code::TextCell, t.offset(), Detail::Text(t))
+                    })
+                });
+                let cell = match col_cell {
+                    Cell::Value(column) => Cell::Value(ColUnit { column, param }),
+                    Cell::Null | Cell::Invalid(_) => {
+                        Cell::Invalid(Raw::owned(format!("{col_s}={param}")))
+                    }
+                };
+                insert_mtd(key, MtdValue::ColUnit(cell), at, meta, cx);
+            }
+        }
+        _ => {
+            shape_error::<()>(cx, at, "a column unit mapping");
+        }
+    }
+}
+
+/// Converts a JSON number with an integer value (`1e1`, `1.0`, `1.50e1`) to its integer string.
 pub(super) fn plain_int(lexeme: &str) -> Option<String> {
     let p = plain(lexeme);
     if p.contains(['e', 'E']) {
@@ -193,8 +595,14 @@ pub(super) fn plain_int(lexeme: &str) -> Option<String> {
     })
 }
 
-/// A JSON number in plain decimal notation (mzTab forbids exponents): the
-/// digits of `1.5e3` are moved to `1500`, exactly.
+/// Parses a JSON number as a positive `u32` integer (accepting `1.0`, `1e1`, `1.50e1`).
+pub(super) fn parse_positive_int(lexeme: &str) -> Option<u32> {
+    let int = plain_int(lexeme)?;
+    let n = int.parse::<u32>().ok()?;
+    (n > 0).then_some(n)
+}
+
+/// A JSON number in plain decimal notation (`mzTab` forbids exponents): `1.5e3` -> `1500`.
 pub(super) fn plain(lexeme: &str) -> String {
     let Some((mantissa, exponent)) = lexeme.split_once(['e', 'E']) else {
         return lexeme.to_string();
@@ -214,7 +622,6 @@ pub(super) fn plain(lexeme: &str) -> String {
         .unwrap_or(i64::MAX)
         .saturating_add(exponent);
     let len = i64::try_from(digits.len()).unwrap_or(i64::MAX);
-    // Bound the padding: a pathological exponent stays as written.
     if point < -1000 || point.saturating_sub(len) > 1000 {
         return lexeme.to_string();
     }
@@ -238,135 +645,537 @@ pub(super) fn plain(lexeme: &str) -> String {
     }
 }
 
-/// Appends a table cell's TSV text directly to `buf` without allocating on
-/// plain literals (`null`, strings, plain numbers/integers).
-pub(super) fn write_cell(
-    node: &Node<'_>,
-    col: Col,
-    at: impl FnOnce() -> Path,
-    tsv: &mut Tsv,
-    buf: &mut String,
-) {
-    match (&node.value, col) {
-        (Value::Null, _) => buf.push_str("null"),
-        (Value::String(s), _) => buf.push_str(s),
-        (Value::Number(n), Col::Text | Col::Number) if !n.contains(['e', 'E']) => buf.push_str(n),
-        (Value::Number(n), Col::Integer) if !n.contains(['.', 'e', 'E']) && *n != "-0" => {
-            buf.push_str(n);
-        }
-        _ => match cell_text(node, col, &at(), tsv) {
-            Some(s) => buf.push_str(&s),
-            None => buf.push_str("null"),
-        },
+// --- Table cell decoders ---
+
+fn check_row_string(s: &str, is_last: bool) -> Result<&str, CellBad> {
+    if has_bad_tsv_chars(s, is_last) {
+        Err(CellBad)
+    } else {
+        Ok(s)
     }
 }
 
-/// The TSV text of a structured or non-trivial table cell.
-pub(super) fn cell_text(node: &Node<'_>, col: Col, at: &Path, tsv: &mut Tsv) -> Option<String> {
-    match (&node.value, col) {
-        (Value::Number(n), Col::Text | Col::Number) => Some(plain(n)),
-        (Value::Number(n), Col::Integer) => Some(plain_int(n).unwrap_or_else(|| plain(n))),
-        (Value::Object(_), Col::Param) => param_text(node, at, tsv),
-        (Value::Array(_), Col::Texts) => {
-            joined(node, at, tsv, Some("null"), true, |item, here, tsv| {
-                cell_text(item, Col::Text, here, tsv)
-            })
+pub(super) fn cell_text(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Cell<'static, Text<'static>>, CellBad> {
+    let Some(node) = node else {
+        return Ok(Cell::Null);
+    };
+    match &node.value {
+        Value::Null => Ok(Cell::Null),
+        Value::String(s) => {
+            let s = check_row_string(s, is_last)?;
+            Ok(type_into(s, at, findings, typing::text))
         }
-        (Value::Array(_), Col::Numbers) => {
-            joined(node, at, tsv, Some("null"), true, |item, here, tsv| {
-                cell_text(item, Col::Number, here, tsv)
-            })
+        Value::Number(n) => Ok(type_into(&plain(n), at, findings, typing::text)),
+        _ => {
+            push_shape(findings, at, "a string");
+            Ok(Cell::Null)
         }
-        (Value::Array(_), Col::Integers) => {
-            joined(node, at, tsv, Some("null"), true, |item, here, tsv| {
-                cell_text(item, Col::Integer, here, tsv)
-            })
+    }
+}
+
+pub(super) fn cell_raw_text(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Raw<'static>, CellBad> {
+    let Some(node) = node else {
+        return Ok(Raw::new(NULL));
+    };
+    match &node.value {
+        Value::Null => Ok(Raw::new(NULL)),
+        Value::String(s) => Ok(Raw::owned(check_row_string(s, is_last)?.to_string())),
+        Value::Number(n) => Ok(Raw::owned(plain(n))),
+        _ => {
+            push_shape(findings, at, "a string");
+            Ok(Raw::new(NULL))
         }
-        (Value::Array(_), Col::SpectraRefs) => {
-            joined(node, at, tsv, Some("null"), true, |item, here, tsv| match (
-                item.get("ms_run").map(|n| &n.value),
-                item.get("reference").map(|n| &n.value),
-            ) {
-                (Some(Value::Number(run)), ref_node) => {
-                    let run = plain_int(run).unwrap_or_else(|| (*run).to_string());
-                    match ref_node {
-                        Some(Value::String(reference)) => {
-                            Some(format!("ms_run[{run}]:{reference}"))
-                        }
-                        Some(Value::Null) | None => Some(format!("ms_run[{run}]")),
-                        Some(_) => shape_error(tsv, here, "a spectra reference"),
+    }
+}
+
+pub(super) fn cell_decimal(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Cell<'static, Decimal<'static>>, CellBad> {
+    let Some(node) = node else {
+        return Ok(Cell::Null);
+    };
+    match &node.value {
+        Value::Null => Ok(Cell::Null),
+        Value::String(s) => {
+            let s = check_row_string(s, is_last)?;
+            Ok(type_into(s, at, findings, typing::decimal))
+        }
+        Value::Number(n) => Ok(type_into(&plain(n), at, findings, typing::decimal)),
+        _ => {
+            push_shape(findings, at, "a number");
+            Ok(Cell::Null)
+        }
+    }
+}
+
+pub(super) fn cell_param(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Cell<'static, Param<'static>>, CellBad> {
+    let Some(node) = node else {
+        return Ok(Cell::Null);
+    };
+    match &node.value {
+        Value::Null => Ok(Cell::Null),
+        Value::String(s) => {
+            let s = check_row_string(s, is_last)?;
+            Ok(type_into(s, at, findings, typing::param))
+        }
+        Value::Object(_) => Ok(read_param(node, at, findings).map_or(Cell::Null, Cell::Value)),
+        _ => {
+            push_shape(findings, at, "a parameter");
+            Ok(Cell::Null)
+        }
+    }
+}
+
+pub(super) fn cell_ambiguity(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Cell<'static, AmbiguityCode>, CellBad> {
+    let Some(node) = node else {
+        return Ok(Cell::Null);
+    };
+    match &node.value {
+        Value::Null => Ok(Cell::Null),
+        Value::String(s) => {
+            let s = check_row_string(s, is_last)?;
+            Ok(type_into(s, at, findings, typing::ambiguity))
+        }
+        Value::Number(n) => {
+            let s = plain_int(n).unwrap_or_else(|| plain(n));
+            Ok(type_into(&s, at, findings, typing::ambiguity))
+        }
+        _ => {
+            push_shape(findings, at, "an integer");
+            Ok(Cell::Null)
+        }
+    }
+}
+
+enum IntInput<'a> {
+    Null,
+    Str(&'a str),
+    Num(Cow<'a, str>),
+    BadShape,
+}
+
+fn prepare_int_input<'a>(
+    node: Option<&'a Node<'a>>,
+    is_last: bool,
+) -> Result<IntInput<'a>, CellBad> {
+    let Some(node) = node else {
+        return Ok(IntInput::Null);
+    };
+    Ok(match &node.value {
+        Value::Null => IntInput::Null,
+        Value::String(s) => IntInput::Str(check_row_string(s, is_last)?),
+        Value::Number(n) => {
+            if n.contains(['.', 'e', 'E']) {
+                IntInput::Num(Cow::Owned(plain_int(n).unwrap_or_else(|| plain(n))))
+            } else {
+                IntInput::Num(Cow::Borrowed(n))
+            }
+        }
+        _ => IntInput::BadShape,
+    })
+}
+
+enum IntCell<'a> {
+    Null,
+    Str(&'a str),
+    Num(Cow<'a, str>),
+}
+
+fn prepare_int_cell<'a>(
+    node: Option<&'a Node<'a>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<IntCell<'a>, CellBad> {
+    match prepare_int_input(node, is_last)? {
+        IntInput::Null => Ok(IntCell::Null),
+        IntInput::Str(s) => Ok(IntCell::Str(s)),
+        IntInput::Num(s) => Ok(IntCell::Num(s)),
+        IntInput::BadShape => {
+            push_shape(findings, at, "an integer");
+            Ok(IntCell::Null)
+        }
+    }
+}
+
+pub(super) fn cell_int<T: FromStr + crate::owned::IntoOwned<Owned = T> + 'static>(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Cell<'static, T>, CellBad> {
+    match prepare_int_cell(node, is_last, at, findings)? {
+        IntCell::Null => Ok(Cell::Null),
+        IntCell::Str(s) => Ok(type_into(s, at, findings, typing::integer::<T>)),
+        IntCell::Num(s) => Ok(s.parse::<T>().map_or_else(
+            |_| type_into(&s, at, findings, typing::integer::<T>),
+            Cell::Value,
+        )),
+    }
+}
+
+enum RowListKind<'n> {
+    Null,
+    Tsv(&'n str),
+    Array,
+}
+
+type RowListVisit<'v, 'n, 'a> =
+    &'v mut dyn FnMut(&'n Node<'a>, bool, &Path, &mut Vec<Finding>) -> bool;
+
+fn prepare_row_list<'n, 'a>(
+    node: Option<&'n Node<'a>>,
+    is_last: bool,
+    expected: &'static str,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+    visit: RowListVisit<'_, 'n, 'a>,
+) -> Result<RowListKind<'n>, CellBad> {
+    let Some(node) = node else {
+        return Ok(RowListKind::Null);
+    };
+    match &node.value {
+        Value::Null => Ok(RowListKind::Null),
+        Value::String(s) => Ok(RowListKind::Tsv(check_row_string(s, is_last)?)),
+        Value::Array(items) => {
+            if items.is_empty() {
+                return Ok(RowListKind::Null);
+            }
+            let single = items.len() == 1;
+            let last = items.len() - 1;
+            let mut aborted = false;
+            for (idx, item) in items.iter().enumerate() {
+                let item_at = at.clone().index(u32::try_from(idx).unwrap_or(u32::MAX));
+                if let Value::String(s) = &item.value {
+                    if has_bad_tsv_chars(s, is_last && idx == last) {
+                        return Err(CellBad);
+                    }
+                    if single && s == NULL {
+                        push_text(findings, &item_at);
+                        aborted = true;
+                        continue;
+                    }
+                    if s.contains('|') {
+                        push_text(findings, &item_at);
+                        aborted = true;
+                        continue;
                     }
                 }
-                _ => shape_error(tsv, here, "a spectra reference"),
+                if !visit(item, is_last && idx == last, &item_at, findings) {
+                    aborted = true;
+                }
+            }
+            Ok(if aborted {
+                RowListKind::Null
+            } else {
+                RowListKind::Array
             })
         }
-        _ => shape_error(tsv, at, col_expected(col)),
+        _ => {
+            push_shape(findings, at, expected);
+            Ok(RowListKind::Null)
+        }
     }
 }
 
-const fn col_expected(col: Col) -> &'static str {
-    match col {
-        Col::Text => "a string",
-        Col::Number => "a number",
-        Col::Integer => "an integer",
-        Col::Param => "a parameter",
-        Col::Texts => "an array of strings",
-        Col::Numbers => "an array of numbers",
-        Col::Integers => "an array of integers",
-        Col::SpectraRefs => "an array of spectra references",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use alloc::borrow::Cow;
-    use alloc::string::String;
-    use core::cell::Cell;
-
-    use super::super::Tsv;
-    use super::write_cell;
-    use crate::diag::code::Code;
-    use crate::diag::location::Path;
-    use crate::json::schema::Col;
-    use crate::json::value::{Node, Value};
-
-    #[test]
-    fn write_cell_fast_path_skips_pointer_construction() {
-        let check = |value, col, expected: &str, expect_at: bool| {
-            let mut tsv = Tsv::default();
-            let mut buf = String::new();
-            let called = Cell::new(false);
-            let node = Node { value };
-            write_cell(
-                &node,
-                col,
-                || {
-                    called.set(true);
-                    Path::new().key("x")
+fn read_row_list<'n, 'a, T: crate::owned::IntoOwned<Owned = T> + 'static>(
+    node: Option<&'n Node<'a>>,
+    is_last: bool,
+    expected: &'static str,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+    mut decode_item: impl FnMut(
+        &'n Node<'a>,
+        bool,
+        &Path,
+        &mut Vec<Finding>,
+    ) -> Option<Cell<'static, T>>,
+    parse_tsv_item: impl Fn(&mut typing::Cx<'_>, RawCell<'_>) -> Cell<'static, T>,
+) -> Result<Cell<'static, List<'static, T>>, CellBad> {
+    let mut out = Vec::new();
+    match prepare_row_list(
+        node,
+        is_last,
+        expected,
+        at,
+        findings,
+        &mut |item, item_last, item_at, f| {
+            decode_item(item, item_last, item_at, f).is_some_and(|cell| {
+                out.push(cell);
+                true
+            })
+        },
+    )? {
+        RowListKind::Null => Ok(Cell::Null),
+        RowListKind::Array => Ok(Cell::Value(out)),
+        RowListKind::Tsv(s) => {
+            let mut raw_findings = Vec::new();
+            let mut cx = typing::Cx {
+                line: s,
+                number: 1,
+                findings: &mut raw_findings,
+            };
+            let val = typing::list(
+                &mut cx,
+                RawCell {
+                    text: s,
+                    number: 1,
+                    offset: 0,
                 },
-                &mut tsv,
-                &mut buf,
-            );
-            assert_eq!(buf, expected, "value mismatch");
-            assert_eq!(
-                called.get(),
-                expect_at,
-                "path laziness mismatch for {expected}"
-            );
-            tsv
-        };
-
-        check(Value::Null, Col::Number, "null", false);
-        check(Value::String(Cow::Borrowed("abc")), Col::Text, "abc", false);
-        check(Value::Number("1.5"), Col::Number, "1.5", false);
-        check(Value::Number("1.5"), Col::Text, "1.5", false);
-        check(Value::Number("42"), Col::Integer, "42", false);
-        check(Value::Number("-0"), Col::Number, "-0", false);
-
-        check(Value::Number("1e2"), Col::Number, "100", true);
-        check(Value::Number("1.0"), Col::Integer, "1", true);
-        check(Value::Number("-0"), Col::Integer, "0", true);
-        let bad = check(Value::Bool(true), Col::Number, "null", true);
-        assert!(bad.findings.iter().any(|f| f.code == Code::JsonShape));
+                false,
+                |tcx, cell| parse_tsv_item(tcx, cell),
+            )
+            .into_owned();
+            reanchor_findings(at, raw_findings, findings);
+            Ok(val)
+        }
     }
+}
+
+pub(super) fn cell_list_text(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Cell<'static, List<'static, Text<'static>>>, CellBad> {
+    read_row_list(
+        node,
+        is_last,
+        "an array of strings",
+        at,
+        findings,
+        |item, item_last, item_at, f| match &item.value {
+            Value::Null => Some(Cell::Null),
+            Value::String(_) | Value::Number(_) => {
+                cell_text(Some(item), item_last, item_at, f).ok()
+            }
+            _ => {
+                push_shape(f, item_at, "a string");
+                None
+            }
+        },
+        |cx, raw| typing::text(cx, raw).into_owned(),
+    )
+}
+
+pub(super) fn cell_list_decimal(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Cell<'static, List<'static, Decimal<'static>>>, CellBad> {
+    read_row_list(
+        node,
+        is_last,
+        "an array of numbers",
+        at,
+        findings,
+        |item, item_last, item_at, f| match &item.value {
+            Value::Null => Some(Cell::Null),
+            Value::String(_) | Value::Number(_) => {
+                cell_decimal(Some(item), item_last, item_at, f).ok()
+            }
+            _ => {
+                push_shape(f, item_at, "a number");
+                None
+            }
+        },
+        |cx, raw| typing::decimal(cx, raw).into_owned(),
+    )
+}
+
+pub(super) fn cell_list_int(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Cell<'static, List<'static, u32>>, CellBad> {
+    read_row_list(
+        node,
+        is_last,
+        "an array of integers",
+        at,
+        findings,
+        |item, item_last, item_at, f| match &item.value {
+            Value::Null => Some(Cell::Null),
+            Value::String(_) | Value::Number(_) => {
+                cell_int::<u32>(Some(item), item_last, item_at, f).ok()
+            }
+            _ => {
+                push_shape(f, item_at, "an integer");
+                None
+            }
+        },
+        |cx, raw| typing::integer::<u32>(cx, raw).into_owned(),
+    )
+}
+
+pub(super) fn cell_list_ids<I>(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+    wrap: fn(u32) -> I,
+) -> Result<Cell<'static, List<'static, I>>, CellBad> {
+    Ok(cell_list_int(node, is_last, at, findings)?
+        .map(|list| list.into_iter().map(|c| c.map(wrap)).collect()))
+}
+
+pub(super) fn cell_spectra_refs(
+    node: Option<&Node<'_>>,
+    is_last: bool,
+    at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Result<Cell<'static, List<'static, SpectraRef<'static>>>, CellBad> {
+    let Some(node) = node else {
+        return Ok(Cell::Null);
+    };
+    if let Value::Array(items) = &node.value {
+        // Check tabs/newlines/trailing CR first to preserve first_bad row discard semantics.
+        let last = items.len().saturating_sub(1);
+        for (idx, item) in items.iter().enumerate() {
+            if let Some(Value::String(s)) = item.get("reference").map(|n| &n.value)
+                && has_bad_tsv_chars(s, is_last && idx == last)
+            {
+                return Err(CellBad);
+            }
+        }
+    }
+    read_row_list(
+        Some(node),
+        is_last,
+        "an array of spectra references",
+        at,
+        findings,
+        decode_spectra_ref_item,
+        |cx, raw| typing::spectra_ref(cx, raw).into_owned(),
+    )
+}
+
+fn decode_spectra_ref_item(
+    item: &Node<'_>,
+    _item_last: bool,
+    item_at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Option<Cell<'static, SpectraRef<'static>>> {
+    enum Sr<'a> {
+        Null,
+        Text(&'a str),
+        Obj {
+            run: &'a str,
+            reference: Option<&'a str>,
+        },
+        BadObj,
+        BadPipe,
+    }
+    let sr = match &item.value {
+        Value::Null => Sr::Null,
+        Value::String(s) => Sr::Text(s.as_ref()),
+        _ => match (
+            item.get("ms_run").map(|n| &n.value),
+            item.get("reference").map(|n| &n.value),
+        ) {
+            (Some(Value::Number(run)), Some(Value::String(reference))) => {
+                if reference.contains('|') {
+                    Sr::BadPipe
+                } else {
+                    Sr::Obj {
+                        run,
+                        reference: Some(reference.as_ref()),
+                    }
+                }
+            }
+            (Some(Value::Number(run)), Some(Value::Null) | None) => Sr::Obj {
+                run,
+                reference: None,
+            },
+            _ => Sr::BadObj,
+        },
+    };
+    match sr {
+        Sr::Null => Some(Cell::Null),
+        Sr::Text(s) => Some(type_into(s, item_at, findings, typing::spectra_ref)),
+        Sr::Obj { run, reference } => {
+            Some(decode_spectra_ref_obj(run, reference, item_at, findings))
+        }
+        Sr::BadPipe => {
+            push_text(findings, item_at);
+            None
+        }
+        Sr::BadObj => {
+            push_shape(findings, item_at, "a spectra reference");
+            None
+        }
+    }
+}
+
+fn decode_spectra_ref_obj(
+    run: &str,
+    reference: Option<&str>,
+    item_at: &Path,
+    findings: &mut Vec<Finding>,
+) -> Cell<'static, SpectraRef<'static>> {
+    if let Some(id) = parse_positive_int(run).and_then(MsRunId::from_index) {
+        return reference.map_or_else(
+            || {
+                Cell::Value(SpectraRef {
+                    ms_run: id,
+                    reference: None,
+                })
+            },
+            |r| {
+                let trimmed = r.trim_matches(' ');
+                if trimmed.len() != r.len() {
+                    findings.push(Finding::new(
+                        Code::CellWhitespace,
+                        Location::Json(item_at.clone()),
+                        Detail::None,
+                    ));
+                }
+                match Text::new(trimmed) {
+                    Ok(t) => Cell::Value(SpectraRef {
+                        ms_run: id,
+                        reference: Some(t.into_owned()),
+                    }),
+                    Err(err) => {
+                        findings.push(Finding::new(
+                            Code::TextCell,
+                            Location::Json(item_at.clone()),
+                            Detail::Text(err),
+                        ));
+                        Cell::Invalid(Raw::owned(format!("ms_run[{}]:{r}", id.get())))
+                    }
+                }
+            },
+        );
+    }
+    let run_str = plain_int(run).unwrap_or_else(|| run.to_string());
+    let formatted = reference.map_or_else(
+        || format!("ms_run[{run_str}]"),
+        |r| format!("ms_run[{run_str}]:{r}"),
+    );
+    type_into(&formatted, item_at, findings, typing::spectra_ref)
 }
