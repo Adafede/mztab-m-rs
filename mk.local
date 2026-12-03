@@ -185,14 +185,24 @@ task_bindings() {
     fi
 }
 
-# The corpus against the real PSI-MS and UO vocabularies (D-077, D-079):
-# downloads the pinned releases (verified by SHA-256) into target/vocab and
-# runs the golden tests. Nightly, so a pull request never depends on the
-# network beyond crates.
+# The corpus against the real PSI-MS, UO, BTO, CHMO, MSIO, OBI, and STATO
+# vocabularies (D-077, D-079, D-084): downloads the pinned releases (verified
+# by SHA-256) into target/vocab and runs the golden tests. Nightly, so a pull
+# request never depends on the network beyond crates.
 PSI_MS_VERSION="v4.2.17"
 PSI_MS_SHA256="354b666d5f7277686f0c340d6d583f43021157563bde9ff61eb704d3566ffcf8"
 UO_VERSION="v2026-10-12"
 UO_SHA256="ade7be5a515551d3d653bda8ad256563df322e83c96b41da4f848e8a470c2846"
+BTO_VERSION="v2022-10-26"
+BTO_SHA256="500afcf71227fbb897f691e0a6dffee24f5ae853682444dccbe01ad13bd2d2fe"
+CHMO_VERSION="v2026-05-28"
+CHMO_SHA256="ed7f4a9e428782512d8541c6c8480dbab2ac9f418285446aa725ffbaa5799046"
+MSIO_VERSION="v1.0.1"
+MSIO_SHA256="fde1b3c745d7adf7f5517c1a8217d0682508aacd73997a26649390a39bb4a639"
+OBI_VERSION="v2026-11-03"
+OBI_SHA256="d2bc5f8176c8bdc09debc77e4a10f9c19e1f08d6cec2599cb690b11615a6c2f6"
+STATO_VERSION="v2026-04-20"
+STATO_SHA256="452565fbd6fba485f3bd81a972f481736029f36989eb59c0c3d4526317aee08e"
 LOCAL_NIGHTLY_GATES=(vocab)
 
 download_vocab() {
@@ -208,6 +218,11 @@ download_vocab() {
 task_vocab() {
     local psi_obo="target/vocab/psi-ms-${PSI_MS_VERSION}.obo"
     local uo_obo="target/vocab/uo-${UO_VERSION}.obo"
+    local bto_obo="target/vocab/bto-${BTO_VERSION}.obo"
+    local chmo_obo="target/vocab/chmo-${CHMO_VERSION}.obo"
+    local msio_obo="target/vocab/msio-${MSIO_VERSION}.obo"
+    local obi_obo="target/vocab/obi-${OBI_VERSION}.obo"
+    local stato_obo="target/vocab/stato-${STATO_VERSION}.obo"
     mkdir -p target/vocab
     download_vocab "$psi_obo" \
         "https://raw.githubusercontent.com/HUPO-PSI/psi-ms-CV/${PSI_MS_VERSION}/psi-ms.obo" \
@@ -215,7 +230,25 @@ task_vocab() {
     download_vocab "$uo_obo" \
         "https://raw.githubusercontent.com/bio-ontology-research-group/unit-ontology/${UO_VERSION}/uo.obo" \
         "$UO_SHA256"
+    download_vocab "$bto_obo" \
+        "https://raw.githubusercontent.com/BRENDA-Enzymes/BTO/${BTO_VERSION}/bto.obo" \
+        "$BTO_SHA256"
+    download_vocab "$chmo_obo" \
+        "https://github.com/rsc-ontology/rsc-cmo/releases/download/${CHMO_VERSION}/chmo.obo" \
+        "$CHMO_SHA256"
+    download_vocab "$msio_obo" \
+        "https://raw.githubusercontent.com/MSI-Metabolomics-Standards-Initiative/MSIO/${MSIO_VERSION}/releases/1.0.1/MSIO-merged-reasoned.obo" \
+        "$MSIO_SHA256"
+    download_vocab "$obi_obo" \
+        "https://raw.githubusercontent.com/obi-ontology/obi/${OBI_VERSION}/views/obi.obo" \
+        "$OBI_SHA256"
+    download_vocab "$stato_obo" \
+        "https://raw.githubusercontent.com/ISA-tools/stato/${STATO_VERSION}/releases/latest_release/stato.obo" \
+        "$STATO_SHA256"
     PSI_MS_OBO="$PWD/$psi_obo" UO_OBO="$PWD/$uo_obo" \
+        BTO_OBO="$PWD/$bto_obo" CHMO_OBO="$PWD/$chmo_obo" \
+        MSIO_OBO="$PWD/$msio_obo" OBI_OBO="$PWD/$obi_obo" \
+        STATO_OBO="$PWD/$stato_obo" \
         cargo test -p mztab-m-api --test vocabulary --locked -- --ignored
 }
 

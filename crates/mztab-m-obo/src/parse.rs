@@ -52,7 +52,11 @@ pub(super) fn parse_ontology(text: &str) -> Ontology<'_> {
 fn parse_header_tag<'a>(ontology: &mut Ontology<'a>, tag: &str, value: &'a str) {
     match tag {
         "data-version" => ontology.data_version = Some(target(value)),
-        "ontology" => ontology.namespace = Some(target(value)),
+        "ontology" => {
+            let id = target(value);
+            // OBO Foundry ROBOT builds emit subpaths such as `stato/stato`.
+            ontology.namespace = Some(id.split_once('/').map_or(id, |(head, _)| head));
+        }
         _ => {}
     }
 }

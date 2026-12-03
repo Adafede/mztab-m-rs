@@ -15,11 +15,9 @@ TSV spec examples and `2` reader fixtures), `tests/oracle.rs` runs un-ignored
 in `cargo test`, and all disagreements are documented in
 `expected-disagreements.tsv` and `DECISIONS.md`.
 
-## 2. Pin and check remaining vocabularies (OBI, NCBITaxon) the way PSI-MS and UO are checked
+## 2. Pin and check remaining vocabularies (NCBITaxon, NCIT, PRIDE) the way PSI-MS, UO, BTO, CHMO, MSIO, OBI, and STATO are checked
 
-UO (`v2026-10-12`) is now pinned with SHA-256 in `mk.local` and checked
-against the corpus (`crates/mztab-m-api/tests/golden/uo.txt`, 2026-11-28).
-OBI and NCBITaxon remain unchecked against their real files.
+UO (`v2026-10-12`), BTO (`v2022-10-26`), CHMO (`v2026-05-28`), MSIO (`v1.0.1`), OBI (`v2026-11-03`), and STATO (`v2026-04-20`) are now pinned with SHA-256 in `mk.local` and checked against the corpus (`crates/mztab-m-api/tests/golden/`). Very large ontologies (`NCBITaxon`, `NCIT`) and `PRIDE` (whose OBO lacks an `ontology:` header) remain unchecked against their real files.
 
 ## 3. Run `cargo deny` over the bindings' lockfiles — done
 

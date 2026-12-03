@@ -222,6 +222,12 @@ fn coverage_follows_the_namespace() {
         headerless.covers("MS") && headerless.covers("UO"),
         "every prefix"
     );
+    let subpath =
+        Ontology::parse("ontology: stato/stato\n\n[Term]\nid: STATO:0000228\n[Term]\nid: OBI:1\n");
+    assert!(
+        subpath.covers("STATO") && !subpath.covers("OBI"),
+        "ROBOT ontology path uses first segment"
+    );
 }
 
 /// Exact synonyms are names of the term; other scopes and malformed lines

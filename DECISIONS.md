@@ -1090,3 +1090,23 @@ place in `validate/` to change if you decide otherwise.
   mismatch.
 - **Corpus check:** zero corpus `.mztab` files carry `contact[n]-orcid`, and the
   project fixture `0000-0002-1825-0097` passes Mod 11-2.
+
+### D-084: Corpus against real BTO, CHMO, MSIO, OBI, and STATO vocabularies — PROPOSED
+
+- **Pinned releases (`mk.local` `task_vocab`):**
+  - `BTO` (`v2022-10-26`, `bto.obo`, `ontology: bto`, 6,566 terms),
+  - `CHMO` (`v2026-05-28`, `chmo.obo`, `ontology: chmo`, 3,232 terms),
+  - `MSIO` (`v1.0.1`, `MSIO-merged-reasoned.obo`, `ontology: msio`, 1,293 terms),
+  - `OBI` (`v2026-11-03`, `views/obi.obo`, `ontology: obi`, 5,344 terms),
+  - `STATO` (`v2026-04-20`, `stato.obo`, `ontology: stato/stato`, 1,053 terms).
+- **OBO header subpath handling:** `mztab-m-obo` strips `/...` subpaths from
+  `ontology:` headers (ROBOT releases such as `stato/stato`), so only the
+  ontology's own IDspace prefix is covered rather than zero terms or foreign
+  imports.
+- **Boundary:** Multi-hundred-megabyte releases (`NCBITaxon`, `NCIT`) and
+  `PRIDE` (`pride_cv.obo`, which lacks an `ontology:` header and embeds `MS`,
+  `EFO`, and `NCIT` terms) remain unpinned in `task_vocab`.
+- **Corpus check:** `crates/mztab-m-api/tests/golden/{bto,chmo,msio,obi,stato}.txt`
+  verify exact corpus matches (`OBI:0200000` in `MTBLS263` reports `MZT-X005`
+  because the file writes `"data transform"` instead of `"data transformation"`;
+  all `BTO`, `CHMO`, `MSIO`, and `STATO` term names match).

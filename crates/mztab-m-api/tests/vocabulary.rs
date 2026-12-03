@@ -1,10 +1,11 @@
-//! The corpus against the real PSI-MS and UO vocabularies (D-077, D-079).
+//! The corpus against real OBO vocabularies (D-077, D-079, D-084).
 //!
 //! Marked `#[ignore]` so regular workspace test runs do not report a vacuous
-//! pass without `PSI_MS_OBO` / `UO_OBO`. `./mk local:vocab` downloads the
+//! pass without the vocabulary env vars. `./mk local:vocab` downloads the
 //! pinned OBO files, verifies their SHA-256 checksums, and runs these tests
 //! with `-- --ignored`. Semantic codes per corpus file must match
-//! `tests/golden/{psi-ms,uo}.txt`; set `BLESS=1` to rewrite them.
+//! `tests/golden/{psi-ms,uo,bto,chmo,msio,obi,stato}.txt`; set `BLESS=1` to
+//! rewrite them.
 
 #![cfg(not(target_arch = "wasm32"))]
 #![expect(clippy::expect_used, reason = "test helpers")]
@@ -81,4 +82,34 @@ fn corpus_against_psi_ms() {
 #[ignore = "requires UO_OBO; run ./mk local:vocab"]
 fn corpus_against_uo() {
     check_corpus_against("UO_OBO", "uo.txt");
+}
+
+#[test]
+#[ignore = "requires BTO_OBO; run ./mk local:vocab"]
+fn corpus_against_bto() {
+    check_corpus_against("BTO_OBO", "bto.txt");
+}
+
+#[test]
+#[ignore = "requires CHMO_OBO; run ./mk local:vocab"]
+fn corpus_against_chmo() {
+    check_corpus_against("CHMO_OBO", "chmo.txt");
+}
+
+#[test]
+#[ignore = "requires MSIO_OBO; run ./mk local:vocab"]
+fn corpus_against_msio() {
+    check_corpus_against("MSIO_OBO", "msio.txt");
+}
+
+#[test]
+#[ignore = "requires OBI_OBO; run ./mk local:vocab"]
+fn corpus_against_obi() {
+    check_corpus_against("OBI_OBO", "obi.txt");
+}
+
+#[test]
+#[ignore = "requires STATO_OBO; run ./mk local:vocab"]
+fn corpus_against_stato() {
+    check_corpus_against("STATO_OBO", "stato.txt");
 }
