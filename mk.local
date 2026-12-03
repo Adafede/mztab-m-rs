@@ -49,10 +49,16 @@ LOCAL_CI_GATES=(demo fuzz)
 
 task_demo() {
     rustup target add wasm32-unknown-unknown
-    cargo build -p mztab-m-wasm --target wasm32-unknown-unknown --release --locked
+    cargo build -p mztab-m-wasm --target wasm32-unknown-unknown --profile wasm-release --locked
     wasm-bindgen --target web --no-typescript \
         --out-dir crates/mztab-m-wasm/www/pkg \
-        target/wasm32-unknown-unknown/release/mztab_m_wasm.wasm
+        target/wasm32-unknown-unknown/wasm-release/mztab_m_wasm.wasm
+    if command -v wasm-opt >/dev/null 2>&1; then
+        wasm-opt -Oz -o crates/mztab-m-wasm/www/pkg/mztab_m_wasm_bg.wasm.opt \
+            crates/mztab-m-wasm/www/pkg/mztab_m_wasm_bg.wasm
+        mv crates/mztab-m-wasm/www/pkg/mztab_m_wasm_bg.wasm.opt \
+            crates/mztab-m-wasm/www/pkg/mztab_m_wasm_bg.wasm
+    fi
     cp third_party/mzTab-M/examples/2.1/example_study_variable_group.mztab \
         crates/mztab-m-wasm/www/pkg/example_study_variable_group.mztab
     echo "demo: serve crates/mztab-m-wasm/www (e.g. python3 -m http.server -d crates/mztab-m-wasm/www)"

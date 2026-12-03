@@ -91,7 +91,17 @@ Peak heap during the stage, net of what existed before it, and the number of all
 - **The model costs 2.5–7× its text.** The medium file is dense in short cells (each one a `Cell<T>` with its lexeme), the large file less so. That cost is the price of a typed, lossless model; streaming is the answer for files that do not fit.
 - **`parse_owned` allocates once per owned string.** Avoiding that would need an arena, which the zero-dependency, `no_std` core does not have (`PLAN §5`).
 
+## WASM demo bundle (2026-12-03)
+
+`./mk local:demo` builds `crates/mztab-m-wasm` with `[profile.wasm-release]` (`inherits = "release"`, `opt-level = "z"`, `lto = true` — leaving `[profile.release]` unchanged) followed by `wasm-opt -Oz` (Binaryen `wasm-opt version 133`, skipping `strip = true` so `wasm-bindgen` retains `target_features`):
+
+| Configuration | Raw `mztab_m_wasm_bg.wasm` | `gzip -9` |
+|---|---|---|
+| Baseline `--release` (`e7000dc`) | 776,783 B | 216,502 B |
+| `--profile wasm-release` (`opt-level = "s"`, `lto = true`) + `wasm-opt -Oz` | 460,048 B | 168,134 B |
+| `--profile wasm-release` (`opt-level = "z"`, `lto = true`) + `wasm-opt -Oz` | **393,229 B** (-49.4%) | **151,916 B** (-29.8%) |
+
 ## Not done
 
 - **Speed against `jmzTab-m` (CLI against CLI, e.g. with `hyperfine`).** The pinned `jmzTab-m` CLI builds locally with JDK and Maven for correctness oracle testing (`crates/mztab-m/tests/oracle.rs`), while CLI runtime speed comparison has not been measured and no speed claim is made. In-process JMH is out of scope (`PLAN §7`).
-- **Repeated runs and variance across machines.** Single laptop (`Apple M1 Pro`); 10 samples per throughput stage in the 2026-11-28 refresh (`1f38d01`).
+- **Repeated runs and variance across machines.** Single laptop (`Apple M1 Pro`); 10 samples per throughput stage in the 2026-12-03 refresh (`ab43b5e`).
