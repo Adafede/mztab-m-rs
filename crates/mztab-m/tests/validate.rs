@@ -689,3 +689,103 @@ fn malformed_study_variable_and_ms_run_metadata() {
         "both instrument[9] and study_variable[99] dangle: {findings:?}"
     );
 }
+
+#[test]
+fn gap09_opt_grammar_and_orcid_mod11_2() {
+    use mztab_m::{Column, OptTarget, SmlColumn};
+
+    // Valid `opt_` names, including literal `null` and `[A-Za-z0-9_\-\[\]:]`.
+    let good = concat!(
+        "SMH\tSML_ID\topt_global_null\topt_assay[1]_null\t",
+        "opt_ms_run[1]_cv_MS:1002217_decoy-peptide[0]\n",
+        "SML\t1\tv1\tv2\tv3\n",
+    );
+    let parsed_good = parse(good);
+    assert!(
+        parsed_good.findings.is_empty(),
+        "valid opt_ suffixes parse cleanly: {:?}",
+        parsed_good.findings
+    );
+    let sml_cols = &parsed_good.mztab.sml.as_ref().expect("sml").header.columns;
+    assert_eq!(
+        sml_cols.get(1).and_then(|c| match c {
+            Column::Opt(o) => Some((o.target, o.name.as_str())),
+            _ => None,
+        }),
+        Some((OptTarget::Global, "null")),
+        "opt_global_null preserves literal `null` suffix"
+    );
+    assert_eq!(
+        sml_cols.get(2).and_then(|c| match c {
+            Column::Opt(o) => Some((o.target, o.name.as_str())),
+            _ => None,
+        }),
+        Some((
+            OptTarget::Assay(mztab_m::AssayId::new(1).expect("id")),
+            "null"
+        )),
+        "opt_assay[1]_null preserves literal `null` suffix"
+    );
+    assert_eq!(
+        sml_cols.get(3).and_then(|c| match c {
+            Column::Opt(o) => Some(o.name.as_str()),
+            _ => None,
+        }),
+        Some("cv_MS:1002217_decoy-peptide[0]"),
+        "allowed punctuation preserved"
+    );
+
+    // Invalid `opt_` suffixes become `Column::Unknown` and report `Code::UnknownColumn`.
+    let bad = "SMH\tSML_ID\topt_global_\topt_global_bad$char\topt_global_a b\topt_global_a.b\topt_global_é\n";
+    let parsed_bad = parse(bad);
+    assert_eq!(
+        parsed_bad
+            .findings
+            .iter()
+            .filter(|f| f.code == Code::UnknownColumn)
+            .count(),
+        5,
+        "all 5 invalid opt_ suffixes emit UnknownColumn: {:?}",
+        parsed_bad.findings
+    );
+    let cols = &parsed_bad.mztab.sml.as_ref().expect("sml").header.columns;
+    assert!(matches!(
+        cols.first(),
+        Some(Column::Stable(SmlColumn::SmlId))
+    ));
+    assert!(
+        cols.iter().skip(1).all(|c| matches!(c, Column::Unknown(_))),
+        "invalid opt_ columns stay Column::Unknown"
+    );
+
+    // Invalid Mod 11-2 check digit reports Code::Orcid.
+    let bad_orcid = BASE.replace("0000-0002-1825-0097", "0000-0002-1825-0098");
+    let orcid_findings = validate::all(&bad_orcid, &Config::default(), &NoTerms);
+    assert_eq!(
+        with(Code::Orcid, &orcid_findings).len(),
+        1,
+        "bad check digit emits Orcid: {orcid_findings:?}"
+    );
+}
+
+#[test]
+fn gap09_orphan_colunits_emit_profile_field() {
+    for (header_prefix, row_prefix, key) in [
+        ("SMH\t", "SML\t", "colunit-small_molecule`"),
+        ("SFH\t", "SMF\t", "colunit-small_molecule_feature`"),
+        ("SEH\t", "SME\t", "colunit-small_molecule_evidence`"),
+    ] {
+        let stripped: String = BASE
+            .lines()
+            .filter(|l| !l.starts_with(header_prefix) && !l.starts_with(row_prefix))
+            .flat_map(|l| [l, "\n"])
+            .collect();
+        let findings = validate::all(&stripped, &Config::default(), &NoTerms);
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.code == Code::ProfileField && f.to_string().contains(key)),
+            "orphan {key} emits ProfileField: {findings:?}"
+        );
+    }
+}

@@ -165,7 +165,9 @@ fn content_after_an_unterminated_last_line_starts_a_new_line() {
 /// Any table type can hold any column kind; all are written.
 #[test]
 fn every_column_kind_is_written() {
-    use mztab_m::{AbundanceColumn, AssayId, Column, IdConfidenceMeasureId, OptColumn, OptTarget};
+    use mztab_m::{
+        AbundanceColumn, AssayId, Column, IdConfidenceMeasureId, OptColumn, OptName, OptTarget,
+    };
     let mut mztab = parse("SMH\tSML_ID\n").mztab;
     if let Some(table) = &mut mztab.sml {
         table.header.columns.extend([
@@ -173,7 +175,7 @@ fn every_column_kind_is_written() {
             Column::IdConfidence(IdConfidenceMeasureId::new(2).expect("non-zero")),
             Column::Opt(OptColumn {
                 target: OptTarget::Global,
-                name: text("x"),
+                name: OptName::new("x").expect("valid opt name"),
             }),
             Column::Unknown(Raw::new("odd")),
         ]);

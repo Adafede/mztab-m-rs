@@ -13,7 +13,7 @@ use crate::model::metadata::{
     StudyVariable, StudyVariableGroup,
 };
 use crate::model::rows::{SmeRow, SmfRow, SmlRow};
-use crate::model::table::{Column, Header, OptColumn, Table};
+use crate::model::table::{Column, Header, OptColumn, OptName, Table};
 use crate::param::Param;
 use crate::param::text::{Accession, ParamText};
 use crate::read::event::{Event, Parsed};
@@ -90,6 +90,14 @@ impl IntoOwned for Text<'_> {
 
     fn into_owned(self) -> Text<'static> {
         Text::from_cow_unchecked(cow(self.into_cow()))
+    }
+}
+
+impl IntoOwned for OptName<'_> {
+    type Owned = OptName<'static>;
+
+    fn into_owned(self) -> OptName<'static> {
+        OptName::from_cow_unchecked(cow(self.into_cow()))
     }
 }
 
@@ -366,7 +374,9 @@ mod tests {
 
     use super::IntoOwned as _;
     use crate::id::{AssayId, IdConfidenceMeasureId};
-    use crate::model::table::{AbundanceColumn, Column, Header, OptColumn, OptTarget, SmlColumn};
+    use crate::model::table::{
+        AbundanceColumn, Column, Header, OptColumn, OptName, OptTarget, SmlColumn,
+    };
     use crate::value::text::{Raw, Text};
     use alloc::string::String;
     use alloc::vec;
@@ -383,6 +393,8 @@ mod tests {
         assert_eq!(accession.clone().into_owned(), accession, "accession");
         let plain = Text::new("x").expect("valid text");
         assert_eq!(plain.clone().into_owned(), plain, "text");
+        let opt = OptName::new("x").expect("valid opt name");
+        assert_eq!(opt.clone().into_owned(), opt, "opt name");
         assert_eq!(Raw::new("r").into_owned(), Raw::new("r"), "raw");
     }
 
@@ -396,7 +408,7 @@ mod tests {
                 Column::IdConfidence(IdConfidenceMeasureId::new(1).expect("non-zero")),
                 Column::Opt(OptColumn {
                     target: OptTarget::Global,
-                    name: Text::new(&text).expect("valid text"),
+                    name: OptName::new(&text).expect("valid opt name"),
                 }),
                 Column::Unknown(Raw::new(&text)),
             ],

@@ -1,10 +1,12 @@
 //! Generic [`Table`], [`Header`], [`Column`] definitions, and row IDs.
 
+use alloc::borrow::Cow;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
 use crate::id::{AssayId, IdConfidenceMeasureId, MsRunId, StudyVariableId};
-use crate::value::text::{Raw, Text};
+use crate::value::text::Raw;
 
 /// A table: its header and its rows.
 ///
@@ -112,6 +114,98 @@ impl fmt::Display for OptTarget {
     }
 }
 
+/// Why a string cannot be an [`OptName`].
+///
+/// The specification restricts `opt_` column suffixes to ASCII letters, digits,
+/// `_`, `-`, `[`, `]`, and `:`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OptNameError {
+    /// The suffix is empty (`opt_global_` with nothing after `_`).
+    Empty,
+    /// The suffix contains a character outside `[A-Za-z0-9_\-\[\]:]`.
+    InvalidChar {
+        /// Byte offset of the first offending byte.
+        offset: usize,
+    },
+}
+
+impl fmt::Display for OptNameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("opt column name is empty"),
+            Self::InvalidChar { offset } => {
+                write!(f, "invalid character in opt column name at byte {offset}")
+            }
+        }
+    }
+}
+
+impl core::error::Error for OptNameError {}
+
+/// Validated suffix of an [`OptColumn`] after `opt_{target}_`.
+///
+/// Non-empty, containing only ASCII characters `[A-Za-z0-9_\-\[\]:]`. Unlike
+/// [`Text`], literal `"null"` is valid (e.g. `opt_global_null`, SPEC
+/// `adding-optional-columns`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OptName<'a>(Cow<'a, str>);
+
+fn check_opt_name(text: &str) -> Result<(), OptNameError> {
+    if text.is_empty() {
+        return Err(OptNameError::Empty);
+    }
+    if let Some(offset) = text
+        .bytes()
+        .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'[' | b']' | b':')))
+    {
+        return Err(OptNameError::InvalidChar { offset });
+    }
+    Ok(())
+}
+
+impl<'a> OptName<'a> {
+    /// Validates a borrowed `opt_` column name suffix.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OptNameError`] if `text` is empty or contains a character
+    /// outside `[A-Za-z0-9_\-\[\]:]`.
+    pub fn new(text: &'a str) -> Result<Self, OptNameError> {
+        check_opt_name(text)?;
+        Ok(Self(Cow::Borrowed(text)))
+    }
+
+    /// Validates an owned `opt_` column name suffix.
+    ///
+    /// # Errors
+    ///
+    /// As [`OptName::new`].
+    pub fn owned(text: String) -> Result<OptName<'static>, OptNameError> {
+        check_opt_name(&text)?;
+        Ok(OptName(Cow::Owned(text)))
+    }
+
+    /// The column name suffix.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub(crate) fn into_cow(self) -> Cow<'a, str> {
+        self.0
+    }
+
+    pub(crate) const fn from_cow_unchecked(text: Cow<'a, str>) -> Self {
+        Self(text)
+    }
+}
+
+impl fmt::Display for OptName<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// An `opt_{identifier}_{name}` column.
 ///
 /// `name` is everything after the identifier's trailing `_`. For a
@@ -122,7 +216,7 @@ pub struct OptColumn<'a> {
     /// What the column refers to.
     pub target: OptTarget,
     /// The rest of the column name.
-    pub name: Text<'a>,
+    pub name: OptName<'a>,
 }
 
 impl fmt::Display for OptColumn<'_> {
@@ -283,11 +377,12 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     use super::{
-        AbundanceColumn, Column, OptColumn, OptTarget, SmeColumn, SmfColumn, SmlColumn, SmlId,
+        AbundanceColumn, Column, OptColumn, OptName, OptNameError, OptTarget, SmeColumn, SmfColumn,
+        SmlColumn, SmlId,
     };
     use crate::id::{AssayId, IdConfidenceMeasureId, MsRunId, StudyVariableId};
-    use crate::value::text::{Raw, Text};
-    use alloc::string::ToString as _;
+    use crate::value::text::Raw;
+    use alloc::string::{String, ToString as _};
 
     #[test]
     fn stable_columns_round_trip_labels() {
@@ -336,7 +431,25 @@ mod tests {
             "abundance_variation_study_variable[2]",
             "variation"
         );
-        let name = Text::new("cv_MS:1002217_decoy_peptide").expect("valid fixture");
+        let name = OptName::new("cv_MS:1002217_decoy_peptide").expect("valid opt name");
+        let null_name = OptName::owned(String::from("null")).expect("null is a valid opt name");
+        assert_eq!(null_name.to_string(), "null", "opt name display");
+        assert_eq!(OptName::new(""), Err(OptNameError::Empty), "empty");
+        assert_eq!(
+            OptName::owned(String::from("a$b")),
+            Err(OptNameError::InvalidChar { offset: 1 }),
+            "invalid char"
+        );
+        assert_eq!(
+            OptNameError::Empty.to_string(),
+            "opt column name is empty",
+            "empty display"
+        );
+        assert_eq!(
+            OptNameError::InvalidChar { offset: 2 }.to_string(),
+            "invalid character in opt column name at byte 2",
+            "invalid char display"
+        );
         let targets = [
             (OptTarget::Global, "opt_global_"),
             (OptTarget::Assay(assay), "opt_assay[1]_"),

@@ -1063,3 +1063,30 @@ place in `validate/` to change if you decide otherwise.
   referenced `ms_run[n]` exists (`MZT-T017`) and skip `id_format` nativeID
   checking (`MZT-T038`) when `reference` is `None`. JSON emits and accepts
   `{"ms_run": n, "reference": null}` (or omitted `reference`) for bare runs.
+
+### D-082: `opt_` column name grammar and `opt_*_null` — PROPOSED
+
+- **Sources:** SPEC (`adding-optional-columns`) requires `opt_` column names to
+  use only characters `[A-Za-z0-9_\-\[\]:]` and explicitly gives examples
+  such as `opt_global_cv_MS:1002217_decoy_peptide=null` and `opt_*_null`
+  forms where `"null"` is a legal column suffix rather than a cell-level null
+  token.
+- **Choice:** `OptColumn::name` uses a dedicated `OptName<'a>` validated type
+  rather than `Text<'a>`. `OptName` requires a non-empty string restricted to
+  `[A-Za-z0-9_\-\[\]:]` and permits literal `"null"`, while rejecting invalid
+  suffix characters (causing TSV/JSON readers to fall back to `Column::Unknown`
+  and report `MZT-S011`).
+- **Corpus check:** zero corpus files contain `opt_` columns outside
+  `[A-Za-z0-9_\-\[\]:]`.
+
+### D-083: ORCID ISO 7064 Mod 11-2 check digit — PROPOSED
+
+- **Sources:** FREF (`contact[1-n]-orcid`) defines ORCID format as
+  `0000-0000-0000-000X` per the ORCID / ISO 7064 Mod 11-2 standard, whose
+  trailing character (`0`–`9` or `X`) is a Mod 11-2 checksum over the preceding
+  15 digits.
+- **Choice:** `is_orcid` checks both the 19-byte hyphenated shape and the ISO
+  7064 Mod 11-2 check digit, reporting `MZT-T034` (`Code::Orcid`) on checksum
+  mismatch.
+- **Corpus check:** zero corpus `.mztab` files carry `contact[n]-orcid`, and the
+  project fixture `0000-0002-1825-0097` passes Mod 11-2.

@@ -4,6 +4,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use crate::diag::code::Code;
+use crate::diag::finding::Detail;
 use crate::meta::key::MtdKey;
 use crate::model::colunit::ColUnit;
 use crate::model::document::MzTab;
@@ -41,7 +42,11 @@ fn check_table<S: core::fmt::Display, R>(
     table: Option<&Table<'_, S, R>>,
     report: &mut Report<'_, '_>,
 ) {
-    let Some(table) = table.filter(|_| !units.is_empty()) else {
+    if units.is_empty() {
+        return;
+    }
+    let Some(table) = table else {
+        report.add(Code::ProfileField, Site::Key(key), Detail::Key(key));
         return;
     };
     let columns: Vec<alloc::string::String> = table

@@ -22,15 +22,34 @@ fn signed_digits(s: &str) -> bool {
     digits(s.strip_prefix(['-', '+']).unwrap_or(s))
 }
 
-/// Whether `text` matches `^[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]$`.
+/// Whether `text` matches `^[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]$` and
+/// passes the ISO 7064 Mod 11-2 check digit.
 pub(super) fn is_orcid(text: &str) -> bool {
     let bytes = text.as_bytes();
-    bytes.len() == 19
-        && bytes.iter().enumerate().all(|(i, &b)| match i {
+    let Some((&last, body)) = bytes.split_last() else {
+        return false;
+    };
+    let format_ok = body.len() == 18
+        && (last.is_ascii_digit() || last == b'X')
+        && body.iter().enumerate().all(|(i, &b)| match i {
             4 | 9 | 14 => b == b'-',
-            18 => b.is_ascii_digit() || b == b'X',
             _ => b.is_ascii_digit(),
-        })
+        });
+    if !format_ok {
+        return false;
+    }
+    let mut total = 0_u8;
+    for &b in body {
+        if b == b'-' {
+            continue;
+        }
+        total = ((total + (b - b'0')) * 2) % 11;
+    }
+    let expected = match (12 - total) % 11 {
+        10 => b'X',
+        digit => b'0' + digit,
+    };
+    last == expected
 }
 
 fn is_uri_chars(rest: &str) -> bool {
@@ -127,9 +146,21 @@ mod tests {
 
     #[test]
     fn orcid_checks() {
-        assert!(is_orcid("0000-0002-1825-009X"), "X check digit");
+        for good in [
+            "0000-0001-5109-3700",
+            "0000-0002-1825-0097",
+            "0000-0002-1694-233X",
+        ] {
+            assert!(is_orcid(good), "{good}");
+        }
         for bad in [
+            "",
             "0000-0002-1825-00",
+            "0000-0001-5109-3700X",
+            "0000000000000000001",
+            "0000-0002-1825-009X",
+            "0000-0002-1825-0098",
+            "0000-0002-1694-2330",
             "0000-0002-1825-009x",
             "000000021825-0097",
             "https://orcid.org/0000-0002-1825-0097",

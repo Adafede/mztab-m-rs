@@ -57,8 +57,8 @@ pub use model::metadata::{
 };
 pub use model::rows::{SmeRow, SmfRow, SmlRow};
 pub use model::table::{
-    AbundanceColumn, Column, Header, OptColumn, OptTarget, SmeColumn, SmeId, SmfColumn, SmfId,
-    SmlColumn, SmlId, Table,
+    AbundanceColumn, Column, Header, OptColumn, OptName, OptNameError, OptTarget, SmeColumn, SmeId,
+    SmfColumn, SmfId, SmlColumn, SmlId, Table,
 };
 pub use model::{Field, List};
 pub use owned::IntoOwned;

@@ -1748,7 +1748,7 @@ fn unwritable_metadata_models_are_refused() {
 #[test]
 fn unwritable_table_models_are_refused() {
     use mztab_m::{
-        Cell, Header, MsRunId, OptColumn, OptTarget, SmfColumn, SmlColumn, SmlId, SmlRow,
+        Cell, Header, MsRunId, OptColumn, OptName, OptTarget, SmfColumn, SmlColumn, SmlId, SmlRow,
         SpectraRef, Table, Text,
     };
 
@@ -1791,7 +1791,7 @@ fn unwritable_table_models_are_refused() {
                     Column::Stable(SmfColumn::SmfId),
                     Column::Opt(OptColumn {
                         target: OptTarget::Global,
-                        name: Text::new("x").expect("text"),
+                        name: OptName::new("x").expect("opt name"),
                     }),
                 ],
             },
@@ -2766,5 +2766,49 @@ fn stage1b_direct_reader_sme_edges() {
     assert!(
         refs.get(1).expect("item 1").value().is_some(),
         "string spectra_ref item parses cleanly"
+    );
+}
+
+#[test]
+fn gap09_json_opt_column_grammar() {
+    let doc = json::parse(
+        r#"{
+  "metadata": {
+    "mzTab-version": "2.1.0-M",
+    "mzTab-ID": "OPT-1"
+  },
+  "smallMoleculeSummary": [
+    {
+      "sml_id": 1,
+      "opt": [
+        {"identifier": "global_null", "param": null, "value": "ok"},
+        {"identifier": "assay[1]_A-z:0[1]", "param": null, "value": "ok"},
+        {"identifier": "global_bad$char", "param": null, "value": "bad"},
+        {"identifier": "global_a b", "param": null, "value": "bad"},
+        {"identifier": "global_", "param": null, "value": "empty"}
+      ]
+    }
+  ]
+}"#,
+    );
+    assert_eq!(
+        doc.findings
+            .iter()
+            .filter(|f| f.code == Code::UnknownColumn)
+            .count(),
+        3,
+        "three invalid opt_ identifiers report UnknownColumn: {:?}",
+        doc.findings
+    );
+    let cols = &doc.mztab.sml.expect("sml").header.columns;
+    assert!(
+        cols.iter()
+            .any(|c| matches!(c, Column::Opt(o) if o.name.as_str() == "null")),
+        "global_null becomes OptColumn"
+    );
+    assert!(
+        cols.iter()
+            .any(|c| matches!(c, Column::Opt(o) if o.name.as_str() == "A-z:0[1]")),
+        "allowed characters become OptColumn"
     );
 }

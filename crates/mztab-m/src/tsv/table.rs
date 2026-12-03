@@ -9,8 +9,8 @@ use crate::diag::finding::Detail;
 use crate::id::{AssayId, ElementId, IdConfidenceMeasureId, MsRunId, StudyVariableId, parse_index};
 use crate::model::rows::{SmeRow, SmfRow, SmlRow};
 use crate::model::table::{
-    AbundanceColumn, Column, Header, OptColumn, OptTarget, SmeColumn, SmeId, SmfColumn, SmfId,
-    SmlColumn, SmlId,
+    AbundanceColumn, Column, Header, OptColumn, OptName, OptTarget, SmeColumn, SmeId, SmfColumn,
+    SmfId, SmlColumn, SmlId,
 };
 use crate::value::cell::Cell;
 use crate::value::decimal::Decimal;
@@ -86,7 +86,7 @@ pub(crate) fn parse_opt_rest(rest: &str) -> Option<OptColumn<'_>> {
     };
     Some(OptColumn {
         target,
-        name: Text::new(name).ok()?,
+        name: OptName::new(name).ok()?,
     })
 }
 
@@ -366,8 +366,7 @@ mod tests {
 
     use super::Special;
     use crate::id::{AssayId, IdConfidenceMeasureId};
-    use crate::model::table::{AbundanceColumn, Column, OptColumn, OptTarget, SmlColumn};
-    use crate::value::text::Text;
+    use crate::model::table::{AbundanceColumn, Column, OptColumn, OptName, OptTarget, SmlColumn};
 
     /// The reader only builds the combinations a table allows; any table type
     /// can hold every kind of special column.
@@ -377,7 +376,7 @@ mod tests {
         let measure = IdConfidenceMeasureId::new(1).expect("non-zero");
         let opt = OptColumn {
             target: OptTarget::Global,
-            name: Text::new("x").expect("valid text"),
+            name: OptName::new("x").expect("valid opt name"),
         };
         let columns: [Column<'_, SmlColumn>; 3] = [
             Special::Abundance(AbundanceColumn::Assay(assay)).column(),
