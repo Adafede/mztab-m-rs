@@ -5,7 +5,7 @@
 
 use mztab_m::cv::NoTerms;
 use mztab_m::validate::{self, Config};
-use mztab_m::{IntoOwned as _, StreamReader};
+use mztab_m::{IntoOwned as _, SourceLayout, StreamReader, json};
 use mztab_m_bench::Spec;
 
 #[global_allocator]
@@ -36,6 +36,96 @@ fn row(input: &str, size: usize, stage: &str, (peak, allocations): (usize, u64))
     println!("| {input} | {stage} | {peak} | {ratio:.2} | {allocations} |");
 }
 
+fn measure_document(name: &str, path: &str) {
+    let full_path = format!("{EXAMPLES}/{path}");
+    #[expect(
+        clippy::expect_used,
+        reason = "benchmark setup: missing corpus file means submodule is uninitialized"
+    )]
+    let text =
+        std::fs::read_to_string(&full_path).expect("readable corpus file (init git submodules)");
+    let size = text.len();
+    row(
+        name,
+        size,
+        "parse",
+        measure(|| {
+            drop(core::hint::black_box(mztab_m::parse(
+                core::hint::black_box(&text),
+            )));
+        }),
+    );
+    row(
+        name,
+        size,
+        "parse_owned",
+        measure(|| {
+            drop(core::hint::black_box(
+                mztab_m::parse(core::hint::black_box(&text)).into_owned(),
+            ));
+        }),
+    );
+    let parsed = mztab_m::parse(&text);
+    row(
+        name,
+        size,
+        "write",
+        measure(|| {
+            drop(core::hint::black_box(mztab_m::to_string(
+                core::hint::black_box(&parsed.mztab),
+            )));
+        }),
+    );
+    let config = Config::default();
+    row(
+        name,
+        size,
+        "structure",
+        measure(|| {
+            drop(core::hint::black_box(validate::structure(
+                core::hint::black_box(&parsed.mztab),
+                core::hint::black_box(&config),
+            )));
+        }),
+    );
+    row(
+        name,
+        size,
+        "semantic",
+        measure(|| {
+            drop(core::hint::black_box(validate::semantic(
+                core::hint::black_box(&parsed.mztab),
+                core::hint::black_box(&config),
+                &NoTerms,
+            )));
+        }),
+    );
+    let mut canonical = parsed.mztab.clone();
+    canonical.layout = SourceLayout::default();
+    if let Ok(json_text) = json::to_string(&canonical) {
+        row(
+            name,
+            size,
+            "json_write",
+            measure(|| {
+                drop(core::hint::black_box(json::to_string(
+                    core::hint::black_box(&canonical),
+                )));
+            }),
+        );
+        row(
+            name,
+            json_text.len(),
+            "json_parse",
+            measure(|| {
+                drop(core::hint::black_box(json::parse(core::hint::black_box(
+                    &json_text,
+                ))));
+            }),
+        );
+    }
+}
+
 fn main() {
     println!("| Input | Stage | Peak heap (bytes) | Peak / input | Allocations |");
     println!("|---|---|---|---|---|");
@@ -43,69 +133,10 @@ fn main() {
         ("medium", "2.0/LDA_v2.11.1_MTBLS396.mzTab"),
         ("large", "2.1/xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab"),
     ] {
-        let full_path = format!("{EXAMPLES}/{path}");
-        #[expect(
-            clippy::expect_used,
-            reason = "benchmark setup: missing corpus file means submodule is uninitialized"
-        )]
-        let text = std::fs::read_to_string(&full_path)
-            .expect("readable corpus file (init git submodules)");
-        let size = text.len();
-        row(
-            name,
-            size,
-            "parse",
-            measure(|| {
-                drop(core::hint::black_box(mztab_m::parse(
-                    core::hint::black_box(&text),
-                )));
-            }),
-        );
-        row(
-            name,
-            size,
-            "parse_owned",
-            measure(|| {
-                drop(core::hint::black_box(
-                    mztab_m::parse(core::hint::black_box(&text)).into_owned(),
-                ));
-            }),
-        );
-        let parsed = mztab_m::parse(&text);
-        row(
-            name,
-            size,
-            "write",
-            measure(|| {
-                drop(core::hint::black_box(mztab_m::to_string(
-                    core::hint::black_box(&parsed.mztab),
-                )));
-            }),
-        );
-        let config = Config::default();
-        row(
-            name,
-            size,
-            "structure",
-            measure(|| {
-                drop(core::hint::black_box(validate::structure(
-                    core::hint::black_box(&parsed.mztab),
-                    core::hint::black_box(&config),
-                )));
-            }),
-        );
-        row(
-            name,
-            size,
-            "semantic",
-            measure(|| {
-                drop(core::hint::black_box(validate::semantic(
-                    core::hint::black_box(&parsed.mztab),
-                    core::hint::black_box(&config),
-                    &NoTerms,
-                )));
-            }),
-        );
+        measure_document(name, path);
+    }
+    if std::env::var_os("SKIP_STREAM").is_some() {
+        return;
     }
     // About 1 GB, generated and read in 64 KiB chunks: never in memory.
     let spec = Spec {
