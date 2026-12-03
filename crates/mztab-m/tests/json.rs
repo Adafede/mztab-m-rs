@@ -2841,4 +2841,23 @@ fn gap09_json_opt_column_grammar() {
         desc_json.contains(r#""description":"only desc""#),
         "description-only sample serialized: {desc_json}"
     );
+
+    // String-carried ambiguity code parses cleanly without falling into shape error.
+    let amb = json::parse(
+        r#"{"smallMoleculeFeature": [{"smf_id": 1, "sme_id_ref_ambiguity_code": "2"}]}"#,
+    );
+    assert!(
+        amb.findings.is_empty(),
+        "string ambiguity code parses cleanly: {:?}",
+        amb.findings
+    );
+    assert_eq!(
+        amb.mztab
+            .smf
+            .and_then(|t| t.rows.into_iter().next())
+            .and_then(|r| r.sme_id_ref_ambiguity_code.value().map(ToString::to_string))
+            .as_deref(),
+        Some("2"),
+        "string ambiguity code value preserved"
+    );
 }
