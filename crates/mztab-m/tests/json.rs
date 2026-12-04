@@ -1220,6 +1220,28 @@ fn json_integer_round_trip_escapes_non_integers() {
 }
 
 #[test]
+fn json_writer_quotes_non_json_numbers() {
+    let mut doc = parse(
+        "SFH\tSMF_ID\texp_mass_to_charge\tcharge\n\
+         SMF\t1\t+1.5\tabc\n\
+         SMF\t2\t.5\t1\n\
+         SMF\t3\t01.5\t1\n",
+    )
+    .mztab;
+    doc.layout = SourceLayout::default();
+    let encoded = json::to_string(&doc).expect("writable");
+    assert!(
+        encoded.contains(r#""exp_mass_to_charge":"+1.5""#)
+            && encoded.contains(r#""exp_mass_to_charge":".5""#)
+            && encoded.contains(r#""exp_mass_to_charge":"01.5""#)
+            && encoded.contains(r#""charge":"abc""#),
+        "non-JSON numbers must serialize as JSON strings: {encoded}"
+    );
+    let reparsed = json::parse(&encoded);
+    assert_eq!(reparsed.mztab, doc, "non-JSON numbers round-trip");
+}
+
+#[test]
 fn json_metadata_lists_comments_and_ids() {
     let empty_meta = json::parse(
         r#"{"metadata": {"ms_run": [{"id": 1, "location": "file:///a"}],
