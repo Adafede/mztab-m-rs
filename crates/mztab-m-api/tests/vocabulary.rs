@@ -16,7 +16,9 @@ use alloc::collections::BTreeMap;
 use core::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use mztab_m::{Layer, json, parse_bytes, validate};
 use mztab_m_api::{Format, Settings, check};
+use mztab_m_obo::Ontology;
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("corpus directory") {
@@ -35,23 +37,47 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn check_corpus_against(env_var: &str, golden_file: &str) {
     let obo = std::env::var_os(env_var).expect("set vocabulary env var or run ./mk local:vocab");
     let vocabulary = std::fs::read_to_string(obo).expect("readable OBO");
+    let ontology = Ontology::parse(&vocabulary);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/mzTab-M/examples");
     let mut paths = Vec::new();
     files(&root, &mut paths);
     paths.sort();
+    let config = validate::Config::default();
     let mut report = String::new();
-    for path in paths {
-        let bytes = std::fs::read(&path).expect("readable");
+    for (idx, path) in paths.iter().enumerate() {
+        let bytes = std::fs::read(path).expect("readable");
         let name = path
             .strip_prefix(&root)
             .expect("under root")
             .display()
-            .to_string();
+            .to_string()
+            .replace('\\', "/");
         let format = Format::sniff(&name, &bytes);
-        let records = check(&bytes, format, &[&vocabulary], &Settings::default());
+        let semantic_findings = match format {
+            Format::Tsv => {
+                let parsed = parse_bytes(&bytes);
+                validate::parsed(&parsed, Layer::Semantic, &config, &ontology)
+            }
+            Format::Json => {
+                let text = core::str::from_utf8(&bytes).expect("UTF-8 JSON corpus file");
+                let parsed = json::parse(text);
+                validate::parsed(&parsed, Layer::Semantic, &config, &ontology)
+            }
+        };
         let mut codes = BTreeMap::<&str, usize>::new();
-        for r in records.iter().filter(|r| r.layer == "semantic") {
-            *codes.entry(r.code).or_default() += 1;
+        for f in semantic_findings
+            .iter()
+            .filter(|f| f.code.layer() == Layer::Semantic)
+        {
+            *codes.entry(f.code.id()).or_default() += 1;
+        }
+        if idx == 0 {
+            let api_records = check(&bytes, format, &[&vocabulary], &Settings::default());
+            let mut api_codes = BTreeMap::<&str, usize>::new();
+            for r in api_records.iter().filter(|r| r.layer == "semantic") {
+                *api_codes.entry(r.code).or_default() += 1;
+            }
+            assert_eq!(api_codes, codes, "{name}: mztab_m_api::check matches");
         }
         write!(report, "{name}:").expect("writing to a String");
         for (code, n) in codes {
@@ -64,8 +90,9 @@ fn check_corpus_against(env_var: &str, golden_file: &str) {
         .join(golden_file);
     if std::env::var_os("BLESS").is_some() {
         std::fs::write(&golden, &report).expect("write golden");
+        return;
     }
-    let expected = std::fs::read_to_string(&golden).unwrap_or_default();
+    let expected = std::fs::read_to_string(&golden).expect("read golden file");
     assert!(
         expected == report,
         "findings changed; BLESS=1 if intended:\n{report}"

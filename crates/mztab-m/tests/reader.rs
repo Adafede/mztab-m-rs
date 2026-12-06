@@ -303,7 +303,7 @@ mod native {
     use std::path::Path;
 
     use super::{check, corpus_files};
-    use mztab_m::{Code, validate};
+    use mztab_m::validate;
 
     fn name(root: &Path, path: &Path) -> String {
         path.strip_prefix(root)
@@ -331,11 +331,14 @@ mod native {
             let rel = name(&root, &path);
             let parsed = check(&rel, &input, sizes);
             let config = validate::Config::default();
-            let structure = validate::structure(&parsed.mztab, &config);
-            let structure = structure.iter().filter(|f| f.code != Code::InvalidValue);
-            let semantic = validate::semantic(&parsed.mztab, &config, &mztab_m::cv::NoTerms);
+            let findings = validate::parsed(
+                &parsed,
+                mztab_m::Layer::Semantic,
+                &config,
+                &mztab_m::cv::NoTerms,
+            );
             let mut codes = BTreeMap::<&str, usize>::new();
-            for finding in parsed.findings.iter().chain(structure).chain(&semantic) {
+            for finding in &findings {
                 *codes.entry(finding.code.id()).or_default() += 1;
             }
             write!(report, "{rel}:").expect("writing to a String");
@@ -347,8 +350,9 @@ mod native {
         let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/corpus.txt");
         if std::env::var_os("BLESS").is_some() {
             std::fs::write(&golden, &report).expect("write golden");
+            return;
         }
-        let expected = std::fs::read_to_string(&golden).unwrap_or_default();
+        let expected = std::fs::read_to_string(&golden).expect("read golden/corpus.txt");
         assert!(
             expected == report,
             "corpus findings changed; rerun with BLESS=1 if intended:\n{report}"

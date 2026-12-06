@@ -1,7 +1,7 @@
 # Disagreements with jmzTab-m that the spec settles in our favour.
 #
 # Columns (tab-separated):
-#   file       corpus path with / as __, or * for every file
+#   file       corpus path with / as __, or fixture filename
 #   code       jmzTab-m code, or * for any
 #   line       1-based line, -1 (jmzTab-m: no line), or * for any
 #   direction  jmztab-only (jmzTab-m reports it, we do not)
@@ -10,23 +10,60 @@
 #   note       one line
 #
 # Every disagreement found by tests/oracle.rs must match a row here.
-*	2000	*	ours-only	J-01	jmzTab-m trims cells and drops trailing empty cells before checking for empty cells.
-*	1001	*	ours-only	J-01	jmzTab-m drops trailing empty cells on data rows before counting against the header; we count cells as written.
+2.0__LDA_v2.11.1_MTBLS3563.mzTab	2000	*	ours-only	J-01	jmzTab-m trims cells and drops trailing empty cells before checking for empty cells.
+2.0__LDA_v2.11.1_MTBLS3563.mzTab	2008	*	ours-only	D-014	Missing assay[n] names or database[n]-prefix/-uri; jmzTab-m does not enforce all of these.
+2.0__LDA_v2.11.1_MTBLS3563.mzTab	2052	-1	ours-only	J-12	jmzTab-m omits 2052 when 2056 fires on M+S+F.
+2.0__LDA_v2.11.1_MTBLS3563.mzTab	2056	-1	jmztab-only	J-12	jmzTab-m applies 2.1 M+S+F profile rules to files declaring 2.0.0-M.
+2.0__LDA_v2.11.1_MTBLS3563.mzTab	2057	-1	jmztab-only	J-12	jmzTab-m applies 2.1 profile-field rules to files declaring 2.0.0-M.
+2.0__LDA_v2.11.1_MTBLS3563.mzTab	2065	-1	jmztab-only	J-19	jmzTab-m errors on unreferenced instrument[n]; the specification does not require references to every instrument.
+2.0__LDA_v2.11.1_MTBLS3563.mzTab	2066	-1	jmztab-only	J-19	jmzTab-m errors on unreferenced sample[n]; the specification does not require references to every sample.
+2.0__LDA_v2.11.1_MTBLS396.mzTab	2000	*	ours-only	J-01	jmzTab-m trims cells and drops trailing empty cells before checking for empty cells.
+2.0__LDA_v2.11.1_MTBLS396.mzTab	2008	*	ours-only	D-014	Missing assay[n] names or database[n]-prefix/-uri; jmzTab-m does not enforce all of these.
+2.0__LDA_v2.11.1_MTBLS396.mzTab	2065	-1	jmztab-only	J-19	jmzTab-m errors on unreferenced instrument[n]; the specification does not require references to every instrument.
+2.0__LDA_v2.11.1_MTBLS396.mzTab	2066	-1	jmztab-only	J-19	jmzTab-m errors on unreferenced sample[n]; the specification does not require references to every sample.
+2.0__lipidcompass-script_226ea96_MTD_SML_LCS-00001-01.mztab	2057	-1	jmztab-only	J-12	jmzTab-m applies 2.1 profile-field rules to files declaring 2.0.0-M.
 2.0__manual_null_MTBLS263.mztab	1002	136	jmztab-only	J-01	jmzTab-m raises fatal 1002 on padded pipe-separated refs with trailing bar; we emit MZT-S013 and MZT-S005 (2000).
 2.0__manual_null_MTBLS263.mztab	*	*	ours-only	J-08	jmzTab-m aborts on fatal 1002 at line 136 and skips remaining checks.
+2.0__manual_null_null_lipidomics.mztab	2034	74	ours-only	J-01	jmzTab-m strips trailing empty tabs on headers before parsing column labels.
+2.0__manual_null_null_lipidomics.mztab	2062	74	ours-only	J-01	jmzTab-m strips trailing empty tabs on headers instead of reporting duplicate empty columns.
 2.0__manual_null_null_minimal_example.mztab	*	*	ours-only	J-08	jmzTab-m aborts on fatal 1002 at line 57 and skips remaining checks.
+2.0__masster_0.5.25_null.mztab	1009	*	ours-only	J-04	jmzTab-m lower-cases metadata keys (mzTab-id) and accepts non-standard keys (study_variable[1]_refs, unindexed scan_polarity).
+2.0__masster_0.5.25_null.mztab	2000	*	ours-only	J-01	jmzTab-m trims cells and drops trailing empty cells before checking for empty cells.
+2.0__masster_0.5.25_null.mztab	2008	-1	ours-only	D-014	Missing assay[n] names or database[n]-prefix/-uri; jmzTab-m does not enforce all of these.
+2.0__masster_0.5.25_null.mztab	2034	3408	ours-only	J-20	jmzTab-m accepts SML-only abundance_study_variable/abundance_variation_study_variable in SFH; we reject them.
+2.0__msdial_4_gcms_tms_height_mzTab.mztab	1001	*	ours-only	J-01	jmzTab-m drops trailing empty cells on data rows before counting against the header; we count cells as written.
+2.0__msdial_4_gcms_tms_height_mzTab.mztab	2000	*	ours-only	J-01	jmzTab-m trims cells and drops trailing empty cells before checking for empty cells.
+2.0__msdial_4_gcms_tms_height_mzTab.mztab	2034	*	ours-only	J-01	jmzTab-m strips trailing empty tabs on headers before parsing column labels.
+2.0__msdial_4_gcms_tms_height_mzTab.mztab	3005	*	ours-only	D-066	oracle.yml runs jmztabm-cli without -s; we check CV-mapping rules even with NoTerms.
+2.0__msdial_5.5.251021GUI_Area_zenodo14263441.mztab	1001	*	ours-only	J-01	jmzTab-m drops trailing empty cells on data rows before counting against the header; we count cells as written.
+2.0__msdial_5.5.251021GUI_Height_zenodo14263441.mztab	1001	*	ours-only	J-01	jmzTab-m drops trailing empty cells on data rows before counting against the header; we count cells as written.
+2.0__msdial_5console_zenodo14263441.mztab	1001	*	ours-only	J-01	jmzTab-m drops trailing empty cells on data rows before counting against the header; we count cells as written.
+2.1__example_study_variable_group.mztab	3013	110	ours-only	D-066	oracle.yml runs jmztabm-cli without -s (no semantic checks); we always flag undeclared CV labels.
+2.1__lipidcompass-script_226ea96_MTD_SML_LCS-00001-01_v2.1.mztab	2008	-1	ours-only	D-014	Missing assay[n] names or 2.1 study_variable_group (D-013); jmzTab-m does not enforce all of these.
+2.1__manual_null_MTD-only.mztab	1009	23	ours-only	J-20	jmzTab-m accepts unindexed ms_run[n]-scan_polarity in 2.1 MTD-only fixture.
+2.1__manual_null_MTD-only.mztab	2008	*	ours-only	D-014	Missing assay[n] names or 2.1 study_variable_group (D-013); jmzTab-m does not enforce all of these.
+2.1__manual_null_MTD-only.mztab	2065	-1	jmztab-only	J-19	jmzTab-m errors on unreferenced instrument[n]; the specification does not require references to every instrument.
+2.1__manual_null_MTD-only.mztab	3013	*	ours-only	D-066	oracle.yml runs jmztabm-cli without -s (no semantic checks); we always flag undeclared CV labels.
+2.1__manual_null_null_lipidomics_v2.1.mztab	2008	-1	ours-only	D-014	Missing assay[n] names or 2.1 study_variable_group (D-013); jmzTab-m does not enforce all of these.
+2.1__manual_null_null_lipidomics_v2.1.mztab	2034	73	ours-only	J-01	jmzTab-m strips trailing empty tabs on headers before parsing column labels.
+2.1__manual_null_null_lipidomics_v2.1.mztab	2062	73	ours-only	J-01	jmzTab-m strips trailing empty tabs on headers instead of reporting duplicate empty columns.
+2.1__xcms+MsIO_0.0.11_MTBLS1820_onlySMF.mztab	2000	562	ours-only	J-01	jmzTab-m trims cells and drops trailing empty cells before checking for empty cells.
+2.1__xcms+MsIO_0.0.11_MTBLS1820_onlySMF.mztab	2008	-1	ours-only	D-014	Missing assay[n] names or database[n]-prefix/-uri; jmzTab-m does not enforce all of these.
+2.1__xcms+MsIO_0.0.11_MTBLS1820_onlySMF.mztab	2052	-1	ours-only	J-12	jmzTab-m omits 2052 when 2056 fires on M+S+F.
+2.1__xcms+MsIO_0.0.11_MTBLS1820_onlySMF.mztab	2056	-1	jmztab-only	J-12	jmzTab-m applies 2.1 M+S+F profile rules to files declaring 2.0.0-M.
+2.1__xcms+MsIO_0.0.11_MTBLS1820_onlySMF.mztab	2057	-1	jmztab-only	J-12	jmzTab-m applies 2.1 profile-field rules to files declaring 2.0.0-M.
+2.1__xcms+MsIO_0.0.11_MTBLS1820_onlySMF_v2.1.mztab	2008	-1	ours-only	D-014	Missing assay[n] names or 2.1 study_variable_group (D-013); jmzTab-m does not enforce all of these.
+2.1__xcms+MsIO_0.0.11_MTBLS3563_onlySMF.mztab	2000	418	ours-only	J-01	jmzTab-m trims cells and drops trailing empty cells before checking for empty cells.
+2.1__xcms+MsIO_0.0.11_MTBLS3563_onlySMF.mztab	2008	-1	ours-only	D-014	Missing assay[n] names or database[n]-prefix/-uri; jmzTab-m does not enforce all of these.
+2.1__xcms+MsIO_0.0.11_MTBLS3563_onlySMF.mztab	2052	-1	ours-only	J-12	jmzTab-m omits 2052 when 2056 fires on M+S+F.
+2.1__xcms+MsIO_0.0.11_MTBLS3563_onlySMF.mztab	2056	-1	jmztab-only	J-12	jmzTab-m applies 2.1 M+S+F profile rules to files declaring 2.0.0-M.
+2.1__xcms+MsIO_0.0.11_MTBLS3563_onlySMF.mztab	2057	-1	jmztab-only	J-12	jmzTab-m applies 2.1 profile-field rules to files declaring 2.0.0-M.
+2.1__xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab	2000	3877	ours-only	J-01	jmzTab-m trims cells and drops trailing empty cells before checking for empty cells.
+2.1__xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab	2008	-1	ours-only	D-014	Missing assay[n] names or database[n]-prefix/-uri; jmzTab-m does not enforce all of these.
+2.1__xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab	2052	-1	ours-only	J-12	jmzTab-m omits 2052 when 2056 fires on M+S+F.
+2.1__xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab	2056	-1	jmztab-only	J-12	jmzTab-m applies 2.1 M+S+F profile rules to files declaring 2.0.0-M.
+2.1__xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab	2057	-1	jmztab-only	J-12	jmzTab-m applies 2.1 profile-field rules to files declaring 2.0.0-M.
 broken.mztab	*	*	ours-only	J-13	jmzTab-m aborts on line 1 UTF-8 BOM (fatal 1000) and skips lines 1-37 (J-08).
 full.mztab	1009	37	jmztab-only	J-20	jmzTab-m rejects valid 2.1 ms_run[1]-parameters as an unknown MTD key and aborts parsing.
-2.0__masster_0.5.25_null.mztab	1009	4	ours-only	J-04	jmzTab-m lower-cases metadata keys before matching them (mzTab-id).
-*	1009	*	ours-only	J-20	jmzTab-m accepts unindexed ms_run[n]-scan_polarity (masster, MTD-only) and study_variable[1]_refs (masster).
-2.0__masster_0.5.25_null.mztab	2034	3408	ours-only	J-20	jmzTab-m accepts SML-only abundance_study_variable/abundance_variation_study_variable in SFH; we reject them.
-*	2034	*	ours-only	J-01	jmzTab-m strips trailing empty tabs on headers before parsing column labels.
-*	2062	*	ours-only	J-01	jmzTab-m strips trailing empty tabs on headers instead of reporting duplicate empty columns.
-*	2008	*	ours-only	D-014	Missing assay[n] names, database[n]-prefix/-uri, or 2.1 study_variable_group (D-013); jmzTab-m does not enforce all of these.
-*	2052	*	ours-only	J-12	jmzTab-m omits 2052 when 2056 fires on M+S+F.
-*	2056	*	jmztab-only	J-12	jmzTab-m applies 2.1 M+S+F profile rules to files declaring 2.0.0-M.
-*	2057	*	jmztab-only	J-12	jmzTab-m applies 2.1 profile-field rules to files declaring 2.0.0-M.
-*	2065	*	jmztab-only	J-19	jmzTab-m errors on unreferenced instrument[n]; the specification does not require references to every instrument.
-*	2066	*	jmztab-only	J-19	jmzTab-m errors on unreferenced sample[n]; the specification does not require references to every sample.
-*	3013	*	ours-only	D-066	oracle.yml runs jmztabm-cli without -s (no semantic checks); we always flag undeclared CV labels.
-2.0__msdial_4_gcms_tms_height_mzTab.mztab	3005	*	ours-only	D-066	oracle.yml runs jmztabm-cli without -s; we check CV-mapping rules even with NoTerms.
+rikenlipidomics2mztabm_1.0_1_Mouse_Adrenal_gland_1.mztab	3013	74	ours-only	D-066	oracle.yml runs jmztabm-cli without -s (no semantic checks); we always flag undeclared CV labels.
+rikenlipidomics2mztabm_1.0_2_Mouse_Brain_1.mztab	3013	74	ours-only	D-066	oracle.yml runs jmztabm-cli without -s (no semantic checks); we always flag undeclared CV labels.

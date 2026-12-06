@@ -94,19 +94,22 @@ fn stages(c: &mut Criterion) {
         group.bench_function("semantic", |b| {
             b.iter(|| validate::semantic(black_box(&parsed.mztab), black_box(&config), &NoTerms));
         });
-        if let Ok(json_text) = json::to_string(&canonical) {
-            group.bench_function("json_write", |b| {
-                b.iter(|| json::to_string(black_box(&canonical)));
-            });
-            group.throughput(Throughput::Bytes(json_text.len() as u64));
-            group.bench_with_input(
-                BenchmarkId::new("json_parse", json_text.len()),
-                &json_text,
-                |b, t| {
-                    b.iter(|| json::parse(black_box(t)));
-                },
-            );
-        }
+        #[expect(
+            clippy::expect_used,
+            reason = "every benchmark fixture is a valid JSON-writable document"
+        )]
+        let json_text = json::to_string(&canonical).expect("benchmark document is JSON-writable");
+        group.bench_function("json_write", |b| {
+            b.iter(|| json::to_string(black_box(&canonical)));
+        });
+        group.throughput(Throughput::Bytes(json_text.len() as u64));
+        group.bench_with_input(
+            BenchmarkId::new("json_parse", json_text.len()),
+            &json_text,
+            |b, t| {
+                b.iter(|| json::parse(black_box(t)));
+            },
+        );
         group.finish();
     }
 }

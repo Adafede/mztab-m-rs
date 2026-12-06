@@ -496,6 +496,9 @@ mod corpus {
             match cells.first().copied() {
                 Some(prefix @ ("SMH" | "SFH" | "SEH")) => {
                     header = cells.iter().map(|c| format!("{prefix}:{c}")).collect();
+                    for col in &header {
+                        out.entry(col.clone()).or_default();
+                    }
                 }
                 Some("SML" | "SMF" | "SME") => {
                     for (name, cell) in header.iter().zip(&cells) {
@@ -556,8 +559,9 @@ mod corpus {
         let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/json-corpus.txt");
         if std::env::var_os("BLESS").is_some() {
             std::fs::write(&golden, &report).expect("write golden");
+            return;
         }
-        let expected = std::fs::read_to_string(&golden).unwrap_or_default();
+        let expected = std::fs::read_to_string(&golden).expect("read golden/json-corpus.txt");
         assert!(!report.contains("DIFFERENT"), "a file changed:\n{report}");
         assert!(
             expected == report,
@@ -771,9 +775,9 @@ fn repeated_members_and_columns() {
     );
 }
 
-/// The edges mutation testing found untested.
+/// Carriage return handling, id padding, and positional abundance arrays.
 #[test]
-fn mutation_edges() {
+fn json_cr_id_padding_and_positional_array_edges() {
     // A carriage return may end any cell but the last of a line.
     let cr = json::parse(
         r#"{"metadata": {"title": "a\r"},
@@ -922,6 +926,7 @@ fn findings_as_json() {
     for n in 0.. {
         let mut failing = FailAfter(n);
         if json::write_findings(&findings, &mut failing).is_ok() {
+            assert!(n > 0);
             break;
         }
     }
@@ -1563,10 +1568,36 @@ fn empty_and_edge_cells_serialize_cleanly() {
         out.contains(r#""opt":[{"identifier":"global_n","param":null,"value":null}]"#),
         "{out}"
     );
+    let parsed_out = json::parse(&out);
+    assert!(
+        !parsed_out
+            .findings
+            .iter()
+            .any(|f| f.code == Code::JsonSyntax),
+        "edge cells serialized cleanly: {:?}",
+        parsed_out.findings
+    );
+    assert_eq!(
+        parsed_out
+            .mztab
+            .smf
+            .and_then(|t| t.rows.into_iter().next())
+            .and_then(|r| r.charge.invalid().map(|r| r.as_str().to_owned())),
+        Some("99999999999999".to_owned()),
+        "large SMF charge preserved as Invalid raw decimal after round-trip"
+    );
+    assert_eq!(
+        parsed_out
+            .mztab
+            .sml
+            .and_then(|t| t.rows.into_iter().next())
+            .map(|r| r.abundance.len()),
+        Some(3),
+        "all 3 assay abundance columns round-trip"
+    );
 }
 
-#[test]
-fn metadata_edge_cells_and_empty_smf_serialize_cleanly() {
+fn build_metadata_edge_model() -> MzTab<'static> {
     use mztab_m::{
         AbundanceColumn, AssayId, Cell, Header, Ix, MsRunId, ProtocolId, PublicationId, Raw,
         SmfColumn, SmlColumn, SoftwareId, StudyVariableId, Table, Text,
@@ -1654,17 +1685,59 @@ fn metadata_edge_cells_and_empty_smf_serialize_cleanly() {
         },
         rows: vec![],
     });
+    p2
+}
+
+#[test]
+fn metadata_edge_cells_and_empty_smf_serialize_cleanly() {
+    use mztab_m::MsRunId;
+
+    let p2 = build_metadata_edge_model();
     let p2_out = json::to_string(&p2).expect("writable");
     assert!(p2_out.contains(r#""setting":null"#), "{p2_out}");
     assert!(
         p2_out.contains(r#""ms_run_ref":"null|ms_run[1]|bad""#),
         "{p2_out}"
     );
+    let p2_back = json::parse(&p2_out);
+    assert!(
+        !p2_back.findings.iter().any(|f| f.code == Code::JsonSyntax),
+        "metadata edge JSON parses without JsonSyntax: {:?}",
+        p2_back.findings
+    );
+    assert!(
+        p2_back
+            .mztab
+            .sml
+            .as_ref()
+            .is_some_and(|t| t.rows.is_empty()),
+        "empty SML table preserves header"
+    );
+    assert!(
+        p2_back
+            .mztab
+            .smf
+            .as_ref()
+            .is_some_and(|t| t.rows.is_empty()),
+        "empty SMF table preserves header"
+    );
+    assert_eq!(
+        p2_back
+            .mztab
+            .metadata
+            .ms_run
+            .get(MsRunId::new(2).expect("nz"))
+            .and_then(|r| r.usi_identifier.as_ref())
+            .and_then(|c| c.value())
+            .map(mztab_m::Text::as_str),
+        Some("mzspec:PXD000001:a:scan:1"),
+        "ms_run[2]-usi_identifier survives JSON round-trip"
+    );
 }
 
 #[test]
 fn invalid_table_cells_serialize_cleanly() {
-    use mztab_m::{Cell, Header, Raw, SmeColumn, SmeId, Table, Text};
+    use mztab_m::{Cell, Raw, SmeId, Text};
 
     let mut table_invalids = parse(
         "MTD\tms_run[1]-location\tfile:///a\n\
@@ -1714,6 +1787,57 @@ fn invalid_table_cells_serialize_cleanly() {
         invalids_json.contains(r#""spectra_ref":"bad_spectra_ref""#),
         "{invalids_json}"
     );
+    let invalids_back = json::parse(&invalids_json);
+    assert!(
+        !invalids_back
+            .findings
+            .iter()
+            .any(|f| matches!(f.code, Code::JsonSyntax | Code::JsonText)),
+        "invalid table cells parse cleanly from JSON: {:?}",
+        invalids_back.findings
+    );
+    let back_sml = invalids_back.mztab.sml.expect("sml");
+    assert_eq!(
+        back_sml
+            .rows
+            .first()
+            .and_then(|r| r.theoretical_neutral_mass.value())
+            .and_then(|list| list.first())
+            .and_then(Cell::invalid)
+            .map(Raw::as_str),
+        Some("bad_mass"),
+        "invalid theoretical_neutral_mass list item preserved through JSON"
+    );
+    assert_eq!(
+        back_sml
+            .rows
+            .first()
+            .and_then(|r| r.database_identifier.value())
+            .and_then(|list| list.first())
+            .and_then(Cell::value)
+            .map(Text::as_str),
+        Some("bad_db"),
+        "raw string database_identifier round-trips cleanly"
+    );
+    assert_eq!(
+        invalids_back
+            .mztab
+            .sme
+            .expect("sme")
+            .rows
+            .first()
+            .and_then(|r| r.spectra_ref.value())
+            .and_then(|list| list.first())
+            .and_then(Cell::invalid)
+            .map(Raw::as_str),
+        Some("bad_spectra_ref"),
+        "invalid spectra_ref list item preserved through JSON"
+    );
+}
+
+#[test]
+fn unwritable_sme_unknown_column_is_refused() {
+    use mztab_m::{Header, Raw, SmeColumn, Table};
 
     let sme_unknown = MzTab {
         sme: Some(Table {
@@ -1897,7 +2021,7 @@ fn assert_unwritable_eq(m: &MzTab<'_>, expected_line: u32, expected_reason: &'st
 }
 
 #[test]
-fn stage1a_meta_padding_and_active_filters_kill_mutants() {
+fn json_writer_skips_inactive_elements_and_pads_custom() {
     use mztab_m::{Assay, AssayId, Cell, Ix, MsRunId, Param, Raw, StudyVariable, StudyVariableId};
 
     let mut m = MzTab::default();
@@ -1969,7 +2093,7 @@ fn stage1a_meta_padding_and_active_filters_kill_mutants() {
 }
 
 #[test]
-fn stage1a_meta_padding_boundaries_kill_mutants() {
+fn json_writer_enforces_padding_limit_and_invalid_text_rules() {
     use mztab_m::{Cell, Ix, Param, Raw};
 
     let mut p_ok1 = MzTab::default();
@@ -2034,7 +2158,7 @@ fn stage1a_meta_padding_boundaries_kill_mutants() {
 }
 
 #[test]
-fn stage1a_table_row_checks_kill_mutants() {
+fn json_writer_rejects_invalid_row_cells_and_extra_cells() {
     use mztab_m::{Cell, Header, Raw, SmeColumn, SmfColumn, SmfId, SmfRow, Table};
 
     let sme_unknown = MzTab {
@@ -2140,7 +2264,7 @@ fn stage1a_table_row_checks_kill_mutants() {
 }
 
 #[test]
-fn stage1b_direct_reader_empty_tables() {
+fn json_reader_accepts_empty_table_arrays() {
     let empty_doc = json::parse(
         r#"{"metadata": {"assay": [{"id": 1}], "study_variable": [{"id": 1}], "id_confidence_measure": [{"id": 1}]}, "smallMoleculeSummary": [], "smallMoleculeEvidence": []}"#,
     );
@@ -2171,7 +2295,7 @@ fn stage1b_direct_reader_empty_tables() {
 }
 
 #[test]
-fn stage1b_direct_reader_edges() {
+fn json_reader_handles_malformed_metadata_edges() {
     let meta_doc = json::parse(
         r#"{
   "metadata": {
@@ -2263,7 +2387,7 @@ fn stage1b_direct_reader_edges() {
 }
 
 #[test]
-fn stage1b_ref_kinds_and_null_setting() {
+fn json_reader_formats_zero_refs_and_null_software_settings() {
     use mztab_m::{AssayId, Cell, MsRunId, Raw, StudyVariableGroupId, StudyVariableId};
 
     let doc = json::parse(
@@ -2341,7 +2465,7 @@ fn stage1b_ref_kinds_and_null_setting() {
 }
 
 #[test]
-fn stage1b_cr_and_null_boundaries() {
+fn json_reader_handles_trailing_cr_and_null_list_boundaries() {
     use mztab_m::{AssayId, Cell, MsRunId};
 
     let sml_last_res_rows = json::parse(
@@ -2438,7 +2562,7 @@ fn stage1b_cr_and_null_boundaries() {
 }
 
 #[test]
-fn stage1b_sme_cr_and_null_ref() {
+fn json_reader_handles_sme_spectra_ref_cr_and_null_text() {
     let sme_cr_doc = json::parse(
         r#"{
   "smallMoleculeEvidence": [
@@ -2526,26 +2650,23 @@ fn stage1b_sme_cr_and_null_ref() {
 }
 
 #[test]
-fn stage1b_count_slots_exact_capacities() {
-    let cap_zero = json::parse(r#"{"smallMoleculeSummary": [{"sml_id": 1}]}"#);
-    let sml_zero = cap_zero.mztab.sml.expect("sml");
+fn json_table_slots_populate_abundance_opt_and_unknown_cells() {
+    use mztab_m::{Cell, Raw};
+
+    let empty = json::parse(r#"{"smallMoleculeSummary": [{"sml_id": 1}]}"#);
+    let sml_zero = empty.mztab.sml.expect("sml");
     let r_zero = sml_zero.rows.first().expect("row");
-    assert_eq!(
-        (
-            r_zero.abundance.capacity(),
-            r_zero.opt.capacity(),
-            r_zero.unknown.capacity()
-        ),
-        (0, 0, 0),
-        "zero-slot table preallocates zero capacity"
-    );
-    let cap_three = json::parse(
+    assert!(r_zero.abundance.is_empty(), "no abundance slots");
+    assert!(r_zero.opt.is_empty(), "no opt slots");
+    assert!(r_zero.unknown.is_empty(), "no unknown slots");
+
+    let doc = json::parse(
         r#"{
   "metadata": {"assay": [{"id": 2}]},
   "smallMoleculeSummary": [{
     "sml_id": 1,
     "abundance_assay": [1, 2],
-    "abundance_study_variable": [1, 2],
+    "abundance_study_variable": [3, 4],
     "opt": [
       {"identifier": "global_a", "value": "1"},
       {"identifier": "global_b", "value": "2"},
@@ -2556,21 +2677,32 @@ fn stage1b_count_slots_exact_capacities() {
   }]
 }"#,
     );
-    let sml_three = cap_three.mztab.sml.expect("sml");
+    let sml_three = doc.mztab.sml.expect("sml");
     let r_three = sml_three.rows.first().expect("row");
     assert_eq!(
-        (
-            r_three.abundance.capacity(),
-            r_three.opt.capacity(),
-            r_three.unknown.capacity()
-        ),
-        (3, 3, 3),
-        "three-slot table preallocates exact capacities"
+        r_three.abundance.len(),
+        3,
+        "assay[2] + study_variable[1..=2] produce 3 abundance slots: {:?}",
+        r_three.abundance
+    );
+    assert_eq!(
+        r_three
+            .abundance
+            .get(1)
+            .and_then(Cell::value)
+            .map(mztab_m::Decimal::as_str),
+        Some("3")
+    );
+    assert_eq!(r_three.opt.len(), 3, "three valid opt columns populated");
+    assert_eq!(
+        r_three.unknown,
+        vec![Raw::new("2"), Raw::new("x"), Raw::new("y")],
+        "excess abundance item and two invalid opt identifiers placed in unknown slots"
     );
 }
 
 #[test]
-fn stage1b_direct_reader_table_edges() {
+fn json_reader_handles_sml_table_edges() {
     let tables_doc = json::parse(
         r#"{
   "metadata": {
@@ -2616,26 +2748,6 @@ fn stage1b_direct_reader_table_edges() {
       "sml_id": 8,
       "theoretical_neutral_mass": [{}]
     }
-  ],
-  "smallMoleculeFeature": [
-    {
-      "smf_id": 1,
-      "charge": null,
-      "sme_id_ref_ambiguity_code": "1",
-      "opt": [{"identifier": "global$bad", "value": "x"}]
-    },
-    {
-      "smf_id": 2,
-      "sme_id_ref_ambiguity_code": {},
-      "opt": [{"identifier": "global$bad", "value": "bad\tsmf"}]
-    },
-    {
-      "smf_id": 3,
-      "sme_id_ref_ambiguity_code": 1.5
-    },
-    {
-      "smf_id": 4
-    }
   ]
 }"#,
     );
@@ -2669,7 +2781,83 @@ fn stage1b_direct_reader_table_edges() {
 }
 
 #[test]
-fn stage1b_table_null_param_and_raw_checks() {
+fn json_reader_handles_smf_table_edges() {
+    let tables_doc = json::parse(
+        r#"{
+  "smallMoleculeFeature": [
+    {
+      "smf_id": 1,
+      "charge": null,
+      "sme_id_ref_ambiguity_code": "1",
+      "opt": [{"identifier": "global$bad", "value": "x"}]
+    },
+    {
+      "smf_id": 2,
+      "sme_id_ref_ambiguity_code": {},
+      "opt": [{"identifier": "global$bad", "value": "bad\tsmf"}]
+    },
+    {
+      "smf_id": 3,
+      "sme_id_ref_ambiguity_code": 1.5
+    },
+    {
+      "smf_id": 4
+    }
+  ]
+}"#,
+    );
+    assert!(
+        tables_doc.findings.iter().any(
+            |f| f.code == Code::UnknownColumn && f.location == pointer("/smallMoleculeFeature")
+        ),
+        "invalid opt identifier emits UnknownColumn on SMF: {:?}",
+        tables_doc.findings
+    );
+    assert!(
+        tables_doc.findings.iter().any(|f| f.code == Code::JsonText
+            && f.location == pointer("/smallMoleculeFeature/1/opt/0/value")),
+        "bad tab in SMF opt discards row 2 before committing cell findings: {:?}",
+        tables_doc.findings
+    );
+    assert!(
+        tables_doc
+            .findings
+            .iter()
+            .any(|f| f.code == Code::ValueSyntax
+                && f.location == pointer("/smallMoleculeFeature/2/sme_id_ref_ambiguity_code")),
+        "fractional ambiguity code emits ValueSyntax: {:?}",
+        tables_doc.findings
+    );
+    let smf_rows = &tables_doc.mztab.smf.expect("smf").rows;
+    assert_eq!(
+        smf_rows.len(),
+        3,
+        "row 2 with inner tab in opt is discarded, keeping rows 1, 3, 4"
+    );
+    assert_eq!(
+        smf_rows.first().expect("smf 0").charge,
+        mztab_m::Cell::Null,
+        "row 1 null charge parses cleanly"
+    );
+    assert_eq!(
+        smf_rows.first().expect("smf 0").sme_id_ref_ambiguity_code,
+        mztab_m::Cell::Value(mztab_m::AmbiguityCode::AmbiguousIdentification),
+        "row 1 string ambiguity code \"1\" parses cleanly"
+    );
+    assert_eq!(
+        smf_rows.get(1).and_then(|r| r.smf_id.value().copied()),
+        Some(mztab_m::SmfId(3)),
+        "row 3 with fractional ambiguity code stays present"
+    );
+    assert_eq!(
+        smf_rows.get(2).and_then(|r| r.smf_id.value().copied()),
+        Some(mztab_m::SmfId(4)),
+        "row 4 preserved cleanly"
+    );
+}
+
+#[test]
+fn json_reader_preserves_null_param_and_invalid_opt_cells() {
     let tables_doc = json::parse(
         r#"{
   "smallMoleculeSummary": [
@@ -2746,7 +2934,7 @@ fn stage1b_table_null_param_and_raw_checks() {
 }
 
 #[test]
-fn stage1b_direct_reader_sme_edges() {
+fn json_reader_handles_sme_spectra_ref_and_opt_edges() {
     let sme_doc = json::parse(
         r#"{
   "smallMoleculeEvidence": [
@@ -2818,7 +3006,7 @@ fn stage1b_direct_reader_sme_edges() {
 }
 
 #[test]
-fn gap09_json_opt_column_grammar() {
+fn json_opt_column_grammar_and_direct_writer_edges() {
     let doc = json::parse(
         r#"{
   "metadata": {

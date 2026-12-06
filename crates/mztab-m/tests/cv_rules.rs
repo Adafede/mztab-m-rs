@@ -179,13 +179,16 @@ fn attr(tag: &str, name: &str) -> String {
                 }
             }
         }
-        // Skip past the next quoted attribute value (or whitespace token).
-        if let Some((_, after_dq)) = rest.split_once('"')
-            && let Some((_, tail)) = after_dq.split_once('"')
-        {
-            rest = tail;
-        } else if let Some((_, after_sq)) = rest.split_once('\'')
-            && let Some((_, tail)) = after_sq.split_once('\'')
+        // Skip past whichever quoted attribute value comes first.
+        let quote = match (rest.find('"'), rest.find('\'')) {
+            (Some(dq), Some(sq)) => Some(if dq <= sq { '"' } else { '\'' }),
+            (Some(_), None) => Some('"'),
+            (None, Some(_)) => Some('\''),
+            (None, None) => None,
+        };
+        if let Some(q) = quote
+            && let Some((_, after_open)) = rest.split_once(q)
+            && let Some((_, tail)) = after_open.split_once(q)
         {
             rest = tail;
         } else {

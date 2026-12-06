@@ -802,6 +802,13 @@ fn clean_cases_do_not_trigger_their_codes() {
             "case {i}: {code} reported; found {found:?}"
         );
     }
+    let synonym_cid = Doc::base()
+        .add_mtd(&["MTD\tms_run[1]-fragmentation_method[2]\t[MS, MS:1000133, CID, ]"])
+        .bytes();
+    assert!(
+        !codes(&synonym_cid).contains(&Code::TermName),
+        "exact synonym `CID` for MS:1000133 must not emit Code::TermName"
+    );
 }
 
 #[test]

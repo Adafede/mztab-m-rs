@@ -100,30 +100,53 @@ fn measure_document(name: &str, path: &str) {
             )));
         }),
     );
+    measure_json_and_stream(name, &text, &parsed);
+}
+
+fn measure_json_and_stream(name: &str, text: &str, parsed: &mztab_m::Parsed<'_>) {
+    let size = text.len();
     let mut canonical = parsed.mztab.clone();
     canonical.layout = SourceLayout::default();
-    if let Ok(json_text) = json::to_string(&canonical) {
-        row(
-            name,
-            size,
-            "json_write",
-            measure(|| {
-                drop(core::hint::black_box(json::to_string(
-                    core::hint::black_box(&canonical),
-                )));
-            }),
-        );
-        row(
-            name,
-            json_text.len(),
-            "json_parse",
-            measure(|| {
-                drop(core::hint::black_box(json::parse(core::hint::black_box(
-                    &json_text,
-                ))));
-            }),
-        );
-    }
+    #[expect(
+        clippy::expect_used,
+        reason = "every benchmark fixture is a valid JSON-writable document"
+    )]
+    let json_text = json::to_string(&canonical).expect("benchmark document is JSON-writable");
+    row(
+        name,
+        size,
+        "json_write",
+        measure(|| {
+            drop(core::hint::black_box(json::to_string(
+                core::hint::black_box(&canonical),
+            )));
+        }),
+    );
+    row(
+        name,
+        json_text.len(),
+        "json_parse",
+        measure(|| {
+            drop(core::hint::black_box(json::parse(core::hint::black_box(
+                &json_text,
+            ))));
+        }),
+    );
+    let bytes = text.as_bytes();
+    row(
+        name,
+        size,
+        "stream_64k",
+        measure(|| {
+            let mut reader = StreamReader::new();
+            let mut events = 0_u64;
+            for chunk in core::hint::black_box(bytes).chunks(65_536) {
+                reader.push(chunk, &mut |_| events += 1);
+            }
+            reader.finish(&mut |_| events += 1);
+            assert!(events > 0, "events");
+        }),
+    );
 }
 
 fn main() {
@@ -157,7 +180,12 @@ fn main() {
         reader.finish(&mut |_| events += 1);
         assert!(events > 0, "events");
     });
-    row("synthetic (streamed)", bytes, "stream_64k", streamed);
+    row(
+        "synthetic (streamed)",
+        bytes,
+        "generate+stream_64k",
+        streamed,
+    );
     assert!(
         streamed.0 < 2 * 1024 * 1024,
         "streaming memory is bounded by the longest line, not the file: {:?}",

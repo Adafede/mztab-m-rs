@@ -262,7 +262,7 @@ proptest! {
     /// `Text` accepts exactly the non-empty, non-`null` strings without
     /// tabs or line breaks.
     #[test]
-    fn text_accepts_exactly_cell_safe_strings(input in "[a-z\t\r\n ]{0,6}|null") {
+    fn text_accepts_exactly_cell_safe_strings(input in r"[A-Za-z0-9\t\r\n |,éµ\x00]{0,8}|null") {
         let expected = if input.is_empty() {
             Err(TextError::Empty)
         } else if input == "null" {
@@ -364,39 +364,31 @@ proptest! {
     #[test]
     fn validate_all_is_total_and_located(input in document()) {
         let text = String::from_utf8_lossy(&input);
-        let lines = text
-            .strip_suffix('\n')
-            .unwrap_or(&text)
-            .split('\n')
-            .count()
-            .max(1);
+        let stripped = text.strip_suffix('\n').unwrap_or(&text);
+        let lines = if stripped.is_empty() {
+            1
+        } else {
+            stripped.split('\n').count()
+        };
         let config = mztab_m::validate::Config::default();
         let findings = mztab_m::validate::all(&text, &config, &mztab_m::cv::NoTerms);
         for finding in &findings {
-            if let mztab_m::Location::Text { line, .. } = finding.location {
-                prop_assert!(usize::try_from(line).unwrap_or(0) <= lines + 1);
+            if let mztab_m::Location::Text { line, column, .. } = finding.location {
+                prop_assert!(
+                    line >= 1 && usize::try_from(line).unwrap_or(0) <= lines,
+                    "line {line} outside 1..={lines}: {finding}"
+                );
+                prop_assert!(column >= 1, "column {column} < 1: {finding}");
             }
         }
     }
+}
 
-    #[test]
-    fn metadata_key_indices_round_trip(
-        form in proptest::sample::select(KEYS),
-        n in 1_u32..1000,
-        m in 1_u32..1000,
-    ) {
-        let key = form.replace("#N", &n.to_string()).replace("#M", &m.to_string());
-        prop_assert_eq!(key.parse::<MtdKey>().map(|k| k.to_string()), Ok(key));
-    }
-
-    #[test]
-    fn sml_parallel_list_length_invariant(
-        arity in 1_usize..=4,
-        col_idx in 0_usize..6,
-        delta in 1_usize..=2,
-    ) {
-        let base = include_str!("golden/full.canonical.mztab");
-        let join = |item: &str, len: usize| vec![item; len].join("|");
+#[test]
+fn sml_parallel_list_length_invariant() {
+    let base = include_str!("golden/full.canonical.mztab");
+    let join = |item: &str, len: usize| vec![item; len].join("|");
+    for arity in 1_usize..=4 {
         let matching = base
             .replace("HMDB:HMDB0000122|null", &join("HMDB:1", arity))
             .replace("C6H12O6|null", &join("C6H12O6", arity))
@@ -411,10 +403,14 @@ proptest! {
                 &join("https://example.org/1", arity),
             )
             .replace("180.0634|null", &join("180.0634", arity));
-        let clean = mztab_m::validate::all(&matching, &mztab_m::validate::Config::default(), &mztab_m::cv::NoTerms);
-        prop_assert!(
+        let clean = mztab_m::validate::all(
+            &matching,
+            &mztab_m::validate::Config::default(),
+            &mztab_m::cv::NoTerms,
+        );
+        assert!(
             !clean.iter().any(|f| f.code == Code::SmlListLength),
-            "equal lengths should not trigger SmlListLength: {clean:?}"
+            "arity {arity}: equal lengths should not trigger SmlListLength: {clean:?}"
         );
 
         let targets = [
@@ -429,15 +425,22 @@ proptest! {
             &format!("\t{}\t", join("C", arity)),
             &format!("\t{}\t", join("C1CCCCC1", arity)),
         );
-        if let Some((token, _)) = targets.get(col_idx) {
-            let old = format!("\t{}\t", join(token, arity));
-            let new = format!("\t{}\t", join(token, arity + delta));
-            let mismatched = matching.replacen(&old, &new, 1);
-            let findings = mztab_m::validate::all(&mismatched, &mztab_m::validate::Config::default(), &mztab_m::cv::NoTerms);
-            prop_assert!(
-                findings.iter().any(|f| f.code == Code::SmlListLength),
-                "mismatched length should trigger SmlListLength for {old} -> {new}"
-            );
+        for (token, col_name) in targets {
+            for delta in 1_usize..=2 {
+                let old = format!("\t{}\t", join(token, arity));
+                let new = format!("\t{}\t", join(token, arity + delta));
+                let mismatched = matching.replacen(&old, &new, 1);
+                assert_ne!(mismatched, matching, "{col_name}: replace must match");
+                let findings = mztab_m::validate::all(
+                    &mismatched,
+                    &mztab_m::validate::Config::default(),
+                    &mztab_m::cv::NoTerms,
+                );
+                assert!(
+                    findings.iter().any(|f| f.code == Code::SmlListLength),
+                    "arity {arity}, delta {delta}, {col_name}: mismatched length should trigger SmlListLength"
+                );
+            }
         }
     }
 }
@@ -471,6 +474,91 @@ fn enum_and_section_from_str_round_trips() {
     }
 }
 
+/// Subset and permutation of `fixtures/full.mztab` lines that remains valid
+/// to encode in JSON: metadata lines shuffled (without duplicates), plus optional
+/// `SMH`/`SML`, `SFH`/`SMF`, `SEH`/`SME` blocks with optional trailing-cell
+/// truncation so short-row `null` padding is exercised.
+#[cfg(feature = "json")]
+fn json_writable_document() -> impl Strategy<Value = Vec<u8>> {
+    let full = include_str!("fixtures/full.mztab");
+    let mut required_mtd = Vec::new();
+    let mut optional_mtd = Vec::new();
+    let mut smh = String::new();
+    let mut summary_rows = Vec::new();
+    let mut sfh = String::new();
+    let mut feature_rows = Vec::new();
+    let mut seh = String::new();
+    let mut evidence_rows = Vec::new();
+    for line in full.lines().filter(|l| !l.trim().is_empty()) {
+        if let Some(rest) = line.strip_prefix("MTD\t") {
+            let key = rest.split('\t').next().unwrap_or("");
+            if matches!(
+                key,
+                "assay[1]"
+                    | "assay[2]"
+                    | "study_variable[1]"
+                    | "study_variable[2]"
+                    | "id_confidence_measure[1]"
+            ) {
+                required_mtd.push(line.to_owned());
+            } else {
+                optional_mtd.push(line.to_owned());
+            }
+        } else if line.starts_with("COM\t") {
+            optional_mtd.push(line.to_owned());
+        } else if line.starts_with("SMH\t") {
+            line.clone_into(&mut smh);
+        } else if line.starts_with("SML\t") {
+            summary_rows.push(line.to_owned());
+        } else if line.starts_with("SFH\t") {
+            line.clone_into(&mut sfh);
+        } else if line.starts_with("SMF\t") {
+            feature_rows.push(line.to_owned());
+        } else if line.starts_with("SEH\t") {
+            line.clone_into(&mut seh);
+        } else if line.starts_with("SME\t") {
+            evidence_rows.push(line.to_owned());
+        }
+    }
+    let tables = [
+        (smh, summary_rows),
+        (sfh, feature_rows),
+        (seh, evidence_rows),
+    ];
+    (
+        proptest::sample::subsequence(optional_mtd, 0..=80),
+        proptest::collection::vec((any::<bool>(), 0_usize..=2), 3),
+        any::<bool>(),
+    )
+        .prop_flat_map(move |(mut mtd_lines, picks, crlf)| {
+            mtd_lines.extend(required_mtd.iter().cloned());
+            let tables = tables.clone();
+            Just(mtd_lines).prop_shuffle().prop_map(move |shuffled| {
+                let sep = if crlf { "\r\n" } else { "\n" };
+                let mut out = Vec::new();
+                for line in shuffled {
+                    out.extend_from_slice(line.as_bytes());
+                    out.extend_from_slice(sep.as_bytes());
+                }
+                for ((header, rows), (include, drop_tail)) in tables.iter().zip(&picks) {
+                    if !*include || header.is_empty() {
+                        continue;
+                    }
+                    out.extend_from_slice(header.as_bytes());
+                    out.extend_from_slice(sep.as_bytes());
+                    for row in rows {
+                        let cells: Vec<&str> = row.split('\t').collect();
+                        let keep = cells.len().saturating_sub(*drop_tail).max(2);
+                        let slice = cells.get(..keep).unwrap_or(&cells);
+                        out.extend_from_slice(slice.join("\t").as_bytes());
+                        out.extend_from_slice(sep.as_bytes());
+                    }
+                }
+                out
+            })
+        })
+}
+
 #[cfg(feature = "json")]
 proptest! {
     #![proptest_config(ProptestConfig {
@@ -483,16 +571,15 @@ proptest! {
     /// Any document JSON can carry reads back from JSON as from its
     /// canonical TSV (which, for instance, fills a short row with `null`).
     #[test]
-    fn json_agrees_with_canonical_tsv(input in document()) {
+    fn json_agrees_with_canonical_tsv(input in json_writable_document()) {
         let mut model = parse_bytes(&input).mztab;
         model.layout = mztab_m::SourceLayout::default();
-        if let Ok(text) = mztab_m::json::to_string(&model) {
-            let tsv = mztab_m::to_string(&model).expect("a JSON-writable model is TSV-writable");
-            let mut expected = parse(&tsv).mztab.into_owned();
-            expected.layout = mztab_m::SourceLayout::default();
-            let back = mztab_m::json::parse(&text);
-            prop_assert!(back.mztab == expected, "{}", text);
-        }
+        let text = mztab_m::json::to_string(&model).expect("fixture subset is JSON-writable");
+        let tsv = mztab_m::to_string(&model).expect("a JSON-writable model is TSV-writable");
+        let mut expected = parse(&tsv).mztab.into_owned();
+        expected.layout = mztab_m::SourceLayout::default();
+        let back = mztab_m::json::parse(&text);
+        prop_assert!(back.mztab == expected, "{}", text);
     }
 
     #[test]

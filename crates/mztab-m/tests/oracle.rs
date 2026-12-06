@@ -15,7 +15,10 @@ use alloc::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mztab_m::cv::NoTerms;
-use mztab_m::{Location, validate};
+use mztab_m::{Layer, Location, parse_bytes, validate};
+
+#[path = "support/corpus.rs"]
+mod corpus_files;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
@@ -60,9 +63,12 @@ fn expected() -> Vec<Expected> {
         .collect()
 }
 
-/// `[Level-code] line N: message` lines of a jmzTab-m output.
-fn jmztab_reports(text: &str) -> BTreeSet<(u16, i64)> {
+/// `[Level-code] line N: message` lines of a jmzTab-m output, deduplicating
+/// identical lines (jmzTab-m logs fatal exceptions twice).
+fn jmztab_reports(text: &str) -> Vec<(u16, i64)> {
+    let mut unique = BTreeSet::new();
     text.lines()
+        .filter(|line| unique.insert(*line))
         .filter_map(|line| {
             let rest = line.strip_prefix('[')?;
             let (head, rest) = rest.split_once("] line ")?;
@@ -78,6 +84,10 @@ fn every_reference_names_a_decision() {
     let decisions =
         std::fs::read_to_string(root().join("../../DECISIONS.md")).expect("DECISIONS.md");
     for row in expected() {
+        assert_ne!(
+            row.file, "*",
+            "expected-disagreements.tsv must scope each row to a concrete file"
+        );
         assert!(
             ["jmztab-only", "ours-only"].contains(&row.direction.as_str()),
             "direction {:?}",
@@ -91,8 +101,10 @@ fn every_reference_names_a_decision() {
         );
     }
     assert_eq!(
-        jmztab_reports("[Error-1019] line 12: x\n[Warn-2018] line -1: y\nnoise"),
-        [(1019, 12), (2018, -1)].into(),
+        jmztab_reports(
+            "[Error-1019] line 12: x\n[Error-1019] line 12: x\n[Warn-2018] line -1: y\nnoise"
+        ),
+        vec![(1019, 12), (2018, -1)],
         "parser"
     );
 }
@@ -108,10 +120,33 @@ fn disagreements_with_jmztab_are_explained() {
         .filter(|path| path.extension().is_some_and(|e| e == "txt"))
         .collect();
     outputs.sort();
-    assert!(
-        !outputs.is_empty(),
-        "expected at least one jmzTab-m output in tests/oracle/"
+    let (corpus_root, files) = corpus_files::files();
+    let mut expected_names: BTreeSet<String> = files
+        .into_iter()
+        .map(|p| {
+            p.strip_prefix(&corpus_root)
+                .expect("under corpus root")
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace('/', "__")
+        })
+        .collect();
+    expected_names.insert(String::from("broken.mztab"));
+    expected_names.insert(String::from("full.mztab"));
+    let actual_names: BTreeSet<String> = outputs
+        .iter()
+        .map(|p| {
+            p.file_stem()
+                .and_then(|s| s.to_str())
+                .expect("utf-8 name")
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        actual_names, expected_names,
+        "tests/oracle/*.txt must match corpus + fixtures 1:1"
     );
+
     let mut unexplained = Vec::new();
     for output in outputs {
         let name = output
@@ -121,28 +156,30 @@ fn disagreements_with_jmztab_are_explained() {
             .to_owned();
         let relative = name.replace("__", "/");
         let source = [
-            root()
-                .join("../../third_party/mzTab-M/examples")
-                .join(&relative),
+            corpus_root.join(&relative),
             root().join("tests/fixtures").join(&relative),
         ]
         .into_iter()
         .find(|p| p.exists())
         .expect("an oracle output names a corpus file or fixture");
         let input = std::fs::read(&source).expect("source");
-        let text = String::from_utf8_lossy(&input);
-        let ours: Vec<(Vec<u16>, i64)> =
-            validate::all(&text, &validate::Config::default(), &NoTerms)
-                .iter()
-                .filter(|f| !f.code.jmztab().is_empty())
-                .map(|f| {
-                    let line = match f.location {
-                        Location::Text { line, .. } => i64::from(line),
-                        Location::Json(_) | Location::Model(_) | Location::Document => -1,
-                    };
-                    (f.code.jmztab().to_vec(), line)
-                })
-                .collect();
+        let parsed = parse_bytes(&input);
+        let ours: Vec<(Vec<u16>, i64)> = validate::parsed(
+            &parsed,
+            Layer::Semantic,
+            &validate::Config::default(),
+            &NoTerms,
+        )
+        .iter()
+        .filter(|f| !f.code.jmztab().is_empty())
+        .map(|f| {
+            let line = match f.location {
+                Location::Text { line, .. } => i64::from(line),
+                Location::Json(_) | Location::Model(_) | Location::Document => -1,
+            };
+            (f.code.jmztab().to_vec(), line)
+        })
+        .collect();
         let theirs = jmztab_reports(&std::fs::read_to_string(&output).expect("output"));
         for &(code, line) in &theirs {
             let matched = ours

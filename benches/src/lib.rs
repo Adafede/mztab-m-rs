@@ -316,15 +316,18 @@ impl Spec {
         }
         if prefix != "SEH" {
             for n in 1..=assays {
-                write!(line, "\tabundance_assay[{n}]").unwrap_or_default();
+                // Writing into a `String` cannot fail.
+                let _ = write!(line, "\tabundance_assay[{n}]").ok();
             }
         }
         if prefix == "SMH" {
             for v in 1..=sv_count {
-                write!(line, "\tabundance_study_variable[{v}]").unwrap_or_default();
+                // Writing into a `String` cannot fail.
+                let _ = write!(line, "\tabundance_study_variable[{v}]").ok();
             }
             for v in 1..=sv_count {
-                write!(line, "\tabundance_variation_study_variable[{v}]").unwrap_or_default();
+                // Writing into a `String` cannot fail.
+                let _ = write!(line, "\tabundance_variation_study_variable[{v}]").ok();
             }
         }
         line.push('\n');
@@ -363,18 +366,23 @@ impl Spec {
         let mut sv_stats = [RunningStats::default(), RunningStats::default()];
         for a in 1..=assays {
             let value = ab_rng.abundance();
-            write!(line, "\t{value:.4}").unwrap_or_default();
+            // Writing into a `String` cannot fail.
+            let _ = write!(line, "\t{value:.4}").ok();
             let group = usize::from(a.is_multiple_of(2));
             if let Some(stat) = sv_stats.get_mut(group) {
                 stat.push(value);
             }
         }
         for stat in sv_stats.iter().take(sv_count as usize) {
-            write!(line, "\t{:.4}", stat.mean).unwrap_or_default();
+            // Writing into a `String` cannot fail.
+            let _ = write!(line, "\t{:.4}", stat.mean).ok();
         }
         for stat in sv_stats.iter().take(sv_count as usize) {
             match stat.standard_error() {
-                Some(se) => write!(line, "\t{se:.4}").unwrap_or_default(),
+                // Writing into a `String` cannot fail.
+                Some(se) => {
+                    let _ = write!(line, "\t{se:.4}").ok();
+                }
                 None => line.push_str("\tnull"),
             }
         }
@@ -389,7 +397,7 @@ impl Spec {
         // Retention time in [15.0000, 615.0000) s with [3.0000, 15.0000] s half-width.
         let rt = 15.0 + chrom_rng.uniform_f64(6_000_000) / 10_000.0;
         let half_width = 3.0 + chrom_rng.uniform_f64(120_001) / 10_000.0;
-        let rt_start = (rt - half_width).max(0.0);
+        let rt_start = rt - half_width;
         let rt_end = rt + half_width;
         let mut line = format!(
             "SMF\t{n}\t{n}\tnull\t[M+H]1+\tnull\t{exp_mz:.4}\t1\t{rt:.4}\t{rt_start:.4}\t{rt_end:.4}"
@@ -397,7 +405,8 @@ impl Spec {
         let mut ab_rng = self.rng(n, STREAM_ABUNDANCE);
         for _ in 1..=assays {
             let value = ab_rng.abundance();
-            write!(line, "\t{value:.4}").unwrap_or_default();
+            // Writing into a `String` cannot fail.
+            let _ = write!(line, "\t{value:.4}").ok();
         }
         line.push('\n');
         line
@@ -439,6 +448,7 @@ mod tests {
             let model = mztab_m::parse(&text).mztab;
             assert_eq!(model.smf.as_ref().map(|t| t.rows.len()), Some(20), "rows");
             let chunks: Vec<String> = spec.chunks(1000).collect();
+            assert!(chunks.len() > 1, "expected multiple chunks");
             assert!(
                 chunks.iter().rev().skip(1).all(|c| c.len() >= 1000),
                 "sized"
@@ -460,6 +470,27 @@ mod tests {
         reason = "one row walk checks abundances, statistics and m/z together"
     )]
     fn synthetic_chemistry_and_stats_are_consistent() {
+        // Independent monoisotopic masses from IUPAC 2021 standard atomic weights of the
+        // monoisotope (12C = 12.0, 1H = 1.00782503223, 14N = 14.00307400443,
+        // 16O = 15.99491461957) + CODATA 2022 proton mass (1.0072764665789 Da).
+        let mh_mz = |c: f64, h: f64, n: f64, o: f64| -> f64 {
+            o.mul_add(
+                15.994_914_619_57,
+                n.mul_add(
+                    14.003_074_004_43,
+                    h.mul_add(1.007_825_032_23, c.mul_add(12.0, 1.007_276_466_578_9)),
+                ),
+            )
+        };
+        let expected_mh_mz = [
+            ("C6H12O6", mh_mz(6.0, 12.0, 0.0, 6.0)),
+            ("C8H10N4O2", mh_mz(8.0, 10.0, 4.0, 2.0)),
+            ("C3H7NO2", mh_mz(3.0, 7.0, 1.0, 2.0)),
+            ("C9H11NO2", mh_mz(9.0, 11.0, 1.0, 2.0)),
+            ("C6H8O7", mh_mz(6.0, 8.0, 0.0, 7.0)),
+            ("C11H12N2O2", mh_mz(11.0, 12.0, 2.0, 2.0)),
+        ];
+
         let spec = Spec {
             assays: 5,
             rows: 6,
@@ -501,7 +532,10 @@ mod tests {
                 .value()
                 .expect("rt_end")
                 .to_f64();
-            assert!(start < rt && rt < end, "nonzero RT window");
+            assert!(
+                0.0 <= start && start < rt && rt < end,
+                "nonzero positive RT window"
+            );
 
             let g1: Vec<f64> = [0_usize, 2, 4]
                 .into_iter()
@@ -521,7 +555,7 @@ mod tests {
                 .expect("sv1")
                 .to_f64();
             let mean1 = g1.iter().sum::<f64>() / 3.0;
-            assert!((sv1 - mean1).abs() < 1e-3, "sv1 mean matches assays");
+            assert!((sv1 - mean1).abs() < 1e-4, "sv1 mean matches assays");
 
             let g2: Vec<f64> = [1_usize, 3]
                 .into_iter()
@@ -542,28 +576,32 @@ mod tests {
                     .to_f64()
             };
             let mean2 = g2.iter().sum::<f64>() / 2.0;
-            assert!((cell(6) - mean2).abs() < 1e-3, "sv2 mean matches assays");
+            assert!((cell(6) - mean2).abs() < 1e-4, "sv2 mean matches assays");
             // Standard error of the mean with the n-1 sample variance.
             let se = |g: &[f64], mean: f64| {
                 let n = f64::from(u32::try_from(g.len()).expect("small group"));
                 (g.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0) / n).sqrt()
             };
             assert!(
-                (cell(7) - se(&g1, mean1)).abs() < 1e-3,
+                (cell(7) - se(&g1, mean1)).abs() < 1e-4,
                 "sv1 standard error"
             );
             assert!(
-                (cell(8) - se(&g2, mean2)).abs() < 1e-3,
+                (cell(8) - se(&g2, mean2)).abs() < 1e-4,
                 "sv2 standard error"
             );
 
-            let neutral = row_sml
-                .theoretical_neutral_mass
+            let formula = row_sml
+                .chemical_formula
                 .value()
                 .and_then(|list| list.first())
                 .and_then(|c| c.value())
-                .expect("neutral mass")
-                .to_f64();
+                .expect("formula")
+                .as_str();
+            let (_, expected_mh) = expected_mh_mz
+                .iter()
+                .find(|(f, _)| *f == formula)
+                .expect("known metabolite formula");
             let theo = row_sme
                 .theoretical_mass_to_charge
                 .value()
@@ -574,11 +612,8 @@ mod tests {
                 .value()
                 .expect("experimental m/z")
                 .to_f64();
-            // [M+H]+ m/z = M + m_p; 4-dp rounding of M and m/z bounds the gap.
-            assert!(
-                (theo - (neutral + super::PROTON_MASS_DA)).abs() < 1e-4,
-                "[M+H]+ m/z"
-            );
+            // [M+H]+ m/z = M + m_p; 4-dp rounding of atomic sum and m/z bounds the gap.
+            assert!((theo - expected_mh).abs() < 1e-4, "[M+H]+ m/z");
             // 5 ppm plus 1e-4 of rounding on each m/z value.
             let ppm = (exp - theo) / theo * 1e6;
             assert!(
@@ -586,6 +621,40 @@ mod tests {
                 "mass error {ppm} ppm"
             );
         }
+
+        // Single-assay groups yield Cell::Null standard error (n < 2).
+        let s1_doc = Spec {
+            assays: 1,
+            rows: 1,
+            seed: 3,
+        }
+        .document();
+        let s1 = mztab_m::parse(&s1_doc).mztab;
+        let r1 = s1.sml.expect("sml1").rows.into_iter().next().expect("row1");
+        assert_eq!(
+            r1.abundance.get(2),
+            Some(&mztab_m::Cell::Null),
+            "1 assay -> null SE"
+        );
+
+        let s2_doc = Spec {
+            assays: 2,
+            rows: 1,
+            seed: 3,
+        }
+        .document();
+        let s2 = mztab_m::parse(&s2_doc).mztab;
+        let r2 = s2.sml.expect("sml2").rows.into_iter().next().expect("row2");
+        assert_eq!(
+            r2.abundance.get(4),
+            Some(&mztab_m::Cell::Null),
+            "1-assay SV1 -> null SE"
+        );
+        assert_eq!(
+            r2.abundance.get(5),
+            Some(&mztab_m::Cell::Null),
+            "1-assay SV2 -> null SE"
+        );
     }
 
     /// The exact output, pinned: benchmark inputs must not drift. Set
@@ -601,8 +670,9 @@ mod tests {
         let golden = concat!(env!("CARGO_MANIFEST_DIR"), "/golden.mztab");
         if std::env::var_os("BLESS").is_some() {
             std::fs::write(golden, &text).expect("write golden");
+            return;
         }
-        let expected = std::fs::read_to_string(golden).unwrap_or_default();
+        let expected = std::fs::read_to_string(golden).expect("read golden.mztab");
         assert!(
             expected == text,
             "generator output changed; BLESS=1 if intended"

@@ -301,6 +301,33 @@ fn version_two_files_skip_profile_errors() {
         !codes.contains(&Code::ProfileInferred),
         "nothing to infer: {codes:?}"
     );
+    let with_21_tags = BASE
+        .replace("MTD\tmzTab-version\t2.1.0-M", "MTD\tmzTab-version\t2.0.0-M")
+        .replace("MTD\tmzTab-profile\tM+S+F+E\n", "MTD\tmzTab-profile\tM+S\n");
+    let stripped_sme_doc: String = with_21_tags
+        .lines()
+        .filter(|l| !l.starts_with("SEH\t") && !l.starts_with("SME\t"))
+        .flat_map(|l| [l, "\n"])
+        .collect();
+    let v2_tags_findings = validate::all(&stripped_sme_doc, &Config::default(), &NoTerms);
+    for skipped in [
+        Code::ProhibitedProfile,
+        Code::ProfileMismatch,
+        Code::ProfileField,
+        Code::DiscouragedProfile,
+        Code::ProfileValue,
+    ] {
+        assert!(
+            !v2_tags_findings.iter().any(|f| f.code == skipped),
+            "2.0 skips {skipped:?}: {v2_tags_findings:?}"
+        );
+    }
+    assert!(
+        v2_tags_findings
+            .iter()
+            .any(|f| f.code == Code::ProfileInferred),
+        "2.0 with SML+SMF still learns ProfileInferred: {v2_tags_findings:?}"
+    );
     assert_eq!(
         Config::default().severity_of(Code::MissingField),
         Some(Severity::Error),
@@ -518,6 +545,7 @@ fn sml_parallel_list_lengths() {
             (long, "3 items, expected 2"),
         ] {
             let input = BASE.replace(old, replacement);
+            assert_ne!(input, BASE, "replace pattern `{old}` must match BASE");
             let findings = validate::all(&input, &Config::default(), &NoTerms);
             let hits: Vec<String> = with(Code::SmlListLength, &findings);
             assert_eq!(
@@ -534,6 +562,7 @@ fn sml_parallel_list_lengths() {
 
     // `database_identifier = null` compares non-null parallel columns against each other.
     let null_db_single = BASE.replace("SML\t2\t2\tnull\tnull", "SML\t2\t2\tnull\tC6H12O6");
+    assert_ne!(null_db_single, BASE, "null_db_single must match BASE");
     assert_eq!(
         with(
             Code::SmlListLength,
@@ -546,6 +575,7 @@ fn sml_parallel_list_lengths() {
         "SML\t2\t2\tnull\tnull\tnull",
         "SML\t2\t2\tnull\tC6H12O6\tC|C",
     );
+    assert_ne!(null_db_mismatch, BASE, "null_db_mismatch must match BASE");
     let hits = with(
         Code::SmlListLength,
         &validate::all(&null_db_mismatch, &Config::default(), &NoTerms),
@@ -708,7 +738,7 @@ fn malformed_study_variable_and_ms_run_metadata() {
 }
 
 #[test]
-fn gap09_opt_grammar_and_orcid_mod11_2() {
+fn opt_column_grammar_and_orcid_mod11_2() {
     use mztab_m::{Column, OptTarget, SmlColumn};
 
     // Valid `opt_` names, including literal `null` and `[A-Za-z0-9_\-\[\]:]`.
@@ -786,7 +816,7 @@ fn gap09_opt_grammar_and_orcid_mod11_2() {
 }
 
 #[test]
-fn gap09_orphan_colunits_emit_profile_field() {
+fn orphan_colunits_emit_profile_field() {
     for (header_prefix, row_prefix, key) in [
         ("SMH\t", "SML\t", "colunit-small_molecule`"),
         ("SFH\t", "SMF\t", "colunit-small_molecule_feature`"),

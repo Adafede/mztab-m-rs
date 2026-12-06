@@ -25,6 +25,15 @@ fuzz_target!(|data: &[u8]| {
     let mut findings_json = String::new();
     mztab_m::json::write_findings(&parsed.findings, &mut findings_json).expect("writing to String");
     assert!(findings_json.starts_with('[') && findings_json.ends_with(']'));
+    let findings_check = mztab_m::json::parse(&findings_json);
+    assert!(
+        !findings_check
+            .findings
+            .iter()
+            .any(|f| f.code == Code::JsonSyntax),
+        "write_findings emitted invalid JSON syntax: {:?}\n{findings_json}",
+        findings_check.findings
+    );
 
     let mut model = mztab_m::parse(text).mztab;
     model.layout = mztab_m::SourceLayout::default();
