@@ -1,7 +1,7 @@
 //! Generator and freshness check for `docs/findings.md`.
 //!
-//! Reads every finding code from [`mztab_m::Code::ALL`] together with its doc
-//! comment in `src/diag/code.rs` and verifies that `docs/findings.md` matches the
+//! Reads every variant from [`mztab_m::Code::ALL`] together with its doc
+//! comment in `src/diag/code.rs` and checks that `docs/findings.md` matches the
 //! generated table. Run `./mk findings` (or set `BLESS=1`) to rewrite it.
 
 extern crate alloc;

@@ -8,7 +8,7 @@ for semantic validation with
 
 - `#![no_std]` + `alloc`, no dependencies besides `mztab-m`, no `unsafe`.
 - Pure: parses caller-supplied text; never downloads anything.
-- Zero-copy: an `Ontology` borrows the text it was parsed from.
+- Zero-copy: an `Ontology` borrows the text it was parsed from (keeping OBO backslash escapes verbatim).
 
 ## Quickstart
 
