@@ -56,27 +56,6 @@ pub(super) fn check_opt_invalid(
     Ok(())
 }
 
-/// Checks a list shape (`list_shape` parity with `write/render.rs`).
-pub(super) const fn check_list_header(
-    line: u32,
-    len: usize,
-    first_null: bool,
-    first_empty_invalid: bool,
-) -> Result<(), WriteError> {
-    match (len, first_null, first_empty_invalid) {
-        (0, _, _) => Err(unwritable(line, "an empty list")),
-        (1, true, _) => Err(unwritable(
-            line,
-            "a list of one `null`, which reads back as a null cell",
-        )),
-        (1, _, true) => Err(unwritable(
-            line,
-            "a list of one empty item, which reads back as an invalid cell",
-        )),
-        _ => Ok(()),
-    }
-}
-
 /// How an item in a typed list is checked against the TSV list splitter.
 pub(super) enum ListItemCheck<'a> {
     Clean,
@@ -129,7 +108,13 @@ pub(super) struct JsonWriter<'a> {
 
 impl fmt::Write for JsonWriter<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.raw(s);
+        if self.err {
+            return Err(fmt::Error);
+        }
+        if self.out.write_str(s).is_err() {
+            self.err = true;
+            return Err(fmt::Error);
+        }
         Ok(())
     }
 }
@@ -148,7 +133,7 @@ impl<'a> JsonWriter<'a> {
     }
 
     pub(super) fn raw(&mut self, s: &str) {
-        if !self.err && self.out.write_str(s).is_err() {
+        if self.write_str(s).is_err() {
             self.err = true;
         }
     }
@@ -158,24 +143,37 @@ impl<'a> JsonWriter<'a> {
     }
 
     pub(super) fn str(&mut self, s: &str) {
-        write_string(self, s).unwrap_or_default();
+        if !self.err && write_string(self, s).is_err() {
+            self.err = true;
+        }
+    }
+
+    fn fmt(&mut self, args: fmt::Arguments<'_>) {
+        if !self.err && self.write_fmt(args).is_err() {
+            self.err = true;
+        }
     }
 
     pub(super) fn u32(&mut self, n: u32) {
-        write!(self, "{n}").unwrap_or_default();
+        self.fmt(format_args!("{n}"));
     }
 
     pub(super) fn opt_ident(&mut self, opt: &OptColumn<'_>) {
         self.char('"');
-        write!(self, "{}_", opt.target).unwrap_or_default();
-        write_escaped(self, opt.name.as_str()).unwrap_or_default();
+        self.fmt(format_args!("{}_", opt.target));
+        if !self.err && write_escaped(self, opt.name.as_str()).is_err() {
+            self.err = true;
+        }
         self.char('"');
     }
 
     pub(super) fn write_param(&mut self, param: &Param<'_>, id: Option<u32>) {
+        if self.err {
+            return;
+        }
         self.raw("{");
         if let Some(id) = id {
-            write!(self, "\"id\":{id},").unwrap_or_default();
+            self.fmt(format_args!("\"id\":{id},"));
         }
         self.raw("\"cv_label\":");
         match param {
@@ -210,9 +208,7 @@ impl<'a> JsonWriter<'a> {
     pub(super) fn meta_display(&mut self, value: Option<Result<&dyn fmt::Display, &str>>) {
         match value {
             None => self.raw("null"),
-            Some(Ok(v)) => {
-                write!(self, "\"{v}\"").unwrap_or_default();
-            }
+            Some(Ok(v)) => self.fmt(format_args!("\"{v}\"")),
             Some(Err(r)) => self.str(r),
         }
     }
@@ -324,9 +320,7 @@ impl<'a> JsonWriter<'a> {
 
     pub(super) fn cell_int(&mut self, value: Option<&dyn fmt::Display>, invalid: Option<&Raw<'_>>) {
         match (value, invalid) {
-            (Some(v), _) => {
-                write!(self, "{v}").unwrap_or_default();
-            }
+            (Some(v), _) => self.fmt(format_args!("{v}")),
             (None, Some(r)) => self.int_invalid(r.as_str()),
             (None, None) => self.raw("null"),
         }
@@ -387,8 +381,10 @@ impl<'a> JsonWriter<'a> {
                     .collect::<Option<alloc::vec::Vec<_>>>()
                 {
                     self.write_array(&refs, |w, sr| {
-                        write!(w, "{{\"ms_run\":{},\"reference\":", sr.ms_run.get())
-                            .unwrap_or_default();
+                        w.fmt(format_args!(
+                            "{{\"ms_run\":{},\"reference\":",
+                            sr.ms_run.get()
+                        ));
                         match &sr.reference {
                             Some(reference) => w.str(reference.as_str()),
                             None => w.raw("null"),
@@ -407,8 +403,14 @@ impl<'a> JsonWriter<'a> {
     }
 
     fn write_array<T>(&mut self, items: &[T], mut write_item: impl FnMut(&mut Self, &T)) {
+        if self.err {
+            return;
+        }
         self.char('[');
         for (i, item) in items.iter().enumerate() {
+            if self.err {
+                return;
+            }
             if i > 0 {
                 self.char(',');
             }
@@ -427,7 +429,8 @@ pub(super) fn join_tsv_cells<T: fmt::Display>(list: &[Cell<'_, T>]) -> String {
         }
         match item {
             Cell::Value(v) => {
-                write!(out, "{v}").unwrap_or_default();
+                // Writing to an in-memory String cannot fail.
+                let _ = write!(out, "{v}").ok();
             }
             Cell::Null => out.push_str(NULL),
             Cell::Invalid(r) => out.push_str(r.as_str()),

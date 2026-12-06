@@ -2,9 +2,7 @@
 
 use core::fmt;
 
-use super::emit::{
-    JsonWriter, ListChecker, ListItemCheck, check_list_header, check_opt_invalid, check_raw,
-};
+use super::emit::{JsonWriter, ListChecker, ListItemCheck, check_opt_invalid, check_raw};
 use super::unwritable;
 use crate::id::{ElementId, IndexMap, IndexedKey, Ix};
 use crate::meta::key::MtdKey;
@@ -20,6 +18,7 @@ use crate::value::NULL;
 use crate::value::cell::Cell;
 use crate::value::text::Text;
 use crate::write::error::WriteError;
+use crate::write::render::check_list_write;
 
 /// Padding beyond this many `null`s makes a model unwritable.
 const MAX_PADDING: u32 = 1024;
@@ -87,12 +86,9 @@ pub(super) fn check_list_cell<'a, T>(
         Cell::Null => Ok(()),
         Cell::Invalid(raw) => super::emit::check_invalid(line, raw, ends_line),
         Cell::Value(items) => {
-            let first_null = items.first().is_some_and(Cell::is_null);
-            let first_empty_invalid = matches!(
-                items.first(),
-                Some(Cell::Invalid(raw)) if raw.as_str().trim_matches(' ').is_empty()
-            );
-            check_list_header(line, items.len(), first_null, first_empty_invalid)?;
+            check_list_write(items.len(), items.first(), |reason| {
+                unwritable(line, reason)
+            })?;
             let mut checker = ListChecker::new(line, brackets, ends_line);
             let last = items.len().saturating_sub(1);
             for (i, item) in items.iter().enumerate() {

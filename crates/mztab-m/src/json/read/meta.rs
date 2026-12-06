@@ -1,5 +1,6 @@
 //! Direct decoding of the JSON `metadata` object into [`Metadata`].
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
@@ -22,6 +23,15 @@ pub(super) fn read_metadata(
         cx.report(Code::JsonShape, at, Detail::Expected("an object"));
         return;
     };
+    if let Some(prefix) = node.get("prefix").filter(|n| !n.is_null())
+        && !matches!(&prefix.value, Value::String(s) if s == "MTD")
+    {
+        cx.report(
+            Code::JsonShape,
+            &at.clone().key("prefix"),
+            Detail::Expected("`MTD`"),
+        );
+    }
     let mut known = Vec::from(["prefix"]);
     for item in METADATA {
         let name = item.json_name();
@@ -48,15 +58,40 @@ pub(super) fn read_metadata(
             }
         }
     }
-    unknown_keys(members, &known, at, cx);
+    unknown_keys(members, &known, at, &mut cx.findings);
 }
 
 fn nz(n: u32) -> NonZeroU32 {
     NonZeroU32::new(n).unwrap_or(NonZeroU32::MIN)
 }
 
-/// The 1-based index of an array item: its `id`, or its position + 1.
-fn item_id(item: &Node<'_>, position: u32, at: &Path, cx: &mut ReadCx) -> NonZeroU32 {
+fn explicit_ids(items: &[(u32, &Node<'_>, Path)]) -> BTreeSet<u32> {
+    items
+        .iter()
+        .filter_map(|(_, item, _)| match item.get("id").map(|n| &n.value) {
+            Some(Value::Number(n)) => parse_positive_int(n).map(NonZeroU32::get),
+            _ => None,
+        })
+        .collect()
+}
+
+fn next_free_id(position: u32, used: &mut BTreeSet<u32>) -> NonZeroU32 {
+    let mut candidate = position.saturating_add(1).max(1);
+    while !used.insert(candidate) {
+        candidate = candidate.saturating_add(1);
+    }
+    nz(candidate)
+}
+
+/// The 1-based index of an array item: its explicit `id`, or a free positive id
+/// that does not collide with explicit `id`s in the same array.
+fn item_id(
+    item: &Node<'_>,
+    position: u32,
+    at: &Path,
+    used: &mut BTreeSet<u32>,
+    cx: &mut ReadCx,
+) -> NonZeroU32 {
     if let Some(value) = item
         .get("id")
         .map(|n| &n.value)
@@ -65,12 +100,12 @@ fn item_id(item: &Node<'_>, position: u32, at: &Path, cx: &mut ReadCx) -> NonZer
         if let Value::Number(n) = value
             && let Some(id) = parse_positive_int(n)
         {
-            return nz(id);
+            return id;
         }
         let at = at.clone().key("id");
         cx.report(Code::JsonShape, &at, Detail::Expected("a positive integer"));
     }
-    nz(position.saturating_add(1))
+    next_free_id(position, used)
 }
 
 fn read_element(
@@ -80,13 +115,15 @@ fn read_element(
     meta: &mut Metadata<'static>,
     cx: &mut ReadCx,
 ) {
-    let mut ids = Vec::new();
-    for (position, object, here) in items(node, at, cx) {
+    let raw = items(node, at, cx);
+    let mut used = explicit_ids(&raw);
+    let mut ids = Vec::with_capacity(raw.len());
+    for (position, object, here) in raw {
         let Value::Object(members) = &object.value else {
             cx.report(Code::JsonShape, &here, Detail::Expected("an object"));
             continue;
         };
-        let id = item_id(object, position, &here, cx);
+        let id = item_id(object, position, &here, &mut used, cx);
         ids.push(id.get());
         let mut known = Vec::from(["id"]);
         if let Some((json, elem_key, shape)) = element.value {
@@ -101,7 +138,7 @@ fn read_element(
         if element.json == "ms_run" {
             known.push("name");
         }
-        unknown_keys(members, &known, &here, cx);
+        unknown_keys(members, &known, &here, &mut cx.findings);
     }
     ids.sort_unstable();
     ids.dedup();
@@ -152,11 +189,13 @@ fn read_indexed_array(
     cx: &mut ReadCx,
     make_key: impl Fn(NonZeroU32) -> crate::meta::key::MtdKey,
 ) -> Vec<u32> {
-    let mut ids = Vec::new();
-    for (position, item, here) in items(node, at, cx) {
+    let raw = items(node, at, cx);
+    let mut used = explicit_ids(&raw);
+    let mut ids = Vec::with_capacity(raw.len());
+    for (position, item, here) in raw {
         let id = match &item.value {
-            Value::Object(_) => item_id(item, position, &here, cx),
-            _ => nz(position.saturating_add(1)),
+            Value::Object(_) => item_id(item, position, &here, &mut used, cx),
+            _ => next_free_id(position, &mut used),
         };
         if item.is_null() {
             continue;

@@ -99,16 +99,26 @@ fn render_nth<T: Render>(out: &mut Out<'_>, cells: &[T], n: usize) -> Result<(),
 
 /// Writes an extra line (no line ending), checking it reads back as one.
 pub(super) fn extra_line(out: &mut Out<'_>, line: &ExtraLine<'_>) -> Result<(), WriteError> {
-    let (text, ok) = match line {
+    let (text, bad_reason) = match line {
         ExtraLine::Blank(raw) => (
             raw.as_str(),
-            raw.as_str().bytes().all(|b| b == b' ' || b == b'\t'),
+            (!raw.as_str().bytes().all(|b| b == b' ' || b == b'\t'))
+                .then_some("a blank line with text, or a comment without `COM`"),
         ),
-        ExtraLine::Comment(raw) => (raw.as_str(), raw.as_str().split('\t').next() == Some("COM")),
-        ExtraLine::Unrecognized(raw) => (raw.as_str(), true),
+        ExtraLine::Comment(raw) => (
+            raw.as_str(),
+            (raw.as_str().split('\t').next() != Some("COM"))
+                .then_some("a blank line with text, or a comment without `COM`"),
+        ),
+        ExtraLine::Unrecognized(raw) => (
+            raw.as_str(),
+            (raw.as_str().bytes().all(|b| b == b' ' || b == b'\t')
+                || raw.as_str().split('\t').next() == Some("COM"))
+            .then_some("an unrecognized line that reads back as blank or comment"),
+        ),
     };
-    if !ok {
-        return Err(out.fail("a blank line with text, or a comment without `COM`"));
+    if let Some(reason) = bad_reason {
+        return Err(out.fail(reason));
     }
     if text.contains('\n') {
         return Err(out.fail("raw text with a tab or line break"));

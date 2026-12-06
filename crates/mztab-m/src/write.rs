@@ -28,7 +28,7 @@ pub(crate) mod error;
 mod layout;
 pub(crate) mod line;
 pub(crate) mod pending;
-mod render;
+pub(crate) mod render;
 pub(crate) mod sink;
 
 use alloc::string::String;

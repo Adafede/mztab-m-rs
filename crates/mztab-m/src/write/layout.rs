@@ -57,7 +57,12 @@ impl<'r, 'a> Writer<'_, 'r, 'a> {
                 && fingerprint.finish() == v.fingerprint
         });
         match verbatim {
-            Some(v) => self.out.str(v.text.as_str())?,
+            Some(v) => {
+                if v.text.as_str().contains('\n') {
+                    return Err(self.out.fail("raw text with a tab or line break"));
+                }
+                self.out.str(v.text.as_str())?;
+            }
             None => item_line(&mut self.out, self.mztab, &self.slots, item)?,
         }
         self.wrote_any = true;

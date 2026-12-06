@@ -558,3 +558,59 @@ fn bare_ms_run_spectra_ref_writes_canonically() {
         "bare ms_run[1] and ms_run[2]:scan=5 render canonically"
     );
 }
+
+#[test]
+fn verbatim_newline_unrecognized_blank_and_single_null_text_list_rejected() {
+    // Verbatim line text containing `\n` must be rejected (non-canonical input keeps verbatim).
+    let mut verb = parse("MTD\tquantification_method\t[MS,MS:1,q,]\n").mztab;
+    let verbatim = verb
+        .layout
+        .lines
+        .first_mut()
+        .and_then(|line| line.verbatim.as_mut())
+        .expect("non-canonical metadata keeps verbatim");
+    verbatim.text = Raw::new("MTD\tquantification_method\t[MS,MS:1,q,]\nMTD\tx\ty");
+    assert_eq!(
+        unwritable(&verb),
+        Some("raw text with a tab or line break"),
+        "verbatim newline refused"
+    );
+
+    // ExtraLine::Unrecognized that is blank or starts with COM\t must be rejected.
+    for mimic in ["   \t ", "COM\tfake comment"] {
+        let mut doc = parse("COM\tx\n").mztab;
+        if let Some(line) = doc.layout.lines.first_mut() {
+            line.content =
+                mztab_m::LineContent::Extra(mztab_m::ExtraLine::Unrecognized(Raw::new(mimic)));
+        }
+        assert!(
+            unwritable(&doc).is_some(),
+            "unrecognized line mimicking another kind ({mimic:?}) must fail"
+        );
+    }
+
+    // 1-element list with invalid " null " refuses writing in TSV too.
+    let mut single_null_text = MzTab::default();
+    single_null_text.metadata.custom.insert(
+        mztab_m::Ix::new(1).expect("nz"),
+        Cell::Value(vec![Cell::Invalid(Raw::new(" null "))]),
+    );
+    assert!(
+        unwritable(&single_null_text).is_some(),
+        "single invalid ` null ` list refuses TSV write"
+    );
+
+    // Padded scientific number reports NumberForm at digit offset, not space offset.
+    let padded_num = parse("SFH\tSMF_ID\texp_mass_to_charge\nSMF\t1\t  1e5\n");
+    let nf = padded_num
+        .findings
+        .iter()
+        .find(|f| f.code == mztab_m::Code::NumberForm)
+        .expect("NumberForm finding");
+    assert_eq!(
+        nf.location,
+        mztab_m::Location::text(2, 9).with_cell(3),
+        "NumberForm points at 1e5, not leading spaces: {:?}",
+        padded_num.findings
+    );
+}

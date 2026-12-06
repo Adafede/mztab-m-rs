@@ -164,7 +164,13 @@ pub(crate) fn decimal<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Decimal
         (Code::NumberSyntax, e.offset, Detail::Number(e))
     });
     if cell.value().is_some_and(|d| !d.kind().is_conforming()) {
-        cx.report(Code::NumberForm, raw.offset, raw.number, Detail::None);
+        let lead = raw.text.len() - raw.text.trim_start_matches(' ').len();
+        cx.report(
+            Code::NumberForm,
+            raw.offset + lead,
+            raw.number,
+            Detail::None,
+        );
     }
     cell
 }

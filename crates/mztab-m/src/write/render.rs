@@ -107,35 +107,40 @@ impl Render for Raw<'_> {
 }
 
 /// Refuses lists that cannot be written: empty, a single `null` (reads back as
-/// a null cell), or a single empty invalid item (reads back as invalid).
-const fn list_shape(
-    out: &Out<'_>,
+/// a null cell), a single empty invalid item (reads back as invalid), or a
+/// single invalid `"null"` item (reads back as `null`).
+pub(crate) fn check_list_write<T>(
     len: usize,
-    first_is_null: bool,
-    first_is_empty_invalid: bool,
+    first: Option<&Cell<'_, T>>,
+    fail: impl FnOnce(&'static str) -> WriteError,
 ) -> Result<(), WriteError> {
-    match (len, first_is_null, first_is_empty_invalid) {
-        (0, _, _) => Err(out.fail("an empty list")),
-        (1, true, _) => Err(out.fail("a list of one `null`, which reads back as a null cell")),
-        (1, _, true) => {
-            Err(out.fail("a list of one empty item, which reads back as an invalid cell"))
-        }
-        _ => Ok(()),
+    if len == 0 {
+        return Err(fail("an empty list"));
     }
+    if len == 1 {
+        if first.is_some_and(Cell::is_null) {
+            return Err(fail(
+                "a list of one `null`, which reads back as a null cell",
+            ));
+        }
+        if let Some(Cell::Invalid(raw)) = first {
+            let trimmed = raw.as_str().trim_matches(' ');
+            if trimmed.is_empty() {
+                return Err(fail(
+                    "a list of one empty item, which reads back as an invalid cell",
+                ));
+            }
+            if trimmed == NULL {
+                return Err(fail("invalid text `null`, which reads back as null"));
+            }
+        }
+    }
+    Ok(())
 }
 
 impl<T: Render> Render for Vec<Cell<'_, T>> {
     fn render(&self, out: &mut Out<'_>) -> Result<(), WriteError> {
-        let first_is_empty_invalid = matches!(
-            self.first(),
-            Some(Cell::Invalid(raw)) if raw.as_str().trim_matches(' ').is_empty()
-        );
-        list_shape(
-            out,
-            self.len(),
-            self.first().is_some_and(Cell::is_null),
-            first_is_empty_invalid,
-        )?;
+        check_list_write(self.len(), self.first(), |reason| out.fail(reason))?;
         out.with_list(T::BRACKETS, |out| {
             self.iter().enumerate().try_for_each(|(i, item)| {
                 if i > 0 {

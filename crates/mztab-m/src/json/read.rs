@@ -130,14 +130,17 @@ pub(super) fn parse(input: &str) -> Parsed<'static> {
     }
 }
 
+const BOM_BYTES: &[u8] = b"\xEF\xBB\xBF";
+
 /// Reads JSCH JSON bytes, reporting invalid UTF-8 before parsing lossy UTF-8.
 pub(super) fn parse_bytes(input: &[u8]) -> Parsed<'static> {
-    match core::str::from_utf8(input) {
+    let bytes = input.strip_prefix(BOM_BYTES).unwrap_or(input);
+    match core::str::from_utf8(bytes) {
         Ok(text) => parse(text),
         Err(error) => {
-            let lossy = String::from_utf8_lossy(input);
+            let lossy = String::from_utf8_lossy(bytes);
             let mut parsed = parse(&lossy);
-            let valid = input.get(..error.valid_up_to()).unwrap_or_default();
+            let valid = bytes.get(..error.valid_up_to()).unwrap_or_default();
             let text = core::str::from_utf8(valid).unwrap_or_default();
             let (line, column) = line_column(text, text.len());
             let mut findings = Findings::new();
@@ -178,7 +181,7 @@ fn read_document(root: &Node<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) -
         feature_key,
         evidence_key,
     ];
-    unknown_keys(members, &known, &top, cx);
+    unknown_keys(members, &known, &top, &mut cx.findings);
     if let Some(metadata) = root.get("metadata").filter(|n| !n.is_null()) {
         meta::read_metadata(
             metadata,
@@ -204,7 +207,12 @@ fn comments(root: &Node<'_>, cx: &mut ReadCx) -> SourceLayout<'static> {
             cx.report(Code::JsonShape, &here, Detail::Expected("a comment"));
             continue;
         };
-        unknown_keys(members, &["prefix", "msg", "line_number"], &here, cx);
+        unknown_keys(
+            members,
+            &["prefix", "msg", "line_number"],
+            &here,
+            &mut cx.findings,
+        );
         let valid_prefix = match item.get("prefix").filter(|n| !n.is_null()) {
             Some(prefix) if !matches!(&prefix.value, Value::String(s) if s == "COM") => {
                 cx.report(
@@ -280,20 +288,24 @@ pub(super) fn unknown_keys(
     members: &[(Cow<'_, str>, Node<'_>)],
     known: &[&str],
     at: &Path,
-    cx: &mut ReadCx,
+    findings: &mut Vec<Finding>,
 ) {
     let mut seen = BTreeSet::new();
     for (key, _) in members {
         if !seen.insert(key.as_ref()) {
             let here = at.clone().key(key.to_string());
-            cx.report(
+            findings.push(Finding::new(
                 Code::JsonShape,
-                &here,
+                Location::Json(here),
                 Detail::Expected("a member only once"),
-            );
+            ));
         } else if !known.contains(&key.as_ref()) {
             let here = at.clone().key(key.to_string());
-            cx.report(Code::JsonUnknownKey, &here, Detail::None);
+            findings.push(Finding::new(
+                Code::JsonUnknownKey,
+                Location::Json(here),
+                Detail::None,
+            ));
         }
     }
 }

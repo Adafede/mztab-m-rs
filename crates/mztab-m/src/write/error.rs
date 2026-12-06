@@ -27,7 +27,7 @@ pub enum WriteError {
     /// a tab or line break, invalid text `null`, a list item containing `|` or
     /// leaving `[` or `"` open, an empty list, a list of one `null` or empty
     /// item, a unit column name containing `=`, a line ending in `\r`, or a
-    /// blank/unrecognized layout line that mimics another line kind.
+    /// blank, comment, or unrecognized layout line that reads back as another kind.
     Unwritable {
         /// 1-based output line being written.
         line: u32,

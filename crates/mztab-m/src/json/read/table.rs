@@ -11,7 +11,7 @@ use super::emit::{
     CellBad, cell_ambiguity, cell_decimal, cell_int, cell_list_decimal, cell_list_ids,
     cell_list_text, cell_param, cell_raw_text, cell_spectra_refs, cell_text,
 };
-use super::{LazyPath, ReadCx, items};
+use super::{LazyPath, ReadCx, items, unknown_keys};
 use crate::diag::code::Code;
 use crate::diag::finding::{Detail, Finding};
 use crate::diag::location::Path;
@@ -280,6 +280,8 @@ where
 }
 
 struct RowSchema {
+    header_prefix: &'static str,
+    row_prefix: &'static str,
     array_keys: Vec<&'static str>,
     array_elements: Vec<&'static str>,
     array_prefixes: Vec<&'static str>,
@@ -372,7 +374,15 @@ fn read_one_table<S: Copy + PartialEq + 'static, R: TypedRow>(
     cx: &mut ReadCx,
     set_stable_fn: SetStableFn<S, R>,
 ) -> Option<Table<'static, S, R>> {
+    let (header_prefix, row_prefix) = match schema.json {
+        "smallMoleculeSummary" => ("SMH", "SML"),
+        "smallMoleculeFeature" => ("SFH", "SMF"),
+        "smallMoleculeEvidence" => ("SEH", "SME"),
+        _ => ("", ""),
+    };
     let row_schema = RowSchema {
+        header_prefix,
+        row_prefix,
         array_keys: schema.arrays.iter().map(|(json, ..)| *json).collect(),
         array_elements: schema.arrays.iter().map(|(_, el, ..)| *el).collect(),
         array_prefixes: schema.arrays.iter().map(|(_, _, p, _)| *p).collect(),
@@ -470,9 +480,33 @@ fn fill_table_row(
             continue;
         }
         by_key.insert(k, value);
-        if matches!(k, "prefix" | "header_prefix" | "comment")
-            || row_schema.stable_keys.contains(&k)
-        {
+        if k == "prefix" {
+            if !value.is_null()
+                && !matches!(&value.value, Value::String(s) if s == row_schema.row_prefix)
+            {
+                let at = here.clone().key("prefix");
+                cx.report(
+                    Code::JsonShape,
+                    &at,
+                    Detail::Expected(row_schema.row_prefix),
+                );
+            }
+            continue;
+        }
+        if k == "header_prefix" {
+            if !value.is_null()
+                && !matches!(&value.value, Value::String(s) if s == row_schema.header_prefix)
+            {
+                let at = here.clone().key("header_prefix");
+                cx.report(
+                    Code::JsonShape,
+                    &at,
+                    Detail::Expected(row_schema.header_prefix),
+                );
+            }
+            continue;
+        }
+        if k == "comment" || row_schema.stable_keys.contains(&k) {
             continue;
         }
         if k == "opt" {
@@ -791,12 +825,19 @@ fn validate_opt_field(value: &Node<'_>, row_at: &Path, cx: &mut ReadCx) {
         Value::Null => {}
         Value::Array(opts) => {
             let opt_root = row_at.clone().key("opt");
+            let mut seen_idents = BTreeSet::new();
             for (n, opt) in opts.iter().enumerate() {
                 let opt_at = opt_root.clone().index(u32_of(n));
-                if !matches!(opt.value, Value::Object(_)) {
+                let Value::Object(members) = &opt.value else {
                     cx.report(Code::JsonShape, &opt_at, Detail::Expected("an opt entry"));
                     continue;
-                }
+                };
+                unknown_keys(
+                    members,
+                    &["identifier", "param", "value"],
+                    &opt_at,
+                    &mut cx.findings,
+                );
                 match opt.get("identifier").map(|v| &v.value) {
                     Some(Value::String(s)) => {
                         if s.contains(['\t', '\n', '\r']) {
@@ -804,6 +845,12 @@ fn validate_opt_field(value: &Node<'_>, row_at: &Path, cx: &mut ReadCx) {
                                 Code::JsonText,
                                 &opt_at.clone().key("identifier"),
                                 Detail::None,
+                            );
+                        } else if !seen_idents.insert(s.as_ref()) {
+                            cx.report(
+                                Code::JsonShape,
+                                &opt_at.clone().key("identifier"),
+                                Detail::Expected("an identifier only once"),
                             );
                         }
                     }

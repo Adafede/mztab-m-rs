@@ -132,9 +132,9 @@ fn valid_json_edge_cases_read() {
         "\u{feff}{}",
         " {\"metadata\" : null , \"comment\":[]} ",
         "{\"metadata\":{\"title\":\"\\\"q\\\" \\\\ \\/ \\b\\f \\u00e9 \\ud83d\\ude00\"}}",
-        "{\"metadata\":{\"title\":-0.5e-3}}",
     ];
     let rejected_shapes = [
+        "{\"metadata\":{\"title\":-0.5e-3}}",
         "{\"metadata\":{\"title\":true}}",
         "{\"metadata\":{\"title\":false}}",
         "[]",
@@ -153,12 +153,6 @@ fn valid_json_edge_cases_read() {
         Some("\"q\" \\ / \u{8}\u{c} é 😀"),
         "escapes"
     );
-    let number = json::parse(accepted[3]).mztab;
-    let title = number
-        .metadata
-        .title
-        .and_then(|t| t.value().map(|t| t.as_str().to_owned()));
-    assert_eq!(title.as_deref(), Some("-0.0005"), "plain number");
     for input in rejected_shapes {
         assert_eq!(
             codes(&json::parse(input).findings),
@@ -281,6 +275,7 @@ fn shapes_and_unknown_members_are_reported_at_their_pointer() {
         Code::JsonShape,
         "/metadata/publication/0/publication_items/1",
     );
+    expect(Code::JsonShape, "/metadata/software/0/setting/1");
     expect(Code::JsonShape, "/metadata/software/0/setting/2");
     expect(Code::JsonShape, "/metadata/colunit-small_molecule/2");
     expect(Code::JsonShape, "/metadata/colunit-small_molecule/3");
@@ -295,7 +290,7 @@ fn shapes_and_unknown_members_are_reported_at_their_pointer() {
     expect(Code::JsonShape, "/smallMoleculeEvidence/0/spectra_ref/1");
     // The TSV reader's findings, relocated.
     expect(Code::NumberSyntax, "/smallMoleculeFeature/0/charge");
-    assert_eq!(found.len(), 27, "exact finding count: {found:#?}");
+    assert_eq!(found.len(), 28, "exact finding count: {found:#?}");
     let model = &parsed.mztab;
     let run = model.metadata.ms_run.iter().next().map(|(_, r)| r);
     assert!(
@@ -660,7 +655,7 @@ fn lenient_forms_read() {
             "description": "a\nb"
         },
         "smallMoleculeSummary": [
-            {"sml_id": 1, "database_identifier": [1, null, "x"], "opt": [{"identifier": "global_a", "value": "1"}]},
+            {"sml_id": 1, "database_identifier": ["1", null, "x"], "opt": [{"identifier": "global_a", "value": "1"}]},
             {"sml_id": 2, "opt": 5},
             {"sml_id": 3, "opt": [{"identifier": "global_b", "value": "2"}]}
         ],
@@ -754,7 +749,11 @@ fn repeated_members_and_columns() {
         .collect();
     assert_eq!(
         shapes,
-        ["/metadata/title", "/smallMoleculeFeature/0/smf_id"],
+        [
+            "/metadata/title",
+            "/smallMoleculeFeature/0/smf_id",
+            "/smallMoleculeFeature/0/opt/1/identifier",
+        ],
         "{:?}",
         parsed.findings
     );
@@ -2225,7 +2224,7 @@ fn stage1b_direct_reader_edges() {
     );
     assert!(
         meta_doc.findings.iter().any(|f| f.code == Code::ValueSyntax
-            && f.location == pointer("/metadata/publication/1/publication_items")),
+            && f.location == pointer("/metadata/publication/1/publication_items/1")),
         "bad pub qualifier emits ValueSyntax: {:?}",
         meta_doc.findings
     );
@@ -2372,9 +2371,9 @@ fn stage1b_cr_and_null_boundaries() {
     let m2 = &sml_last_res_rows.mztab.metadata;
     assert!(
         sml_last_res_rows.findings.iter().any(|f| {
-            f.code == Code::JsonText && f.location == pointer("/metadata/protocol/2/parameters")
+            f.code == Code::JsonText && f.location == pointer("/metadata/protocol/2/parameters/1")
         }) && !sml_last_res_rows.findings.iter().any(|f| {
-            f.code == Code::JsonText && f.location == pointer("/metadata/protocol/1/parameters")
+            f.code == Code::JsonText && f.location == pointer("/metadata/protocol/1/parameters/0")
         }),
         "protocol trailing CR only rejected on last item: {:?}",
         sml_last_res_rows.findings
@@ -2406,9 +2405,9 @@ fn stage1b_cr_and_null_boundaries() {
     );
     assert!(
         sml_last_res_rows.findings.iter().any(|f| {
-            f.code == Code::JsonText && f.location == pointer("/metadata/assay/1/ms_run_ref")
+            f.code == Code::JsonText && f.location == pointer("/metadata/assay/1/ms_run_ref/1")
         }) && !sml_last_res_rows.findings.iter().any(|f| {
-            f.code == Code::JsonText && f.location == pointer("/metadata/assay/0/ms_run_ref")
+            f.code == Code::JsonText && f.location == pointer("/metadata/assay/0/ms_run_ref/0")
         }),
         "assay refs trailing CR only rejected on last item: {:?}",
         sml_last_res_rows.findings
@@ -2589,7 +2588,7 @@ fn stage1b_direct_reader_table_edges() {
     },
     {
       "sml_id": 2,
-      "smf_id_refs": [null],
+      "smf_id_refs": [1, null],
       "opt": [{"identifier": "global$bad", "value": 99}]
     },
     {
@@ -2682,7 +2681,7 @@ fn stage1b_table_null_param_and_raw_checks() {
     },
     {
       "sml_id": 2,
-      "smf_id_refs": [null],
+      "smf_id_refs": [1, null],
       "opt": [{"identifier": "global$bad", "value": 99}]
     },
     {
@@ -2707,8 +2706,11 @@ fn stage1b_table_null_param_and_raw_checks() {
     );
     assert_eq!(
         r1.smf_id_refs,
-        mztab_m::Cell::Value(vec![mztab_m::Cell::Null]),
-        "null item in smf_id_refs keeps Cell::Null"
+        mztab_m::Cell::Value(vec![
+            mztab_m::Cell::Value(mztab_m::SmfId(1)),
+            mztab_m::Cell::Null
+        ]),
+        "null item in multi-item smf_id_refs keeps Cell::Null"
     );
     assert_eq!(
         r1.unknown,
@@ -2906,4 +2908,255 @@ fn gap09_json_opt_column_grammar() {
         Some("2"),
         "string ambiguity code value preserved"
     );
+}
+
+#[test]
+fn json_single_item_lists_and_colunit_spectra() {
+    // Single-item arrays [null], [""], ["   "], [" null "] emit JsonText and stay writable.
+    let bad_lists = json::parse(
+        r#"{
+  "metadata": {
+    "publication": [{"id": 1, "publication_items": ["   "]}],
+    "sample_processing": [{"id": 1, "sample_processing": [" null "]}],
+    "assay": [{"id": 1, "name": "a", "ms_run_ref": [null]}]
+  },
+  "smallMoleculeSummary": [
+    {"sml_id": 1, "smf_id_refs": [null], "chemical_formula": [""], "smiles": ["   "], "inchi": [" null "]}
+  ],
+  "smallMoleculeEvidence": [
+    {"sme_id": 1, "spectra_ref": [null]}
+  ]
+}"#,
+    );
+    for ptr in [
+        "/metadata/publication/0/publication_items/0",
+        "/metadata/sample_processing/0/sample_processing/0",
+        "/metadata/assay/0/ms_run_ref/0",
+        "/smallMoleculeSummary/0/smf_id_refs/0",
+        "/smallMoleculeSummary/0/chemical_formula/0",
+        "/smallMoleculeSummary/0/smiles/0",
+        "/smallMoleculeSummary/0/inchi/0",
+        "/smallMoleculeEvidence/0/spectra_ref/0",
+    ] {
+        assert!(
+            bad_lists
+                .findings
+                .iter()
+                .any(|f| f.code == Code::JsonText && f.location == pointer(ptr)),
+            "expected JsonText at {ptr}: {:?}",
+            bad_lists.findings
+        );
+    }
+
+    // colunit "null" column emits TextCell, trailing space emits CellWhitespace.
+    let colunit = json::parse(
+        r#"{
+  "metadata": {
+    "colunit-small_molecule": [
+      {"column_name": "null", "param": {"name": "u"}},
+      {"column_name": "mass ", "param": {"name": "u"}}
+    ]
+  }
+}"#,
+    );
+    assert!(
+        colunit.findings.iter().any(|f| {
+            f.code == Code::TextCell && f.location == pointer("/metadata/colunit-small_molecule/0")
+        }),
+        "colunit null column emits TextCell: {:?}",
+        colunit.findings
+    );
+    assert!(
+        colunit.findings.iter().any(|f| {
+            f.code == Code::CellWhitespace
+                && f.location == pointer("/metadata/colunit-small_molecule/1")
+        }),
+        "colunit trailing space emits CellWhitespace: {:?}",
+        colunit.findings
+    );
+}
+
+#[test]
+fn json_spectra_ref_spaces_and_number_in_string_fields() {
+    // spectra_ref object preserves leading space in reference, trims trailing space.
+    let sr = json::parse(
+        r#"{
+  "smallMoleculeEvidence": [
+    {"sme_id": 1, "spectra_ref": [{"ms_run": 1, "reference": " scan=1"}]}
+  ]
+}"#,
+    );
+    let sr_ref = sr
+        .mztab
+        .sme
+        .as_ref()
+        .expect("sme")
+        .rows
+        .first()
+        .expect("row")
+        .spectra_ref
+        .value()
+        .expect("refs")
+        .first()
+        .expect("item")
+        .value()
+        .expect("sr")
+        .reference
+        .as_ref()
+        .map(mztab_m::PartText::as_str);
+    assert_eq!(
+        sr_ref,
+        Some(" scan=1"),
+        "leading space after colon is preserved: {:?}",
+        sr.findings
+    );
+
+    // Value::Number rejected on strictly string JSCH fields with JsonShape.
+    let num_in_str = json::parse(
+        r#"{
+  "metadata": {"title": 42},
+  "smallMoleculeSummary": [{"sml_id": 1, "database_identifier": [1, "x"]}],
+  "smallMoleculeFeature": [{"smf_id": 1, "adduct_ion": 9}]
+}"#,
+    );
+    for ptr in [
+        "/metadata/title",
+        "/smallMoleculeSummary/0/database_identifier/0",
+        "/smallMoleculeFeature/0/adduct_ion",
+    ] {
+        assert!(
+            num_in_str
+                .findings
+                .iter()
+                .any(|f| f.code == Code::JsonShape && f.location == pointer(ptr)),
+            "expected JsonShape for number in string field at {ptr}: {:?}",
+            num_in_str.findings
+        );
+    }
+}
+
+#[test]
+fn json_nested_unknown_keys_prefixes_and_dup_opt_rejected() {
+    // Nested JSCH unknown keys, metadata/row prefix mismatches, duplicate row opt identifier, ID collision.
+    let doc = json::parse(
+        r#"{
+  "metadata": {
+    "prefix": "BAD",
+    "quantification_method": {"name": "q", "extra_p": 1},
+    "publication": [{"id": 1, "publication_items": [{"type": "doi", "accession": "10.1/x", "extra_pub": 1}]}],
+    "assay": [{"id": 2, "name": "two"}, {"id": 0, "name": "bad_id"}],
+    "colunit-small_molecule": [{"column_name": "x", "param": {"name": "u"}, "extra_cu": 1}]
+  },
+  "smallMoleculeSummary": [
+    {
+      "prefix": "WRONG",
+      "header_prefix": "WRONGH",
+      "sml_id": 1,
+      "opt": [
+        {"identifier": "global_a", "value": "1", "extra_opt": 1},
+        {"identifier": "global_a", "value": "2"}
+      ]
+    }
+  ],
+  "smallMoleculeEvidence": [
+    {"sme_id": 1, "spectra_ref": [{"ms_run": 1, "reference": "scan=1", "extra_sr": 1}]}
+  ]
+}"#,
+    );
+    for ptr in [
+        "/metadata/prefix",
+        "/smallMoleculeSummary/0/prefix",
+        "/smallMoleculeSummary/0/header_prefix",
+        "/smallMoleculeSummary/0/opt/1/identifier",
+    ] {
+        assert!(
+            doc.findings
+                .iter()
+                .any(|f| f.code == Code::JsonShape && f.location == pointer(ptr)),
+            "expected JsonShape at {ptr}: {:?}",
+            doc.findings
+        );
+    }
+    for ptr in [
+        "/metadata/quantification_method/extra_p",
+        "/metadata/publication/0/publication_items/0/extra_pub",
+        "/metadata/colunit-small_molecule/0/extra_cu",
+        "/smallMoleculeSummary/0/opt/0/extra_opt",
+        "/smallMoleculeEvidence/0/spectra_ref/0/extra_sr",
+    ] {
+        assert!(
+            doc.findings
+                .iter()
+                .any(|f| f.code == Code::JsonUnknownKey && f.location == pointer(ptr)),
+            "expected JsonUnknownKey at {ptr}: {:?}",
+            doc.findings
+        );
+    }
+    assert!(
+        doc.mztab.metadata.assay.len() == 2,
+        "invalid id fallback must not collide with explicit id 2"
+    );
+}
+
+#[test]
+fn json_bom_zero_exponent_and_write_latch_edges() {
+    // BOM offset parity in parse_bytes.
+    let bom_err = json::parse_bytes(b"\xef\xbb\xbf\xff");
+    let utf8 = bom_err
+        .findings
+        .iter()
+        .find(|f| f.code == Code::Utf8)
+        .expect("Utf8 finding");
+    assert_eq!(
+        utf8.location,
+        Location::text(1, 1),
+        "BOM stripped before Utf8 column"
+    );
+
+    // Zero mantissa with huge exponent stays 0/-0 even on i64 exponent overflow.
+    let zero_exp = json::parse(
+        r#"{"smallMoleculeFeature":[{"smf_id":1,"exp_mass_to_charge":0.0e99999999999999999999,"retention_time_in_seconds":-0.0e99999999999999999999}]}"#,
+    );
+    let smf_row = zero_exp
+        .mztab
+        .smf
+        .as_ref()
+        .expect("smf")
+        .rows
+        .first()
+        .expect("row");
+    assert_eq!(
+        smf_row
+            .exp_mass_to_charge
+            .value()
+            .map(mztab_m::Decimal::as_str),
+        Some("0")
+    );
+    assert_eq!(
+        smf_row
+            .retention_time_in_seconds
+            .value()
+            .map(mztab_m::Decimal::as_str),
+        Some("-0")
+    );
+
+    // Exhaustive FailAfter across a small document exercises JsonWriter error latching.
+    let small = parse(concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "MTD\tquantification_method\t[MS, MS:1, q, ]\n",
+        "MTD\tassay[1]\ta\n",
+        "MTD\tassay[1]-ms_run_ref\tms_run[1]\n",
+        "SMH\tSML_ID\topt_global_note\n",
+        "SML\t1\tv\n",
+        "SEH\tSME_ID\tspectra_ref\n",
+        "SME\t1\tms_run[1]:scan=1\n",
+    ))
+    .mztab;
+    for n in 0.. {
+        let mut failing = FailAfter(n);
+        if json::write(&small, &mut failing).is_ok() {
+            assert!(n > 0);
+            break;
+        }
+    }
 }
