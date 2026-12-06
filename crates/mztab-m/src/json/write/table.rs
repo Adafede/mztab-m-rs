@@ -9,6 +9,7 @@ use super::emit::{JsonWriter, ListItemCheck, check_opt_invalid, check_raw};
 use super::meta::{assay_is_active, check_list_cell, sv_is_active};
 use super::unwritable;
 use crate::id::{AssayId, IdConfidenceMeasureId, StudyVariableId};
+use crate::json::schema::{SME_TABLE, SMF_TABLE, SML_TABLE, Table as TableSchema};
 use crate::model::document::MzTab;
 use crate::model::metadata::Metadata;
 use crate::model::rows::{SmeRow, SmfRow, SmlRow};
@@ -22,13 +23,9 @@ use crate::write::error::WriteError;
 
 /// A row that can validate and stream its typed cells directly to JSON.
 pub(super) trait JsonRow<'a> {
-    type Column: Copy + Ord + fmt::Display;
-    const HEADER_PREFIX: &'static str;
-    const ROW_PREFIX: &'static str;
+    type Column: Copy + Ord + fmt::Display + 'static;
+    const SCHEMA: &'static TableSchema<Self::Column>;
 
-    fn stable_json_key(col: Self::Column) -> &'static str;
-    fn standard_columns(meta: &Metadata<'_>) -> Vec<Column<'static, Self::Column>>;
-    fn expected_array_ids(meta: &Metadata<'_>) -> Vec<(&'static str, Vec<u32>)>;
     fn classify_special(col: &Column<'_, Self::Column>) -> Option<(usize, u32)>;
 
     fn check_stable(&self, col: Self::Column, line: u32, ends_line: bool)
@@ -42,64 +39,7 @@ pub(super) trait JsonRow<'a> {
 
 impl<'a> JsonRow<'a> for SmlRow<'a> {
     type Column = SmlColumn;
-    const HEADER_PREFIX: &'static str = "SMH";
-    const ROW_PREFIX: &'static str = "SML";
-
-    fn stable_json_key(col: SmlColumn) -> &'static str {
-        match col {
-            SmlColumn::SmlId => "sml_id",
-            SmlColumn::SmfIdRefs => "smf_id_refs",
-            SmlColumn::DatabaseIdentifier => "database_identifier",
-            SmlColumn::ChemicalFormula => "chemical_formula",
-            SmlColumn::Smiles => "smiles",
-            SmlColumn::Inchi => "inchi",
-            SmlColumn::ChemicalName => "chemical_name",
-            SmlColumn::Uri => "uri",
-            SmlColumn::TheoreticalNeutralMass => "theoretical_neutral_mass",
-            SmlColumn::AdductIons => "adduct_ions",
-            SmlColumn::Reliability => "reliability",
-            SmlColumn::BestIdConfidenceMeasure => "best_id_confidence_measure",
-            SmlColumn::BestIdConfidenceValue => "best_id_confidence_value",
-        }
-    }
-
-    fn standard_columns(meta: &Metadata<'_>) -> Vec<Column<'static, SmlColumn>> {
-        let mut out: Vec<_> = SmlColumn::ALL.iter().copied().map(Column::Stable).collect();
-        out.extend(
-            active_assay_ids(meta)
-                .into_iter()
-                .map(|id| Column::Abundance(AbundanceColumn::Assay(id))),
-        );
-        let svs = active_sv_ids(meta);
-        out.extend(
-            svs.iter()
-                .copied()
-                .map(|id| Column::Abundance(AbundanceColumn::StudyVariable(id))),
-        );
-        out.extend(
-            svs.into_iter()
-                .map(|id| Column::Abundance(AbundanceColumn::VariationStudyVariable(id))),
-        );
-        out
-    }
-
-    fn expected_array_ids(meta: &Metadata<'_>) -> Vec<(&'static str, Vec<u32>)> {
-        let svs: Vec<u32> = active_sv_ids(meta)
-            .into_iter()
-            .map(StudyVariableId::get)
-            .collect();
-        alloc::vec![
-            (
-                "abundance_assay",
-                active_assay_ids(meta)
-                    .into_iter()
-                    .map(AssayId::get)
-                    .collect(),
-            ),
-            ("abundance_study_variable", svs.clone()),
-            ("abundance_variation_study_variable", svs),
-        ]
-    }
+    const SCHEMA: &'static TableSchema<SmlColumn> = &SML_TABLE;
 
     fn classify_special(col: &Column<'_, SmlColumn>) -> Option<(usize, u32)> {
         match col {
@@ -176,43 +116,7 @@ impl<'a> JsonRow<'a> for SmlRow<'a> {
 
 impl<'a> JsonRow<'a> for SmfRow<'a> {
     type Column = SmfColumn;
-    const HEADER_PREFIX: &'static str = "SFH";
-    const ROW_PREFIX: &'static str = "SMF";
-
-    fn stable_json_key(col: SmfColumn) -> &'static str {
-        match col {
-            SmfColumn::SmfId => "smf_id",
-            SmfColumn::SmeIdRefs => "sme_id_refs",
-            SmfColumn::SmeIdRefAmbiguityCode => "sme_id_ref_ambiguity_code",
-            SmfColumn::AdductIon => "adduct_ion",
-            SmfColumn::Isotopomer => "isotopomer",
-            SmfColumn::ExpMassToCharge => "exp_mass_to_charge",
-            SmfColumn::Charge => "charge",
-            SmfColumn::RetentionTimeInSeconds => "retention_time_in_seconds",
-            SmfColumn::RetentionTimeInSecondsStart => "retention_time_in_seconds_start",
-            SmfColumn::RetentionTimeInSecondsEnd => "retention_time_in_seconds_end",
-        }
-    }
-
-    fn standard_columns(meta: &Metadata<'_>) -> Vec<Column<'static, SmfColumn>> {
-        let mut out: Vec<_> = SmfColumn::ALL.iter().copied().map(Column::Stable).collect();
-        out.extend(
-            active_assay_ids(meta)
-                .into_iter()
-                .map(|id| Column::Abundance(AbundanceColumn::Assay(id))),
-        );
-        out
-    }
-
-    fn expected_array_ids(meta: &Metadata<'_>) -> Vec<(&'static str, Vec<u32>)> {
-        alloc::vec![(
-            "abundance_assay",
-            active_assay_ids(meta)
-                .into_iter()
-                .map(AssayId::get)
-                .collect(),
-        )]
-    }
+    const SCHEMA: &'static TableSchema<SmfColumn> = &SMF_TABLE;
 
     fn classify_special(col: &Column<'_, SmfColumn>) -> Option<(usize, u32)> {
         match col {
@@ -293,52 +197,7 @@ impl<'a> JsonRow<'a> for SmfRow<'a> {
 
 impl<'a> JsonRow<'a> for SmeRow<'a> {
     type Column = SmeColumn;
-    const HEADER_PREFIX: &'static str = "SEH";
-    const ROW_PREFIX: &'static str = "SME";
-
-    fn stable_json_key(col: SmeColumn) -> &'static str {
-        match col {
-            SmeColumn::SmeId => "sme_id",
-            SmeColumn::EvidenceInputId => "evidence_input_id",
-            SmeColumn::DatabaseIdentifier => "database_identifier",
-            SmeColumn::ChemicalFormula => "chemical_formula",
-            SmeColumn::Smiles => "smiles",
-            SmeColumn::Inchi => "inchi",
-            SmeColumn::ChemicalName => "chemical_name",
-            SmeColumn::Uri => "uri",
-            SmeColumn::DerivatizedForm => "derivatized_form",
-            SmeColumn::AdductIon => "adduct_ion",
-            SmeColumn::ExpMassToCharge => "exp_mass_to_charge",
-            SmeColumn::Charge => "charge",
-            SmeColumn::TheoreticalMassToCharge => "theoretical_mass_to_charge",
-            SmeColumn::SpectraRef => "spectra_ref",
-            SmeColumn::IdentificationMethod => "identification_method",
-            SmeColumn::MsLevel => "ms_level",
-            SmeColumn::Rank => "rank",
-        }
-    }
-
-    fn standard_columns(meta: &Metadata<'_>) -> Vec<Column<'static, SmeColumn>> {
-        let mut out: Vec<_> = SmeColumn::ALL
-            .iter()
-            .take(SmeColumn::ALL.len() - 1)
-            .copied()
-            .map(Column::Stable)
-            .collect();
-        out.extend(meta.id_confidence_measure.keys().map(Column::IdConfidence));
-        out.push(Column::Stable(SmeColumn::Rank));
-        out
-    }
-
-    fn expected_array_ids(meta: &Metadata<'_>) -> Vec<(&'static str, Vec<u32>)> {
-        alloc::vec![(
-            "id_confidence_measure",
-            meta.id_confidence_measure
-                .keys()
-                .map(IdConfidenceMeasureId::get)
-                .collect(),
-        )]
-    }
+    const SCHEMA: &'static TableSchema<SmeColumn> = &SME_TABLE;
 
     fn classify_special(col: &Column<'_, SmeColumn>) -> Option<(usize, u32)> {
         match col {
@@ -458,20 +317,26 @@ fn check_text_list<'a>(
     })
 }
 
-fn active_assay_ids(meta: &Metadata<'_>) -> Vec<AssayId> {
-    meta.assay
-        .iter()
-        .filter(|(_, a)| assay_is_active(a))
-        .map(|(id, _)| id)
-        .collect()
-}
-
-fn active_sv_ids(meta: &Metadata<'_>) -> Vec<StudyVariableId> {
-    meta.study_variable
-        .iter()
-        .filter(|(_, sv)| sv_is_active(sv))
-        .map(|(id, _)| id)
-        .collect()
+fn active_element_ids(meta: &Metadata<'_>, element: &str) -> Vec<u32> {
+    match element {
+        "assay" => meta
+            .assay
+            .iter()
+            .filter(|(_, a)| assay_is_active(a))
+            .map(|(id, _)| AssayId::get(id))
+            .collect(),
+        "study_variable" => meta
+            .study_variable
+            .iter()
+            .filter(|(_, sv)| sv_is_active(sv))
+            .map(|(id, _)| StudyVariableId::get(id))
+            .collect(),
+        _ => meta
+            .id_confidence_measure
+            .keys()
+            .map(IdConfidenceMeasureId::get)
+            .collect(),
+    }
 }
 
 enum SlotKind<S> {
@@ -544,7 +409,11 @@ fn plan_one<'a, R: JsonRow<'a>>(
             return Err(unwritable(header_line, "header repeats a column"));
         }
     }
-    let expected_arrays = R::expected_array_ids(meta);
+    let expected_arrays: Vec<(&'static str, Vec<u32>)> = R::SCHEMA
+        .arrays
+        .iter()
+        .map(|arr| (arr.meta.json, active_element_ids(meta, arr.meta.element)))
+        .collect();
     let mut found_arrays: Vec<Vec<u32>> = alloc::vec![Vec::new(); expected_arrays.len()];
     let mut slot_kinds = Vec::with_capacity(cols.len());
     let mut members: Vec<RowMember<'a, R::Column>> = Vec::new();
@@ -553,7 +422,7 @@ fn plan_one<'a, R: JsonRow<'a>>(
         match col {
             Column::Stable(s) => {
                 slot_kinds.push(SlotKind::Stable(*s));
-                members.push(RowMember::Stable(R::stable_json_key(*s), *s));
+                members.push(RowMember::Stable(R::SCHEMA.stable_json_key(*s), *s));
             }
             Column::Opt(opt) => {
                 slot_kinds.push(SlotKind::Opt(opt_slot));
@@ -597,7 +466,9 @@ fn plan_one<'a, R: JsonRow<'a>>(
             ));
         }
     }
-    if table.rows.is_empty() && cols != &R::standard_columns(meta) {
+    if table.rows.is_empty()
+        && cols != &R::SCHEMA.standard_columns(|el| active_element_ids(meta, el))
+    {
         return Err(unwritable(
             header_line,
             "table without rows has a header other than the standard one",
@@ -686,9 +557,9 @@ fn write_row<'a, R: JsonRow<'a>>(
     row: &R,
 ) {
     w.raw("{\"prefix\":");
-    w.str(R::ROW_PREFIX);
+    w.str(R::SCHEMA.row_prefix);
     w.raw(",\"header_prefix\":");
-    w.str(R::HEADER_PREFIX);
+    w.str(R::SCHEMA.header_prefix);
     for member in members {
         w.char(',');
         match member {

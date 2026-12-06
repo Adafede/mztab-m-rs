@@ -123,8 +123,8 @@ impl<'o> Out<'o> {
     /// Raw text that must stay in one cell. A `\r` is allowed inside a
     /// line, not at its end (see [`Out::ending`]).
     pub(super) fn checked(&mut self, text: &str) -> Result<(), WriteError> {
-        if text.contains(['\t', '\n']) {
-            return Err(self.fail("raw text with a tab or line break"));
+        if let Some(reason) = super::render::bad_raw_reason(text, false) {
+            return Err(self.fail(reason));
         }
         self.str(text)
     }

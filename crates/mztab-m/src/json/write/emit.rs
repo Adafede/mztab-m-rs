@@ -17,31 +17,17 @@ use crate::value::decimal::{Decimal, DecimalKind};
 use crate::value::text::{Raw, Text};
 use crate::vocab::field::PublicationItem;
 use crate::write::error::WriteError;
+use crate::write::render::{bad_invalid_reason, bad_raw_reason};
 
 /// Checks raw text for characters a TSV cell cannot carry.
 pub(super) fn check_raw(line: u32, text: &str, ends_line: bool) -> Result<(), WriteError> {
-    if text.contains(['\t', '\n']) {
-        return Err(unwritable(line, "raw text with a tab or line break"));
-    }
-    if ends_line && text.ends_with('\r') {
-        return Err(unwritable(
-            line,
-            "a line ending in `\\r`, which reads back as a CRLF ending",
-        ));
-    }
-    Ok(())
+    bad_raw_reason(text, ends_line).map_or(Ok(()), |reason| Err(unwritable(line, reason)))
 }
 
 /// Checks an invalid cell (`Cell::Invalid`) for TSV writability.
 pub(super) fn check_invalid(line: u32, raw: &Raw<'_>, ends_line: bool) -> Result<(), WriteError> {
-    let s = raw.as_str();
-    if s.trim_matches(' ') == NULL {
-        return Err(unwritable(
-            line,
-            "invalid text `null`, which reads back as null",
-        ));
-    }
-    check_raw(line, s, ends_line)
+    bad_invalid_reason(raw.as_str(), ends_line)
+        .map_or(Ok(()), |reason| Err(unwritable(line, reason)))
 }
 
 /// Checks an optional `Cell::Invalid` raw value.

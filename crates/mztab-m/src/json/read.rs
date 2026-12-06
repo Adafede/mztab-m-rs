@@ -1,7 +1,10 @@
 //! JSCH JSON -> typed [`MzTab`] model, built directly without TSV round-tripping.
 
-mod emit;
+mod cells;
 mod meta;
+mod meta_values;
+mod number;
+mod param;
 mod table;
 
 use alloc::borrow::Cow;
@@ -228,7 +231,7 @@ fn comments(root: &Node<'_>, cx: &mut ReadCx) -> SourceLayout<'static> {
             Some(line)
                 if !matches!(
                     &line.value,
-                    Value::Number(n) if emit::parse_positive_int(n).is_some()
+                    Value::Number(n) if number::parse_positive_int(n).is_some()
                 ) =>
             {
                 cx.report(
@@ -333,4 +336,33 @@ pub(super) fn items<'n, 'a>(
 pub(super) fn shape_error<T>(cx: &mut ReadCx, at: &Path, expected: &'static str) -> Option<T> {
     cx.report(Code::JsonShape, at, Detail::Expected(expected));
     None
+}
+
+pub(super) fn push_shape(findings: &mut Vec<Finding>, at: LazyPath<'_>, expected: &'static str) {
+    findings.push(Finding::new(
+        Code::JsonShape,
+        Location::Json(at.to_path()),
+        Detail::Expected(expected),
+    ));
+}
+
+pub(super) fn push_text(findings: &mut Vec<Finding>, at: LazyPath<'_>) {
+    findings.push(Finding::new(
+        Code::JsonText,
+        Location::Json(at.to_path()),
+        Detail::None,
+    ));
+}
+
+/// Whether `text` contains control characters forbidden in a TSV cell.
+pub(super) fn has_bad_tsv_chars(text: &str, ends_line: bool) -> bool {
+    crate::write::render::bad_raw_reason(text, ends_line).is_some()
+}
+
+pub(super) fn single_item_is_unwritable(item: &Node<'_>) -> bool {
+    matches!(&item.value, Value::Null)
+        || matches!(&item.value, Value::String(s) if {
+            let trimmed = s.trim_matches(' ');
+            trimmed.is_empty() || trimmed == crate::value::NULL
+        })
 }

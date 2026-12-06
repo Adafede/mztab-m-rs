@@ -17,7 +17,7 @@ use crate::value::NULL;
 use crate::value::cell::Cell;
 use crate::value::decimal::Decimal;
 use crate::value::text::{Raw, Text, TextError};
-use crate::vocab::field::AmbiguityCode;
+use crate::vocab::field::{AmbiguityCode, PublicationItem};
 
 /// A cell of a line: its text, its 1-based number, and its byte offset in
 /// the line.
@@ -188,6 +188,20 @@ pub(crate) fn ambiguity<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Ambig
             0,
             Detail::Expected("an ambiguity code `1`, `2` or `3`"),
         )
+    })
+}
+
+pub(crate) fn publication_item<'a>(
+    cx: &mut Cx<'_>,
+    raw: RawCell<'a>,
+) -> Cell<'a, PublicationItem<'a>> {
+    typed(cx, raw, Spaces::Trim, PublicationItem::parse, |e| match e {
+        crate::vocab::field::PublicationItemError::Qualifier => (
+            Code::ValueSyntax,
+            0,
+            Detail::Expected("`pubmed:`, `doi:` or `uri:` followed by an accession"),
+        ),
+        crate::vocab::field::PublicationItemError::Accession(t) => text_after_colon(raw, t),
     })
 }
 

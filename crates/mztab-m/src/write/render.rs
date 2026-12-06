@@ -106,6 +106,26 @@ impl Render for Raw<'_> {
     }
 }
 
+/// Returns the unwritable reason if raw TSV text has a tab, line break, or line-ending `\r`.
+pub(crate) fn bad_raw_reason(text: &str, ends_line: bool) -> Option<&'static str> {
+    if text.contains(['\t', '\n']) {
+        Some("raw text with a tab or line break")
+    } else if ends_line && text.ends_with('\r') {
+        Some("a line ending in `\\r`, which reads back as a CRLF ending")
+    } else {
+        None
+    }
+}
+
+/// Returns the unwritable reason if a `Cell::Invalid` reads back as `null` or breaks TSV framing.
+pub(crate) fn bad_invalid_reason(text: &str, ends_line: bool) -> Option<&'static str> {
+    if text.trim_matches(' ') == NULL {
+        Some("invalid text `null`, which reads back as null")
+    } else {
+        bad_raw_reason(text, ends_line)
+    }
+}
+
 /// Refuses lists that cannot be written: empty, a single `null` (reads back as
 /// a null cell), a single empty invalid item (reads back as invalid), or a
 /// single invalid `"null"` item (reads back as `null`).

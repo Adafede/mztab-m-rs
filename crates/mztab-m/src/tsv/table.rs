@@ -5,7 +5,7 @@ mod row;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-pub(crate) use row::{TableRow, row};
+pub(crate) use row::{TableRow, row, u32_of};
 
 use super::typing::{self, Cx, RawCell};
 use crate::diag::code::Code;

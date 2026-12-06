@@ -4,12 +4,14 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use super::emit::{parse_positive_int, read_colunit_item, read_meta_field};
+use super::meta_values::{read_colunit_item, read_meta_field};
+use super::number::parse_positive_int;
 use super::{ReadCx, items, shape_error, unknown_keys};
 use crate::diag::code::Code;
 use crate::diag::finding::Detail;
 use crate::diag::location::Path;
-use crate::json::schema::{Element, Item, METADATA, Shape};
+use crate::id::Ix;
+use crate::json::schema::{Element, ElementProp, Item, METADATA, Shape};
 use crate::json::value::{Node, Value};
 use crate::model::metadata::Metadata;
 
@@ -130,7 +132,7 @@ fn read_element(
             known.push(json);
             if let Some(value) = object.get(json).filter(|n| !n.is_null()) {
                 let there = here.clone().key(json);
-                read_meta_field(value, shape, elem_key.resolve(id, None), &there, meta, cx);
+                read_meta_field(value, shape, elem_key.resolve(id), &there, meta, cx);
             }
         }
         read_element_props(element, id, object, &here, &mut known, meta, cx);
@@ -154,28 +156,33 @@ fn read_element_props(
     meta: &mut Metadata<'static>,
     cx: &mut ReadCx,
 ) {
-    for &(json, elem_key, shape) in element.props {
+    for &(json, prop) in element.props {
         known.push(json);
         let Some(value) = object.get(json).filter(|n| !n.is_null()) else {
             continue;
         };
         let there = here.clone().key(json);
-        match shape {
-            Shape::Indexed => {
+        match prop {
+            ElementProp::IndexedParams(key) => {
                 read_indexed_array(value, &there, meta, cx, |pos| {
-                    elem_key.resolve(elem_id, Some(pos))
+                    key.resolve(elem_id, Ix::from(pos))
                 });
             }
-            Shape::Strings => {
+            ElementProp::IndexedStrings(key) => {
                 for (n, item, place) in items(value, &there, cx) {
                     let pos = nz(n.saturating_add(1));
-                    let key = elem_key.resolve(elem_id, Some(pos));
-                    read_meta_field(item, Shape::Text, key, &place, meta, cx);
+                    read_meta_field(
+                        item,
+                        Shape::Text,
+                        key.resolve(elem_id, Ix::from(pos)),
+                        &place,
+                        meta,
+                        cx,
+                    );
                 }
             }
-            _ => {
-                let key = elem_key.resolve(elem_id, None);
-                read_meta_field(value, shape, key, &there, meta, cx);
+            ElementProp::Scalar(key, shape) => {
+                read_meta_field(value, shape, key.resolve(elem_id), &there, meta, cx);
             }
         }
     }

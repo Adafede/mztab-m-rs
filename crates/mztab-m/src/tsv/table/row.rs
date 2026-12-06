@@ -77,7 +77,7 @@ pub(crate) fn row<'a, R: TableRow<'a>>(
     row
 }
 
-fn u32_of(n: usize) -> u32 {
+pub(crate) fn u32_of(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 

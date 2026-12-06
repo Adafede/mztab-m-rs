@@ -4,7 +4,7 @@
 use core::num::NonZeroU32;
 
 pub(super) use super::schema_tables::{
-    SME_TABLE, SMF_TABLE, SML_TABLE, SNAKE_DIALECT, TABLE_JSON_KEYS, Table,
+    ArrayMeta, SME_TABLE, SMF_TABLE, SML_TABLE, SNAKE_DIALECT, TABLE_JSON_KEYS, Table,
 };
 use crate::id::{
     AssayId, ContactId, CvId, DatabaseId, IdConfidenceMeasureId, InstrumentId, Ix, MsRunId,
@@ -52,7 +52,7 @@ impl RefsKind {
     }
 }
 
-/// The JSON form of a metadata value.
+/// The JSON form of a non-indexed metadata value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shape {
     /// A string.
@@ -69,8 +69,6 @@ pub(super) enum Shape {
     Refs(RefsKind),
     /// An array of `Parameter` objects with `id`s: `name[1]`, `name[2]`, ...
     Indexed,
-    /// An array of strings: `name[1]`, ..., by position.
-    Strings,
     /// An array of `PublicationItem` objects.
     Publication,
 }
@@ -95,9 +93,9 @@ impl IndexedKind {
     }
 }
 
-/// Compile-time metadata element key target (no runtime string parsing).
+/// Compile-time scalar property target on a metadata element (`element[id]-prop`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ElementKey {
+pub(super) enum ScalarKey {
     Publication,
     Uri,
     ExternalStudyUri,
@@ -105,30 +103,20 @@ pub(super) enum ElementKey {
     Contact(ContactKey),
     InstrumentName,
     InstrumentSource,
-    InstrumentAnalyzer,
     InstrumentDetector,
     SampleName,
-    SampleCustom,
-    SampleSpecies,
-    SampleTissue,
-    SampleCellType,
-    SampleDisease,
     SampleDescription,
     Protocol(ProtocolKey),
     SoftwareParam,
-    SoftwareSetting,
     MsRunLocation,
     MsRunInstrumentRef,
     MsRunFormat,
     MsRunIdFormat,
-    MsRunFragmentationMethod,
-    MsRunScanPolarity,
     MsRunHash,
     MsRunHashMethod,
     MsRunParameters,
     MsRunUsiIdentifier,
     AssayName,
-    AssayCustom,
     AssayExternalUri,
     AssaySampleRef,
     AssayMsRunRef,
@@ -140,9 +128,8 @@ pub(super) enum ElementKey {
     Database(DatabaseKey),
 }
 
-impl ElementKey {
-    pub(super) fn resolve(self, id: NonZeroU32, pos: Option<NonZeroU32>) -> MtdKey {
-        let ix = || Ix::from(pos.unwrap_or(NonZeroU32::MIN));
+impl ScalarKey {
+    pub(super) fn resolve(self, id: NonZeroU32) -> MtdKey {
         match self {
             Self::Publication => MtdKey::Publication(PublicationId::from(id)),
             Self::Uri => MtdKey::Uri(Ix::from(id)),
@@ -153,40 +140,22 @@ impl ElementKey {
             Self::InstrumentSource => {
                 MtdKey::Instrument(InstrumentId::from(id), InstrumentKey::Source)
             }
-            Self::InstrumentAnalyzer => {
-                MtdKey::Instrument(InstrumentId::from(id), InstrumentKey::Analyzer(ix()))
-            }
             Self::InstrumentDetector => {
                 MtdKey::Instrument(InstrumentId::from(id), InstrumentKey::Detector)
             }
             Self::SampleName => MtdKey::Sample(SampleId::from(id), SampleKey::Name),
-            Self::SampleCustom => MtdKey::Sample(SampleId::from(id), SampleKey::Custom(ix())),
-            Self::SampleSpecies => MtdKey::Sample(SampleId::from(id), SampleKey::Species(ix())),
-            Self::SampleTissue => MtdKey::Sample(SampleId::from(id), SampleKey::Tissue(ix())),
-            Self::SampleCellType => MtdKey::Sample(SampleId::from(id), SampleKey::CellType(ix())),
-            Self::SampleDisease => MtdKey::Sample(SampleId::from(id), SampleKey::Disease(ix())),
             Self::SampleDescription => MtdKey::Sample(SampleId::from(id), SampleKey::Description),
             Self::Protocol(k) => MtdKey::Protocol(ProtocolId::from(id), k),
             Self::SoftwareParam => MtdKey::Software(SoftwareId::from(id), SoftwareKey::Software),
-            Self::SoftwareSetting => {
-                MtdKey::Software(SoftwareId::from(id), SoftwareKey::Setting(ix()))
-            }
             Self::MsRunLocation => MtdKey::MsRun(MsRunId::from(id), MsRunKey::Location),
             Self::MsRunInstrumentRef => MtdKey::MsRun(MsRunId::from(id), MsRunKey::InstrumentRef),
             Self::MsRunFormat => MtdKey::MsRun(MsRunId::from(id), MsRunKey::Format),
             Self::MsRunIdFormat => MtdKey::MsRun(MsRunId::from(id), MsRunKey::IdFormat),
-            Self::MsRunFragmentationMethod => {
-                MtdKey::MsRun(MsRunId::from(id), MsRunKey::FragmentationMethod(ix()))
-            }
-            Self::MsRunScanPolarity => {
-                MtdKey::MsRun(MsRunId::from(id), MsRunKey::ScanPolarity(ix()))
-            }
             Self::MsRunHash => MtdKey::MsRun(MsRunId::from(id), MsRunKey::Hash),
             Self::MsRunHashMethod => MtdKey::MsRun(MsRunId::from(id), MsRunKey::HashMethod),
             Self::MsRunParameters => MtdKey::MsRun(MsRunId::from(id), MsRunKey::Parameters),
             Self::MsRunUsiIdentifier => MtdKey::MsRun(MsRunId::from(id), MsRunKey::UsiIdentifier),
             Self::AssayName => MtdKey::Assay(AssayId::from(id), AssayKey::Name),
-            Self::AssayCustom => MtdKey::Assay(AssayId::from(id), AssayKey::Custom(ix())),
             Self::AssayExternalUri => MtdKey::Assay(AssayId::from(id), AssayKey::ExternalUri),
             Self::AssaySampleRef => MtdKey::Assay(AssayId::from(id), AssayKey::SampleRef),
             Self::AssayMsRunRef => MtdKey::Assay(AssayId::from(id), AssayKey::MsRunRef),
@@ -202,8 +171,59 @@ impl ElementKey {
     }
 }
 
-/// A property of a metadata element: JSON name, target key, form.
-pub(super) type Prop = (&'static str, ElementKey, Shape);
+/// Compile-time sub-indexed property target on a metadata element (`element[id]-sub[pos]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum IndexedPropKey {
+    InstrumentAnalyzer,
+    SampleCustom,
+    SampleSpecies,
+    SampleTissue,
+    SampleCellType,
+    SampleDisease,
+    SoftwareSetting,
+    MsRunFragmentationMethod,
+    MsRunScanPolarity,
+    AssayCustom,
+}
+
+impl IndexedPropKey {
+    pub(super) fn resolve(self, id: NonZeroU32, pos: Ix) -> MtdKey {
+        match self {
+            Self::InstrumentAnalyzer => {
+                MtdKey::Instrument(InstrumentId::from(id), InstrumentKey::Analyzer(pos))
+            }
+            Self::SampleCustom => MtdKey::Sample(SampleId::from(id), SampleKey::Custom(pos)),
+            Self::SampleSpecies => MtdKey::Sample(SampleId::from(id), SampleKey::Species(pos)),
+            Self::SampleTissue => MtdKey::Sample(SampleId::from(id), SampleKey::Tissue(pos)),
+            Self::SampleCellType => MtdKey::Sample(SampleId::from(id), SampleKey::CellType(pos)),
+            Self::SampleDisease => MtdKey::Sample(SampleId::from(id), SampleKey::Disease(pos)),
+            Self::SoftwareSetting => {
+                MtdKey::Software(SoftwareId::from(id), SoftwareKey::Setting(pos))
+            }
+            Self::MsRunFragmentationMethod => {
+                MtdKey::MsRun(MsRunId::from(id), MsRunKey::FragmentationMethod(pos))
+            }
+            Self::MsRunScanPolarity => {
+                MtdKey::MsRun(MsRunId::from(id), MsRunKey::ScanPolarity(pos))
+            }
+            Self::AssayCustom => MtdKey::Assay(AssayId::from(id), AssayKey::Custom(pos)),
+        }
+    }
+}
+
+/// Property shape paired with its matching typed key constructor.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum ElementProp {
+    /// Scalar (non-sub-indexed) property.
+    Scalar(ScalarKey, Shape),
+    /// Sub-indexed `Parameter` array (`element[id]-sub[pos]`), keyed by `id` or position.
+    IndexedParams(IndexedPropKey),
+    /// Sub-indexed string array (`element[id]-sub[pos]`), keyed by 1-based array position.
+    IndexedStrings(IndexedPropKey),
+}
+
+/// A property of a metadata element: JSON name and typed field mapping.
+pub(super) type Prop = (&'static str, ElementProp);
 
 /// A metadata element `name[n]`: its JSON array, its TSV element name,
 /// the property that holds the bare `name[n]` value (if any), and its props.
@@ -211,7 +231,7 @@ pub(super) type Prop = (&'static str, ElementKey, Shape);
 pub(super) struct Element {
     pub(super) json: &'static str,
     pub(super) tsv: &'static str,
-    pub(super) value: Option<(&'static str, ElementKey, Shape)>,
+    pub(super) value: Option<(&'static str, ScalarKey, Shape)>,
     pub(super) props: &'static [Prop],
 }
 
@@ -238,7 +258,7 @@ impl Item {
     }
 }
 
-use Shape::{Indexed, Param, Params, Publication, Ref, Refs, Strings, Text, TextOrParam};
+use Shape::{Param, Params, Publication, Ref, Refs, Text, TextOrParam};
 
 pub(super) const METADATA: &[Item] = &[
     Item::Field("mzTab-version", MtdKey::Version, Text),
@@ -251,32 +271,40 @@ pub(super) const METADATA: &[Item] = &[
         tsv: "contact",
         value: None,
         props: &[
-            ("name", ElementKey::Contact(ContactKey::Name), Text),
+            (
+                "name",
+                ElementProp::Scalar(ScalarKey::Contact(ContactKey::Name), Text),
+            ),
             (
                 "affiliation",
-                ElementKey::Contact(ContactKey::Affiliation),
-                Text,
+                ElementProp::Scalar(ScalarKey::Contact(ContactKey::Affiliation), Text),
             ),
-            ("email", ElementKey::Contact(ContactKey::Email), Text),
-            ("orcid", ElementKey::Contact(ContactKey::Orcid), Text),
+            (
+                "email",
+                ElementProp::Scalar(ScalarKey::Contact(ContactKey::Email), Text),
+            ),
+            (
+                "orcid",
+                ElementProp::Scalar(ScalarKey::Contact(ContactKey::Orcid), Text),
+            ),
         ],
     }),
     Item::Element(Element {
         json: "publication",
         tsv: "publication",
-        value: Some(("publication_items", ElementKey::Publication, Publication)),
+        value: Some(("publication_items", ScalarKey::Publication, Publication)),
         props: &[],
     }),
     Item::Element(Element {
         json: "uri",
         tsv: "uri",
-        value: Some(("value", ElementKey::Uri, Text)),
+        value: Some(("value", ScalarKey::Uri, Text)),
         props: &[],
     }),
     Item::Element(Element {
         json: "external_study_uri",
         tsv: "external_study_uri",
-        value: Some(("value", ElementKey::ExternalStudyUri, Text)),
+        value: Some(("value", ScalarKey::ExternalStudyUri, Text)),
         props: &[],
     }),
     Item::Element(Element {
@@ -284,24 +312,54 @@ pub(super) const METADATA: &[Item] = &[
         tsv: "instrument",
         value: None,
         props: &[
-            ("name", ElementKey::InstrumentName, Param),
-            ("source", ElementKey::InstrumentSource, Param),
-            ("analyzer", ElementKey::InstrumentAnalyzer, Indexed),
-            ("detector", ElementKey::InstrumentDetector, Param),
+            (
+                "name",
+                ElementProp::Scalar(ScalarKey::InstrumentName, Param),
+            ),
+            (
+                "source",
+                ElementProp::Scalar(ScalarKey::InstrumentSource, Param),
+            ),
+            (
+                "analyzer",
+                ElementProp::IndexedParams(IndexedPropKey::InstrumentAnalyzer),
+            ),
+            (
+                "detector",
+                ElementProp::Scalar(ScalarKey::InstrumentDetector, Param),
+            ),
         ],
     }),
     Item::Field("quantification_method", MtdKey::QuantificationMethod, Param),
     Item::Element(Element {
         json: "sample",
         tsv: "sample",
-        value: Some(("name", ElementKey::SampleName, Text)),
+        value: Some(("name", ScalarKey::SampleName, Text)),
         props: &[
-            ("custom", ElementKey::SampleCustom, Indexed),
-            ("species", ElementKey::SampleSpecies, Indexed),
-            ("tissue", ElementKey::SampleTissue, Indexed),
-            ("cell_type", ElementKey::SampleCellType, Indexed),
-            ("disease", ElementKey::SampleDisease, Indexed),
-            ("description", ElementKey::SampleDescription, Text),
+            (
+                "custom",
+                ElementProp::IndexedParams(IndexedPropKey::SampleCustom),
+            ),
+            (
+                "species",
+                ElementProp::IndexedParams(IndexedPropKey::SampleSpecies),
+            ),
+            (
+                "tissue",
+                ElementProp::IndexedParams(IndexedPropKey::SampleTissue),
+            ),
+            (
+                "cell_type",
+                ElementProp::IndexedParams(IndexedPropKey::SampleCellType),
+            ),
+            (
+                "disease",
+                ElementProp::IndexedParams(IndexedPropKey::SampleDisease),
+            ),
+            (
+                "description",
+                ElementProp::Scalar(ScalarKey::SampleDescription, Text),
+            ),
         ],
     }),
     Item::Element(Element {
@@ -309,31 +367,38 @@ pub(super) const METADATA: &[Item] = &[
         tsv: "protocol",
         value: None,
         props: &[
-            ("name", ElementKey::Protocol(ProtocolKey::Name), Text),
-            ("type", ElementKey::Protocol(ProtocolKey::Type), Param),
+            (
+                "name",
+                ElementProp::Scalar(ScalarKey::Protocol(ProtocolKey::Name), Text),
+            ),
+            (
+                "type",
+                ElementProp::Scalar(ScalarKey::Protocol(ProtocolKey::Type), Param),
+            ),
             (
                 "description",
-                ElementKey::Protocol(ProtocolKey::Description),
-                Text,
+                ElementProp::Scalar(ScalarKey::Protocol(ProtocolKey::Description), Text),
             ),
             (
                 "parameters",
-                ElementKey::Protocol(ProtocolKey::Parameters),
-                Params,
+                ElementProp::Scalar(ScalarKey::Protocol(ProtocolKey::Parameters), Params),
             ),
         ],
     }),
     Item::Element(Element {
         json: "sample_processing",
         tsv: "sample_processing",
-        value: Some(("sample_processing", ElementKey::SampleProcessing, Params)),
+        value: Some(("sample_processing", ScalarKey::SampleProcessing, Params)),
         props: &[],
     }),
     Item::Element(Element {
         json: "software",
         tsv: "software",
-        value: Some(("parameter", ElementKey::SoftwareParam, Param)),
-        props: &[("setting", ElementKey::SoftwareSetting, Strings)],
+        value: Some(("parameter", ScalarKey::SoftwareParam, Param)),
+        props: &[(
+            "setting",
+            ElementProp::IndexedStrings(IndexedPropKey::SoftwareSetting),
+        )],
     }),
     Item::Indexed(
         "derivatization_agent",
@@ -345,49 +410,71 @@ pub(super) const METADATA: &[Item] = &[
         tsv: "ms_run",
         value: None,
         props: &[
-            ("location", ElementKey::MsRunLocation, Text),
+            (
+                "location",
+                ElementProp::Scalar(ScalarKey::MsRunLocation, Text),
+            ),
             (
                 "instrument_ref",
-                ElementKey::MsRunInstrumentRef,
-                Ref(RefKind::Instrument),
+                ElementProp::Scalar(ScalarKey::MsRunInstrumentRef, Ref(RefKind::Instrument)),
             ),
-            ("format", ElementKey::MsRunFormat, Param),
-            ("id_format", ElementKey::MsRunIdFormat, Param),
+            ("format", ElementProp::Scalar(ScalarKey::MsRunFormat, Param)),
+            (
+                "id_format",
+                ElementProp::Scalar(ScalarKey::MsRunIdFormat, Param),
+            ),
             (
                 "fragmentation_method",
-                ElementKey::MsRunFragmentationMethod,
-                Indexed,
+                ElementProp::IndexedParams(IndexedPropKey::MsRunFragmentationMethod),
             ),
-            ("scan_polarity", ElementKey::MsRunScanPolarity, Indexed),
-            ("hash", ElementKey::MsRunHash, Text),
-            ("hash_method", ElementKey::MsRunHashMethod, Param),
-            ("parameters", ElementKey::MsRunParameters, Params),
-            ("usi_identifier", ElementKey::MsRunUsiIdentifier, Text),
+            (
+                "scan_polarity",
+                ElementProp::IndexedParams(IndexedPropKey::MsRunScanPolarity),
+            ),
+            ("hash", ElementProp::Scalar(ScalarKey::MsRunHash, Text)),
+            (
+                "hash_method",
+                ElementProp::Scalar(ScalarKey::MsRunHashMethod, Param),
+            ),
+            (
+                "parameters",
+                ElementProp::Scalar(ScalarKey::MsRunParameters, Params),
+            ),
+            (
+                "usi_identifier",
+                ElementProp::Scalar(ScalarKey::MsRunUsiIdentifier, Text),
+            ),
         ],
     }),
     Item::Element(Element {
         json: "assay",
         tsv: "assay",
-        value: Some(("name", ElementKey::AssayName, Text)),
+        value: Some(("name", ScalarKey::AssayName, Text)),
         props: &[
-            ("custom", ElementKey::AssayCustom, Indexed),
-            ("external_uri", ElementKey::AssayExternalUri, Text),
+            (
+                "custom",
+                ElementProp::IndexedParams(IndexedPropKey::AssayCustom),
+            ),
+            (
+                "external_uri",
+                ElementProp::Scalar(ScalarKey::AssayExternalUri, Text),
+            ),
             (
                 "sample_ref",
-                ElementKey::AssaySampleRef,
-                Ref(RefKind::Sample),
+                ElementProp::Scalar(ScalarKey::AssaySampleRef, Ref(RefKind::Sample)),
             ),
             (
                 "ms_run_ref",
-                ElementKey::AssayMsRunRef,
-                Refs(RefsKind::MsRun),
+                ElementProp::Scalar(ScalarKey::AssayMsRunRef, Refs(RefsKind::MsRun)),
             ),
             (
                 "protocol_refs",
-                ElementKey::AssayProtocolRefs,
-                Refs(RefsKind::Protocol),
+                ElementProp::Scalar(ScalarKey::AssayProtocolRefs, Refs(RefsKind::Protocol)),
             ),
-            ("parameters", ElementKey::AssayParameters, Params),
+            (
+                "parameters",
+                ElementProp::Scalar(ScalarKey::AssayParameters, Params),
+            ),
         ],
     }),
     Item::Element(Element {
@@ -395,34 +482,44 @@ pub(super) const METADATA: &[Item] = &[
         tsv: "study_variable_group",
         value: Some((
             "name",
-            ElementKey::StudyVariableGroup(StudyVariableGroupKey::Group),
+            ScalarKey::StudyVariableGroup(StudyVariableGroupKey::Group),
             Param,
         )),
         props: &[
             (
                 "description",
-                ElementKey::StudyVariableGroup(StudyVariableGroupKey::Description),
-                Text,
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariableGroup(StudyVariableGroupKey::Description),
+                    Text,
+                ),
             ),
             (
                 "type",
-                ElementKey::StudyVariableGroup(StudyVariableGroupKey::Type),
-                Param,
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariableGroup(StudyVariableGroupKey::Type),
+                    Param,
+                ),
             ),
             (
                 "datatype",
-                ElementKey::StudyVariableGroup(StudyVariableGroupKey::Datatype),
-                Text,
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariableGroup(StudyVariableGroupKey::Datatype),
+                    Text,
+                ),
             ),
             (
                 "unit",
-                ElementKey::StudyVariableGroup(StudyVariableGroupKey::Unit),
-                Param,
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariableGroup(StudyVariableGroupKey::Unit),
+                    Param,
+                ),
             ),
             (
                 "study_variable_refs",
-                ElementKey::StudyVariableGroup(StudyVariableGroupKey::StudyVariableRefs),
-                Refs(RefsKind::StudyVariable),
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariableGroup(StudyVariableGroupKey::StudyVariableRefs),
+                    Refs(RefsKind::StudyVariable),
+                ),
             ),
         ],
     }),
@@ -431,39 +528,48 @@ pub(super) const METADATA: &[Item] = &[
         tsv: "study_variable",
         value: Some((
             "name",
-            ElementKey::StudyVariable(StudyVariableKey::Name),
+            ScalarKey::StudyVariable(StudyVariableKey::Name),
             TextOrParam,
         )),
         props: &[
             (
                 "assay_refs",
-                ElementKey::StudyVariable(StudyVariableKey::AssayRefs),
-                Refs(RefsKind::Assay),
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariable(StudyVariableKey::AssayRefs),
+                    Refs(RefsKind::Assay),
+                ),
             ),
             (
                 "ms_run_refs",
-                ElementKey::StudyVariable(StudyVariableKey::MsRunRefs),
-                Refs(RefsKind::MsRun),
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariable(StudyVariableKey::MsRunRefs),
+                    Refs(RefsKind::MsRun),
+                ),
             ),
             (
                 "description",
-                ElementKey::StudyVariable(StudyVariableKey::Description),
-                Text,
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariable(StudyVariableKey::Description),
+                    Text,
+                ),
             ),
             (
                 "average_function",
-                ElementKey::StudyVariable(StudyVariableKey::AverageFunction),
-                Param,
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariable(StudyVariableKey::AverageFunction),
+                    Param,
+                ),
             ),
             (
                 "variation_function",
-                ElementKey::StudyVariable(StudyVariableKey::VariationFunction),
-                Param,
+                ElementProp::Scalar(
+                    ScalarKey::StudyVariable(StudyVariableKey::VariationFunction),
+                    Param,
+                ),
             ),
             (
                 "factors",
-                ElementKey::StudyVariable(StudyVariableKey::Factors),
-                Params,
+                ElementProp::Scalar(ScalarKey::StudyVariable(StudyVariableKey::Factors), Params),
             ),
         ],
     }),
@@ -473,10 +579,19 @@ pub(super) const METADATA: &[Item] = &[
         tsv: "cv",
         value: None,
         props: &[
-            ("label", ElementKey::Cv(CvKey::Label), Text),
-            ("full_name", ElementKey::Cv(CvKey::FullName), Text),
-            ("version", ElementKey::Cv(CvKey::Version), Text),
-            ("uri", ElementKey::Cv(CvKey::Uri), Text),
+            (
+                "label",
+                ElementProp::Scalar(ScalarKey::Cv(CvKey::Label), Text),
+            ),
+            (
+                "full_name",
+                ElementProp::Scalar(ScalarKey::Cv(CvKey::FullName), Text),
+            ),
+            (
+                "version",
+                ElementProp::Scalar(ScalarKey::Cv(CvKey::Version), Text),
+            ),
+            ("uri", ElementProp::Scalar(ScalarKey::Cv(CvKey::Uri), Text)),
         ],
     }),
     Item::Field(
@@ -497,11 +612,20 @@ pub(super) const METADATA: &[Item] = &[
     Item::Element(Element {
         json: "database",
         tsv: "database",
-        value: Some(("param", ElementKey::Database(DatabaseKey::Database), Param)),
+        value: Some(("param", ScalarKey::Database(DatabaseKey::Database), Param)),
         props: &[
-            ("prefix", ElementKey::Database(DatabaseKey::Prefix), Text),
-            ("version", ElementKey::Database(DatabaseKey::Version), Text),
-            ("uri", ElementKey::Database(DatabaseKey::Uri), Text),
+            (
+                "prefix",
+                ElementProp::Scalar(ScalarKey::Database(DatabaseKey::Prefix), Text),
+            ),
+            (
+                "version",
+                ElementProp::Scalar(ScalarKey::Database(DatabaseKey::Version), Text),
+            ),
+            (
+                "uri",
+                ElementProp::Scalar(ScalarKey::Database(DatabaseKey::Uri), Text),
+            ),
         ],
     }),
     Item::Indexed(

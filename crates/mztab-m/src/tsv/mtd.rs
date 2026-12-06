@@ -1,12 +1,12 @@
 //! Typing metadata cell values according to their key's [`ValueKind`].
 
-use super::typing::{Cx, RawCell, Spaces, list, param, reference, text, text_after_colon, typed};
+use super::typing::{Cx, RawCell, Spaces, list, param, publication_item, reference, text, typed};
 use crate::diag::code::Code;
 use crate::diag::finding::Detail;
 use crate::meta::key::ValueKind;
 use crate::model::colunit::{ColUnit, ColUnitError};
 use crate::model::meta_value::MtdValue;
-use crate::vocab::field::{Datatype, PublicationItem, PublicationItemError};
+use crate::vocab::field::Datatype;
 use crate::vocab::profile::Profile;
 use crate::vocab::version::Version;
 
@@ -39,22 +39,7 @@ pub(crate) fn mtd_value<'a>(cx: &mut Cx<'_>, kind: ValueKind, raw: RawCell<'a>) 
         ValueKind::Text => MtdValue::Text(text(cx, raw)),
         ValueKind::Param => MtdValue::Param(param(cx, raw)),
         ValueKind::ParamList => MtdValue::ParamList(list(cx, raw, true, param)),
-        ValueKind::Publication => MtdValue::Publication(list(cx, raw, false, |cx, item| {
-            typed(
-                cx,
-                item,
-                Spaces::Trim,
-                PublicationItem::parse,
-                |e| match e {
-                    PublicationItemError::Qualifier => (
-                        Code::ValueSyntax,
-                        0,
-                        Detail::Expected("`pubmed:`, `doi:` or `uri:` followed by an accession"),
-                    ),
-                    PublicationItemError::Accession(t) => text_after_colon(item, t),
-                },
-            )
-        })),
+        ValueKind::Publication => MtdValue::Publication(list(cx, raw, false, publication_item)),
         ValueKind::InstrumentRef => MtdValue::InstrumentRef(reference(cx, raw, "`instrument[n]`")),
         ValueKind::SampleRef => MtdValue::SampleRef(reference(cx, raw, "`sample[n]`")),
         ValueKind::MsRunRefs => MtdValue::MsRunRefs(list(cx, raw, false, |cx, item| {
