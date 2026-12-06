@@ -465,5 +465,16 @@ mod tests {
             inserted.into_iter().collect::<Vec<_>>(),
             [(ix(1), 11), (ix(3), 3)]
         );
+        let mut try_map = IndexMap::new();
+        assert_eq!(try_map.try_insert(ix(2), 20), Ok(()));
+        assert_eq!(try_map.try_insert(ix(1), 10), Ok(()));
+        assert_eq!(try_map.try_insert(ix(1), 99), Err(()));
+        assert_eq!(
+            try_map.keys().map(Ix::get).collect::<Vec<_>>(),
+            [1, 2],
+            "descending try_insert keeps sorted order"
+        );
+        assert_eq!(try_map.get(ix(1)), Some(&10));
+        assert_eq!(try_map.get(ix(2)), Some(&20));
     }
 }

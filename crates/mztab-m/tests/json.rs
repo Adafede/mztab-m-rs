@@ -3388,15 +3388,11 @@ fn json_writer_covers_invalid_colunit_smf_abundance_and_raw_errors() {
         .metadata
         .unknown
         .push((Raw::new("a\tb"), Raw::new("v")));
-    assert_model_unwritable(&bad_meta_key);
-
     let mut bad_meta_val = MzTab::default();
     bad_meta_val
         .metadata
         .unknown
         .push((Raw::new("k"), Raw::new("a\tb")));
-    assert_model_unwritable(&bad_meta_val);
-
     let bad_hdr_raw = MzTab {
         smf: Some(Table {
             header: Header {
@@ -3409,8 +3405,6 @@ fn json_writer_covers_invalid_colunit_smf_abundance_and_raw_errors() {
         }),
         ..MzTab::default()
     };
-    assert_model_unwritable(&bad_hdr_raw);
-
     let bad_extra_raw = MzTab {
         smf: Some(Table {
             header: Header {
@@ -3435,7 +3429,18 @@ fn json_writer_covers_invalid_colunit_smf_abundance_and_raw_errors() {
         }),
         ..MzTab::default()
     };
-    assert_model_unwritable(&bad_extra_raw);
+    for bad in [&bad_meta_key, &bad_meta_val, &bad_hdr_raw, &bad_extra_raw] {
+        assert!(
+            matches!(
+                json::to_string(bad),
+                Err(mztab_m::WriteError::Unwritable {
+                    reason: "raw text with a tab or line break",
+                    ..
+                })
+            ),
+            "expected tab/line-break Unwritable error for {bad:?}"
+        );
+    }
 }
 
 #[test]
@@ -3462,5 +3467,28 @@ fn json_bad_row_strings_emit_json_text_in_typed_cells() {
             .any(|f| f.code == Code::JsonShape),
         "expected JsonShape in {:?}",
         bad_charge.findings
+    );
+
+    let str_decimal_list = json::parse(
+        r#"{"smallMoleculeSummary":[{"sml_id":1,"theoretical_neutral_mass":["100.5"]}]}"#,
+    );
+    assert!(
+        str_decimal_list.findings.is_empty(),
+        "string element in decimal list decodes cleanly: {:?}",
+        str_decimal_list.findings
+    );
+    let masses = str_decimal_list
+        .mztab
+        .sml
+        .as_ref()
+        .and_then(|t| t.rows.first())
+        .and_then(|r| r.theoretical_neutral_mass.value())
+        .expect("mass list");
+    assert_eq!(
+        masses
+            .iter()
+            .map(|c| c.value().map(mztab_m::Decimal::as_str))
+            .collect::<Vec<_>>(),
+        [Some("100.5")]
     );
 }

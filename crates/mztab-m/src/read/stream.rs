@@ -60,9 +60,7 @@ impl StreamReader {
                 let (text, ending) = strip_ending(&line, true);
                 self.typer.line(text, ending, on);
                 line.clear();
-                if line.capacity() > MAX_PENDING_CAPACITY {
-                    line.shrink_to(MAX_PENDING_CAPACITY);
-                }
+                line.shrink_to(MAX_PENDING_CAPACITY);
                 self.pending = line;
             }
         }

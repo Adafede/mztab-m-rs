@@ -82,7 +82,7 @@ fn run_validate(parsed: &Parsed<'_>, opts: &ValidateOpts, io: &mut dyn Io) -> Re
 }
 
 fn append_json_newline(text: &mut String, format: Format) {
-    if format == Format::Json && !text.ends_with('\n') {
+    if format == Format::Json {
         text.push('\n');
     }
 }

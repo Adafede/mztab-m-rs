@@ -214,3 +214,43 @@ fn infer_columns<'a>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::{ColKind, count_slots};
+
+    #[test]
+    fn count_slots_totals_and_flags() {
+        assert_eq!(count_slots(&[ColKind::Stable("sml_id")]), (0, 0, 0, false));
+        let kinds = [
+            ColKind::Array {
+                array_idx: 0,
+                json_key: "a",
+                pos: 1,
+            },
+            ColKind::Array {
+                array_idx: 0,
+                json_key: "a",
+                pos: 2,
+            },
+            ColKind::Opt("x"),
+            ColKind::Opt("y"),
+            ColKind::InvalidOpt("bad1"),
+            ColKind::InvalidOpt("bad2"),
+            ColKind::DupArray {
+                array_idx: 0,
+                json_key: "a",
+                pos: 1,
+            },
+            ColKind::DupArray {
+                array_idx: 0,
+                json_key: "a",
+                pos: 2,
+            },
+        ];
+        assert_eq!(count_slots(&kinds), (2, 2, 4, true));
+    }
+}

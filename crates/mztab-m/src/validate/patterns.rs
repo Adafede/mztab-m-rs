@@ -323,6 +323,8 @@ mod tests {
             ("time", "09:45:30Z", Some(true)),
             ("time", "25:00:00", Some(false)),
             ("dateTime", "2025-03-14T09:45:30Z", Some(true)),
+            ("dateTime", "2025-03-14Tbad", Some(false)),
+            ("dateTime", "badT12:00:00Z", Some(false)),
             ("dateTime", "2025-03-14 09:45:30", Some(false)),
             ("anyURI", "https://example.org/a", Some(true)),
             ("anyURI", "not a uri", Some(false)),
@@ -353,6 +355,10 @@ mod tests {
         assert!(!is_uri("http://example.org:abc/path"));
         assert!(!is_uri("http://example.org/a[1]"));
         assert!(!is_uri("http://[::1/path"));
+        assert!(!is_uri("http://[]/path"));
+        assert!(!is_uri("http://[::1 bad]/path"));
+        assert!(!is_uri("http://[::1]:abc/path"));
+        assert!(!is_uri("http://[]:80/path"));
         assert!(is_email("a@example.org"));
         assert!(!is_email("a@b..c"));
         assert!(!is_email("a@-b.c"));

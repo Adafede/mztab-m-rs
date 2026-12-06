@@ -408,14 +408,16 @@ fn xor_subsumption_and_opt_cv_column_prefix_cases() {
         "subsumed XOR branch in database_must must not emit CvRuleXor: {f_sub:?}"
     );
 
-    // 2. opt_global_cv_score_mean / opt_global_cv__foo without prefix:local must NOT emit CvUndeclared.
+    // 2. opt_global_cv_score_mean / opt_global_cv__foo and malformed colons without valid prefix:local must NOT emit CvUndeclared.
     let opt_plain_cv = BASE.replace(
         "\topt_global_note\n",
-        "\topt_global_note\topt_global_cv_score_mean\topt_global_cv__foo\n",
+        "\topt_global_note\topt_global_cv_score_mean\topt_global_cv__foo\topt_global_cv_:123_x\topt_global_cv_FOO:_y\n",
     );
     let f_opt = validate::semantic(&parse(&opt_plain_cv).mztab, &Config::default(), &Mini);
     assert!(
-        !f_opt.iter().any(|f| f.code == Code::CvUndeclared),
-        "opt_global_cv_score_mean without accession prefix:local must not emit CvUndeclared: {f_opt:?}"
+        !f_opt
+            .iter()
+            .any(|f| matches!(f.code, Code::CvUndeclared | Code::UnknownTerm)),
+        "non-accession opt_global_cv_* headers must not emit CvUndeclared or TermUnknown: {f_opt:?}"
     );
 }

@@ -224,6 +224,11 @@ mod tests {
         for &(input, kind, offset) in cases {
             assert_eq!(fail(input), Some((kind, offset)), "{input:?}");
         }
+        assert_eq!(
+            fail(r#"[MS, MS:1, "a", "unclosed]"#),
+            Some((ParamErrorKind::UnclosedQuote, 16)),
+            "column offset after quoted field keeps +1 separator"
+        );
     }
 
     #[test]

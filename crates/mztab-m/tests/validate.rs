@@ -1122,3 +1122,89 @@ fn sml_null_db_parallel_colunit_and_parsed_edge_cases() {
         "semantic finding without matching header column locates on header (line 2, cell 1): {f_header_fallback:?}"
     );
 }
+
+#[test]
+fn short_row_column_clamp_abundance_section_and_sml_ref_rules() {
+    use mztab_m::{AbundanceColumn, Column, StudyVariableId};
+
+    // Report::text_at clamps column past the end of a short row (`line_len + 1`, cell 4).
+    let short_sme = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "SEH\tSME_ID\tspectra_ref\trank\n",
+        "SME\t1\n",
+    );
+    let f_short = validate::all(short_sme, &Config::default(), &NoTerms);
+    assert!(
+        f_short.iter().any(|f| {
+            f.code == Code::NullValue && f.location == Location::text(3, 6).with_cell(4)
+        }),
+        "missing cell past short SME row clamps to line end + 1 (line 3, col 6, cell 4): {f_short:?}"
+    );
+
+    // Abundance StudyVariable/VariationStudyVariable columns are invalid outside SML.
+    let mut bad_smf_sv = parse(BASE).mztab;
+    if let Some(smf) = &mut bad_smf_sv.smf {
+        smf.header
+            .columns
+            .push(Column::Abundance(AbundanceColumn::StudyVariable(
+                StudyVariableId::new(1).expect("nz"),
+            )));
+    }
+    if let Some(sme) = &mut bad_smf_sv.sme {
+        sme.header
+            .columns
+            .push(Column::Abundance(AbundanceColumn::VariationStudyVariable(
+                StudyVariableId::new(1).expect("nz"),
+            )));
+    }
+    let f_ab_sec = validate::structure(&bad_smf_sv, &Config::default());
+    assert!(
+        f_ab_sec
+            .iter()
+            .filter(|f| f.code == Code::UnknownColumn)
+            .count()
+            >= 2,
+        "StudyVariable abundance columns in SMF/SME emit UnknownColumn: {f_ab_sec:?}"
+    );
+
+    // SML SMF_ID_REFS dangling-reference gating across 2.0, invalid profile, and 2.1 M+S.
+    let no_smf_v20 = concat!(
+        "MTD\tmzTab-version\t2.0.0-M\n",
+        "SMH\tSML_ID\tSMF_ID_REFS\n",
+        "SML\t1\t99\n",
+    );
+    let f_v20 = validate::all(no_smf_v20, &Config::default(), &NoTerms);
+    assert!(
+        f_v20.iter().any(|f| f.code == Code::DanglingReference),
+        "2.0.0-M checks SMF_ID_REFS even without SMF: {f_v20:?}"
+    );
+
+    let no_smf_bad_prof = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "SMH\tSML_ID\tSMF_ID_REFS\n",
+        "SML\t1\t99\n",
+        "SEH\tSME_ID\n",
+        "SME\t1\n",
+    );
+    let f_bad_prof = validate::all(no_smf_bad_prof, &Config::default(), &NoTerms);
+    assert!(
+        f_bad_prof.iter().any(|f| f.code == Code::DanglingReference),
+        "prohibited M+S+E profile still checks SMF_ID_REFS without SMF: {f_bad_prof:?}"
+    );
+
+    let no_smf_ms = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "MTD\tmzTab-profile\tM+S\n",
+        "SMH\tSML_ID\tSMF_ID_REFS\n",
+        "SML\t1\t99\n",
+    );
+    let f_ms = validate::all(no_smf_ms, &Config::default(), &NoTerms);
+    assert!(
+        f_ms.iter().any(|f| f.code == Code::CrossReference),
+        "2.1.0-M M+S forbids non-null SMF_ID_REFS: {f_ms:?}"
+    );
+    assert!(
+        !f_ms.iter().any(|f| f.code == Code::DanglingReference),
+        "2.1.0-M M+S without SMF must not double-report DanglingReference: {f_ms:?}"
+    );
+}

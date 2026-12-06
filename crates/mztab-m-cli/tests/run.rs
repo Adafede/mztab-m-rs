@@ -266,6 +266,10 @@ fn fmt_and_convert() {
     assert_eq!(exec(&mut io, &["fmt", "base.json"]), OK, "JSON stays JSON");
     assert_eq!(io.out, BASE_JSON, "canonical JSON ends with newline");
     let mut io = fake();
+    io.files.insert("empty.mztab".into(), String::new());
+    assert_eq!(exec(&mut io, &["fmt", "empty.mztab"]), OK, "empty TSV fmt");
+    assert_eq!(io.out, "", "empty TSV stays empty without trailing newline");
+    let mut io = fake();
     assert_eq!(
         exec(&mut io, &["fmt", "--check", "base.json"]),
         OK,
