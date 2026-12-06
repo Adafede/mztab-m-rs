@@ -118,6 +118,7 @@ pub(crate) fn bad_raw_reason(text: &str, ends_line: bool) -> Option<&'static str
 }
 
 /// Returns the unwritable reason if a `Cell::Invalid` reads back as `null` or breaks TSV framing.
+#[cfg(feature = "json")]
 pub(crate) fn bad_invalid_reason(text: &str, ends_line: bool) -> Option<&'static str> {
     if text.trim_matches(' ') == NULL {
         Some("invalid text `null`, which reads back as null")
