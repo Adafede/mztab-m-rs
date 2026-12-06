@@ -58,13 +58,14 @@
       "datasourceTemplate": "github-releases"
     },
     {
-      "description": "cargo-binstall pinned in the setup action",
+      "description": "cargo-binstall and cargo-deny pinned in GitHub workflows/actions",
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.github/actions/setup/action\\.yml$/"
+        "/^\\.github/actions/setup/action\\.yml$/",
+        "/^\\.github/workflows/bindings\\.yml$/"
       ],
       "matchStrings": [
-        "tool: (?<depName>cargo-binstall)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+        "tool: (?<depName>cargo-(binstall|deny))@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "datasourceTemplate": "crate"
     }

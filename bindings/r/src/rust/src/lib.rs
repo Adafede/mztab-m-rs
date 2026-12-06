@@ -63,14 +63,26 @@ fn text<'a>(values: impl Iterator<Item = Option<&'a str>>) -> Strings {
         .collect()
 }
 
-/// Integers or NA.
-fn integers(values: impl Iterator<Item = Option<u32>>) -> Integers {
-    values
-        .map(|v| {
-            v.and_then(|n| i32::try_from(n).ok())
-                .map_or_else(Rint::na, Rint::from)
-        })
-        .collect()
+/// Integers, promoting to doubles if any present value exceeds `i32::MAX`.
+fn integers(values: impl Iterator<Item = Option<u32>>) -> Robj {
+    let vals: Vec<Option<u32>> = values.collect();
+    if vals
+        .iter()
+        .all(|v| v.is_none_or(|n| i32::try_from(n).is_ok()))
+    {
+        vals.into_iter()
+            .map(|v| {
+                v.and_then(|n| i32::try_from(n).ok())
+                    .map_or_else(Rint::na, Rint::from)
+            })
+            .collect::<Integers>()
+            .into()
+    } else {
+        vals.into_iter()
+            .map(|v| v.map_or_else(Rfloat::na, |n| Rfloat::from(f64::from(n))))
+            .collect::<Doubles>()
+            .into()
+    }
 }
 
 /// Findings of `text`, as named columns.

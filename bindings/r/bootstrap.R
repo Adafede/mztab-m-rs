@@ -56,6 +56,11 @@ parse_workspace_package <- function(root_lines) {
     if (grepl("^\\s*([A-Za-z0-9_-]+)\\s*=\\s*(.+)$", line, perl = TRUE)) {
       key <- sub("^\\s*([A-Za-z0-9_-]+)\\s*=\\s*.*$", "\\1", line, perl = TRUE)
       val <- trimws(sub("^\\s*[A-Za-z0-9_-]+\\s*=\\s*(.+)$", "\\1", line, perl = TRUE))
+      if ((startsWith(val, "[") && !grepl("\\]\\s*(#.*)?$", val, perl = TRUE)) ||
+          (startsWith(val, '"""') && !grepl('"""\\s*(#.*)?$', substr(val, 4L, nchar(val)), perl = TRUE)) ||
+          (startsWith(val, "'''") && !grepl("'''\\s*(#.*)?$", substr(val, 4L, nchar(val)), perl = TRUE))) {
+        stop("Multiline [workspace.package] values are not supported: ", line, call. = FALSE)
+      }
       vals[[key]] <- val
     }
   }
@@ -111,8 +116,7 @@ build_standalone_manifest <- function(crate_toml, ws_pkg, lint_lines) {
         hdr$section,
         perl = TRUE
       )
-      keep_section <- (!hdr$is_array || hdr$section == "lib") &&
-        (is_kept_table || is_target_non_dev)
+      keep_section <- !hdr$is_array && (is_kept_table || is_target_non_dev)
 
       if (keep_section) {
         state$out <- append_section_header(state$out, line)
@@ -227,9 +231,16 @@ copy_crate <- function(name, repo_root, stage_root, ws_pkg, lint_lines) {
 }
 
 main <- function() {
-  if (file.exists("DESCRIPTION") &&
-      file.exists("../../Cargo.toml") &&
-      dir.exists("../../crates/mztab-m/src")) {
+  env_root <- Sys.getenv("MZTABM_REPO_ROOT", "")
+  if (nzchar(env_root) &&
+      file.exists("DESCRIPTION") &&
+      file.exists(file.path(env_root, "Cargo.toml")) &&
+      dir.exists(file.path(env_root, "crates/mztab-m/src"))) {
+    pkg_dir <- "."
+    repo_root <- env_root
+  } else if (file.exists("DESCRIPTION") &&
+             file.exists("../../Cargo.toml") &&
+             dir.exists("../../crates/mztab-m/src")) {
     pkg_dir <- "."
     repo_root <- "../.."
   } else if (file.exists("bindings/r/DESCRIPTION") &&
@@ -259,6 +270,15 @@ main <- function() {
 
   for (name in c("mztab-m", "mztab-m-obo", "mztab-m-api")) {
     copy_crate(name, repo_root, stage_root, ws_pkg, lint_lines)
+  }
+
+  manifest <- file.path(pkg_dir, "src", "rust", "Cargo.toml")
+  if (file.exists(manifest)) {
+    lines <- readLines(manifest, warn = FALSE)
+    rewritten <- gsub("../../../../crates/", "crates/", lines, fixed = TRUE)
+    if (!identical(lines, rewritten)) {
+      write_lf_lines(rewritten, manifest)
+    }
   }
 
   invisible()

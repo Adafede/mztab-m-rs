@@ -168,14 +168,43 @@ test_that("documents convert both ways", {
 
 test_that("inspect, codes and the spec commit", {
   facts <- inspect(base)
+  expect_equal(
+    names(facts),
+    c(
+      "version", "id", "title", "profile", "tables_profile",
+      "ms_runs", "assays", "study_variables", "samples", "cvs",
+      "sml_rows", "smf_rows", "sme_rows",
+      "reader_findings", "reader_errors"
+    )
+  )
   expect_equal(facts$version, "2.1.0-M")
+  expect_equal(facts$tables_profile, "M+S")
   expect_equal(facts$sml_rows, 2L)
   expect_true(is.na(inspect("MTD\ttitle\tx\n")$sml_rows))
+
+  mse <- "MTD\tmzTab-version\t2.1.0-M\nSMH\tSML_ID\nSML\t1\nSEH\tSME_ID\nSME\t1\n"
+  expect_equal(inspect(mse)$tables_profile, "M+S+E")
+
   table <- codes()
+  expect_equal(names(table), c("code", "layer", "requirement", "summary", "spec"))
   expect_true("MZT-T009" %in% table$code)
   expect_equal(nchar(spec_commit()), 40L)
   expect_equal(spec_version(), "2.1.0-M")
   expect_equal(vocabulary_size("[Term]\nid: MS:1\n"), 1L)
+  expect_error(vocabulary_size(123), "character string")
+})
+
+test_that("zero-row validate schema and error guards are complete", {
+  empty_findings <- validate(base)
+  expect_equal(nrow(empty_findings), 0L)
+  expect_equal(
+    names(empty_findings),
+    c("code", "severity", "layer", "line", "column", "cell", "location", "summary", "detail", "spec")
+  )
+  ragged <- '{"metadata":{"assay":[{"id":1,"name":"a"}]},"smallMoleculeFeature":[{"smf_id":1,"abundance_assay":[1,2]}]}'
+  expect_error(canonical(ragged, format = "json"), "abundance")
+  expect_error(convert(base, "json", lossy = NA), "TRUE or FALSE")
+  expect_error(convert(base, "json", format = "xml"), "unknown format")
 })
 
 test_that("raw bytes, NAs, and empty format are handled strictly", {

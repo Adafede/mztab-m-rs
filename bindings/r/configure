@@ -1,7 +1,14 @@
 #!/bin/sh
 set -eu
 
-target_dir="${CARGO_TARGET_DIR:-./rust/target}"
+if [ -n "${CARGO_TARGET_DIR:-}" ]; then
+    case "$CARGO_TARGET_DIR" in
+        /*) target_dir="$CARGO_TARGET_DIR" ;;
+        *) target_dir="$PWD/$CARGO_TARGET_DIR" ;;
+    esac
+else
+    target_dir="./rust/target"
+fi
 case "$(uname -s)" in
     Darwin)
         sys_libs="-framework CoreFoundation -liconv"

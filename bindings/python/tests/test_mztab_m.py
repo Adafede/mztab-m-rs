@@ -89,6 +89,16 @@ class Convert(unittest.TestCase):
         self.assertEqual(mztab_m.convert(BASE_JSON, "tsv"), BASE)
         self.assertEqual(mztab_m.canonical(BASE), BASE)
         self.assertEqual(mztab_m.canonical(BASE_JSON, format="json"), BASE_JSON.rstrip("\n"))
+        with self.assertRaises(ValueError):
+            mztab_m.convert(BASE, "xml")
+        with self.assertRaises(ValueError):
+            mztab_m.convert(BASE, "json", format="xml")
+        ragged = (
+            '{"metadata":{"assay":[{"id":1,"name":"a"}]},'
+            '"smallMoleculeFeature":[{"smf_id":1,"abundance_assay":[1,2]}]}'
+        )
+        with self.assertRaises(ValueError):
+            mztab_m.canonical(ragged, format="json")
 
     def test_lossy(self):
         unknown = BASE.replace("MTD\ttitle\t", "MTD\tnot-a-key\tx\nMTD\ttitle\t", 1)
@@ -98,18 +108,69 @@ class Convert(unittest.TestCase):
 
 
 class Inspect(unittest.TestCase):
-    def test_facts(self):
+    def test_facts_and_invalid_utf8(self):
         facts = mztab_m.inspect(BASE)
+        expected_keys = {
+            "version",
+            "id",
+            "title",
+            "profile",
+            "tables_profile",
+            "ms_runs",
+            "assays",
+            "study_variables",
+            "samples",
+            "cvs",
+            "sml_rows",
+            "smf_rows",
+            "sme_rows",
+            "reader_findings",
+            "reader_errors",
+        }
+        self.assertEqual(set(facts.keys()), expected_keys)
         self.assertEqual(facts["version"], "2.1.0-M")
+        self.assertEqual(facts["tables_profile"], "M+S+F+E")
         self.assertEqual(facts["sml_rows"], 2)
         self.assertIsNone(mztab_m.inspect("MTD\ttitle\tx\n")["sml_rows"])
 
-    def test_codes_and_constants(self):
+        # Prohibited profile M+S+E is reported explicitly instead of None.
+        mse = "MTD\tmzTab-version\t2.1.0-M\nSMH\tSML_ID\nSML\t1\nSEH\tSME_ID\nSME\t1\n"
+        self.assertEqual(mztab_m.inspect(mse)["tables_profile"], "M+S+E")
+
+        # Raw invalid UTF-8 bytes report MZT-S008 cleanly.
+        utf8_findings = mztab_m.validate(b"MTD\ttitle\t\xff\n", layer="syntax")
+        self.assertEqual([f["code"] for f in utf8_findings], ["MZT-S008"])
+        expected_finding_keys = {
+            "code",
+            "severity",
+            "layer",
+            "line",
+            "column",
+            "cell",
+            "location",
+            "summary",
+            "detail",
+            "spec",
+        }
+        self.assertEqual(set(utf8_findings[0].keys()), expected_finding_keys)
+
+    def test_codes_exports_and_vocabulary(self):
         codes = mztab_m.codes()
+        expected_code_keys = {"code", "layer", "requirement", "summary", "spec"}
+        self.assertEqual(set(codes[0].keys()), expected_code_keys)
         self.assertTrue(any(c["code"] == "MZT-T009" and c["requirement"] == "MUST" for c in codes))
         self.assertEqual(len(mztab_m.SPEC_COMMIT), 40)
         self.assertEqual(mztab_m.SPEC_VERSION, "2.1.0-M")
+        self.assertTrue(mztab_m.__version__)
         self.assertEqual(mztab_m.vocabulary_size("[Term]\nid: MS:1\n"), 1)
+        with self.assertRaises(TypeError):
+            mztab_m.vocabulary_size(b"[Term]\n")
+
+        # Every symbol named in __all__ is importable at runtime (including TypedDicts).
+        ns: dict[str, object] = {}
+        exec("from mztab_m import *", ns)
+        for name in mztab_m.__all__:
+            self.assertIn(name, ns, f"missing runtime export {name}")
 
 
 if __name__ == "__main__":

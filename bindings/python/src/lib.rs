@@ -79,7 +79,7 @@ fn validate<'py>(
         }
     };
     let obo: Vec<&str> = obos.iter().map(String::as_str).collect();
-    let records = mztab_m_api::check(&bytes, format, &obo, &settings);
+    let records = py.detach(|| mztab_m_api::check(&bytes, format, &obo, &settings));
     records
         .iter()
         .map(|r| {
@@ -104,6 +104,7 @@ fn validate<'py>(
 #[pyfunction]
 #[pyo3(signature = (text, to, *, lossy = false, format = None))]
 fn convert(
+    py: Python<'_>,
     text: &Bound<'_, PyAny>,
     to: &str,
     lossy: bool,
@@ -112,16 +113,18 @@ fn convert(
     let bytes = bytes(text)?;
     let from = self::format(format, &bytes)?;
     let to = to.parse::<Format>().map_err(|e| error(&e))?;
-    mztab_m_api::convert(&bytes, from, to, lossy).map_err(|e| error(&e))
+    py.detach(|| mztab_m_api::convert(&bytes, from, to, lossy))
+        .map_err(|e| error(&e))
 }
 
 /// The canonical form of a document, in its own format.
 #[pyfunction]
 #[pyo3(signature = (text, *, format = None))]
-fn canonical(text: &Bound<'_, PyAny>, format: Option<&str>) -> PyResult<String> {
+fn canonical(py: Python<'_>, text: &Bound<'_, PyAny>, format: Option<&str>) -> PyResult<String> {
     let bytes = bytes(text)?;
     let format = self::format(format, &bytes)?;
-    mztab_m_api::convert(&bytes, format, format, false).map_err(|e| error(&e))
+    py.detach(|| mztab_m_api::convert(&bytes, format, format, false))
+        .map_err(|e| error(&e))
 }
 
 /// A summary of a document: version, profile, element counts, rows per
@@ -135,9 +138,12 @@ fn inspect<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let bytes = bytes(text)?;
     let format = self::format(format, &bytes)?;
-    let parsed = mztab_m_api::read_borrowed(&bytes, format);
+    let facts = py.detach(|| {
+        let parsed = mztab_m_api::read_borrowed(&bytes, format);
+        mztab_m_api::facts(&parsed)
+    });
     let d = PyDict::new(py);
-    for (key, fact) in mztab_m_api::facts(&parsed) {
+    for (key, fact) in facts {
         match fact {
             Fact::Text(text) => d.set_item(key, text)?,
             Fact::Count(n) => d.set_item(key, n)?,
@@ -167,8 +173,8 @@ fn codes(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyDict>>> {
 
 /// Checks that an OBO text parses into terms (returns how many).
 #[pyfunction]
-fn vocabulary_size(text: &str) -> usize {
-    mztab_m_api::vocabulary_size(text)
+fn vocabulary_size(py: Python<'_>, text: &str) -> usize {
+    py.detach(|| mztab_m_api::vocabulary_size(text))
 }
 
 /// The `mztab_m._native` extension module.

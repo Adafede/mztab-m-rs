@@ -113,14 +113,14 @@ task_site-serve() {
 build_r_tarball() {
     command -v R >/dev/null || die "R is required for R bindings"
     command -v Rscript >/dev/null || die "Rscript is required for R bindings"
+    local root="$PWD"
     local rstage="$PWD/target/rstage/mztabm"
     local rtar="$PWD/target/rtar"
     mkdir -p "$rtar"
     rm -rf "$PWD/target/rstage" "$rtar"/mztabm_*.tar.gz
     mkdir -p "$rstage"
     (
-        trap 'rm -rf "$PWD/target/rstage" "$PWD/bindings/r/src/rust/crates"' EXIT
-        Rscript bindings/r/bootstrap.R
+        trap 'rm -rf "$root/target/rstage"' EXIT
         COPYFILE_DISABLE=1 tar \
             --exclude='./src/rust/target' \
             --exclude='./src/Makevars' \
@@ -128,6 +128,7 @@ build_r_tarball() {
             --exclude='./src/*.so' \
             --exclude='./src/*.dll' \
             -cf - -C bindings/r . | tar -xf - -C "$rstage"
+        (cd "$rstage" && MZTABM_REPO_ROOT="$root" Rscript bootstrap.R)
         (cd "$rtar" && R CMD build --no-build-vignettes --no-manual "$rstage")
     )
 }
@@ -176,13 +177,17 @@ task_bindings() {
         if [ ! -d "$venv_bin" ] && [ -d "$venv/Scripts" ]; then
             venv_bin="$venv/Scripts"
         fi
+        cargo fmt --manifest-path bindings/python/Cargo.toml -- --check
+        cargo clippy --manifest-path bindings/python/Cargo.toml --all-targets --locked -- -D warnings
         "$venv_bin/python" -m pip install --quiet 'maturin==1.16.0'
-        VIRTUAL_ENV="$venv" "$venv_bin/maturin" build --release --out "$wheels"
+        VIRTUAL_ENV="$venv" "$venv_bin/maturin" build --release --locked --out "$wheels"
         "$venv_bin/python" -m pip install --quiet --force-reinstall "$wheels"/*.whl
         "$venv_bin/python" -m unittest discover -s bindings/python/tests -v
         "$venv_bin/python" -c "import doctest, mztab_m, sys; sys.exit(doctest.testmod(mztab_m).failed)"
     fi
     if [ "$target" = all ] || [ "$target" = r ]; then
+        cargo fmt --manifest-path bindings/r/src/rust/Cargo.toml -- --check
+        cargo clippy --manifest-path bindings/r/src/rust/Cargo.toml --all-targets --locked -- -D warnings
         mkdir -p target/rlib
         build_r_tarball
         CARGO_TARGET_DIR="$PWD/bindings/r/src/rust/target" \

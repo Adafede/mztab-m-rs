@@ -9,7 +9,7 @@ canonical(text, format = NULL)
 \arguments{
 \item{text}{The document (TSV or JSON) as one string or a raw vector.}
 
-\item{format}{`"tsv"`, `"json"`, or `NULL` to detect it.}
+\item{format}{\code{"tsv"}, \code{"json"}, or \code{NULL} to detect it.}
 }
 \value{
 The canonical document, as one string.

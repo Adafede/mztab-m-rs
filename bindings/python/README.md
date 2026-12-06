@@ -1,7 +1,7 @@
 # mztab-m (Python)
 
 **Status: prototype.** Builds from source and passes its tests on macOS
-(arm64) and Linux (`x86_64` in CI); not on PyPI, and Windows is untested.
+(arm64), Linux (`x86_64`), and Windows (`x86_64`) in CI; not on PyPI.
 
 Read, validate, convert and inspect [mzTab-M](https://github.com/HUPO-PSI/mzTab-M)
 metabolomics files, as TSV or JSON, from Python. It is the Rust library
@@ -22,14 +22,14 @@ json_text = mztab_m.convert(text, "json", lossy=True)
 print(mztab_m.inspect(text)["sml_rows"])
 ```
 
-- `validate(text, *, vocabularies=[], layer="semantic", severities={}, format=None)`
+- `validate(text, *, vocabularies=None, layer="semantic", severities=None, format=None)`
   returns a list of dicts (`code`, `severity`, `layer`, `line`, `column`,
   `cell`, `location`, `summary`, `detail`, `spec`).
-- `convert(text, to, *, lossy=False, format=None)`, `canonical(text)`,
-  `inspect(text)`, `codes()`, `vocabulary_size(text)`.
-- `text` may be `str`, `bytes`, or `bytearray`; the format is detected
-  (`{` means JSON) unless `format="tsv"` or `"json"` is given. Invalid
-  argument values raise `ValueError`; wrong argument types raise `TypeError`.
+- `convert(text, to, *, lossy=False, format=None)`, `canonical(text, *, format=None)`,
+  `inspect(text, *, format=None)`, `codes()`, `vocabulary_size(text)`.
+- `text` may be `str`, `bytes`, or `bytearray` (`vocabulary_size` takes `str`);
+  the format is detected (`{` means JSON) unless `format="tsv"` or `"json"` is given.
+  Invalid argument values raise `ValueError`; wrong argument types raise `TypeError`.
 
 Install directly from the repository root with `uv` or `pip` (uses
 [maturin](https://www.maturin.rs) via `pyproject.toml`), or sync the project

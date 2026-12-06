@@ -9,11 +9,15 @@ inspect(text, format = NULL)
 \arguments{
 \item{text}{The document (TSV or JSON) as one string or a raw vector.}
 
-\item{format}{`"tsv"`, `"json"`, or `NULL` to detect it.}
+\item{format}{\code{"tsv"}, \code{"json"}, or \code{NULL} to detect it.}
 }
 \value{
-A named list: version, profiles, element counts, rows per table
-  and the reader's finding counts.
+A named list with 15 entries: character scalars \code{version}, \code{id},
+\code{title}, \code{profile} (\code{NA_character_} when missing), and \code{tables_profile}
+(inferred profile or prohibited combination string); count scalars
+\code{ms_runs}, \code{assays}, \code{study_variables}, \code{samples}, \code{cvs},
+\code{reader_findings}, and \code{reader_errors}; and row counts \code{sml_rows},
+\code{smf_rows}, and \code{sme_rows} (\code{NA_integer_} when a table is absent).
 }
 \description{
 Summarise an mzTab-M document

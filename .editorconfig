@@ -11,5 +11,5 @@ indent_size = 4
 [*.{toml,yml,yaml,json,md}]
 indent_size = 2
 
-[Makefile]
+[{Makefile,Makevars,Makevars.in,Makevars.win}]
 indent_style = tab

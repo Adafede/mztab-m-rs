@@ -15,20 +15,20 @@ validate(
 \arguments{
 \item{text}{The document (TSV or JSON) as one string or a raw vector.}
 
-\item{vocabularies}{OBO texts (such as the contents of `psi-ms.obo`) for
+\item{vocabularies}{OBO texts (such as the contents of \code{psi-ms.obo}) for
 the semantic layer.}
 
-\item{layer}{The last layer to run: `"syntax"`, `"structure"` or
-`"semantic"`.}
+\item{layer}{The last layer to run: \code{"syntax"}, \code{"structure"} or
+\code{"semantic"}.}
 
-\item{severities}{Named character vector: code to `"error"`,
-`"warning"`, `"info"` or `"off"`.}
+\item{severities}{Named character vector: code to \code{"error"},
+\code{"warning"}, \code{"info"} or \code{"off"}.}
 
-\item{format}{`"tsv"`, `"json"`, or `NULL` to detect it.}
+\item{format}{\code{"tsv"}, \code{"json"}, or \code{NULL} to detect it.}
 }
 \value{
-A data frame, one row per finding: `code`, `severity`, `layer`,
-  `line`, `column`, `cell`, `location`, `summary`, `detail`, `spec`.
+A data frame, one row per finding: \code{code}, \code{severity}, \code{layer},
+\code{line}, \code{column}, \code{cell}, \code{location}, \code{summary}, \code{detail}, \code{spec}.
 }
 \description{
 Validate an mzTab-M document

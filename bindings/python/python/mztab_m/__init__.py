@@ -9,7 +9,7 @@ and writer as the `mztab-m` command, in process.
 'MZT-S006'
 """
 
-from typing import TYPE_CHECKING
+from typing import Optional, TypedDict
 
 from ._native import (
     SPEC_COMMIT,
@@ -23,8 +23,51 @@ from ._native import (
     vocabulary_size,
 )
 
-if TYPE_CHECKING:
-    from ._native import CodeInfo, Finding, InspectResult
+
+class Finding(TypedDict):
+    """A single validation diagnostic returned by :func:`validate`."""
+
+    code: str
+    severity: str
+    layer: str
+    line: Optional[int]
+    column: Optional[int]
+    cell: Optional[int]
+    location: str
+    summary: str
+    detail: Optional[str]
+    spec: str
+
+
+class CodeInfo(TypedDict):
+    """Catalog metadata for one diagnostic code returned by :func:`codes`."""
+
+    code: str
+    layer: str
+    requirement: str
+    summary: str
+    spec: str
+
+
+class InspectResult(TypedDict):
+    """Document summary returned by :func:`inspect`."""
+
+    version: Optional[str]
+    id: Optional[str]
+    title: Optional[str]
+    profile: Optional[str]
+    tables_profile: str
+    ms_runs: int
+    assays: int
+    study_variables: int
+    samples: int
+    cvs: int
+    sml_rows: Optional[int]
+    smf_rows: Optional[int]
+    sme_rows: Optional[int]
+    reader_findings: int
+    reader_errors: int
+
 
 __all__ = [
     "SPEC_COMMIT",

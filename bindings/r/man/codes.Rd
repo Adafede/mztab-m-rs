@@ -7,7 +7,7 @@
 codes()
 }
 \value{
-A data frame: `code`, `layer`, `requirement`, `summary`, `spec`.
+A data frame: \code{code}, \code{layer}, \code{requirement}, \code{summary}, \code{spec}.
 }
 \description{
 The finding codes

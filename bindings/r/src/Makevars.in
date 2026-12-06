@@ -1,7 +1,7 @@
 LIBDIR = $(TARGET_DIR)/release
 STATLIB = $(LIBDIR)/libmztabm.a
 
-PKG_LIBS = -L$(LIBDIR) -lmztabm $(SYS_LIBS)
+PKG_LIBS = -L"$(LIBDIR)" -lmztabm $(SYS_LIBS)
 
 .PHONY: all C_clean clean FORCE
 
@@ -14,17 +14,16 @@ $(SHLIB): $(STATLIB)
 $(STATLIB): FORCE
 	rustc --version && cargo --version
 	set -eu; \
-	if [ -f ../../../Cargo.toml ] && [ -f ../../../crates/mztab-m/Cargo.toml ]; then \
+	if [ -f ./rust/crates/mztab-m/Cargo.toml ]; then \
 		:; \
-	elif [ -f ./rust/crates/mztab-m/Cargo.toml ]; then \
-		sed 's|\.\./\.\./\.\./\.\./crates/|crates/|g' ./rust/Cargo.toml > ./rust/Cargo.toml.tmp && \
-		mv ./rust/Cargo.toml.tmp ./rust/Cargo.toml; \
+	elif [ -f ../../../Cargo.toml ] && [ -f ../../../crates/mztab-m/Cargo.toml ]; then \
+		:; \
 	else \
 		printf '%s\n' "error: missing core mztab-m crates; install via devtools::install() / pkgbuild::build(), or run Rscript bootstrap.R in bindings/r/ before R CMD build." >&2; \
 		exit 1; \
 	fi; \
-	env -u CC -u CFLAGS -u CXX -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u AR -u RANLIB \
-		cargo build --lib --release --manifest-path=./rust/Cargo.toml --target-dir "$(TARGET_DIR)"
+	unset CC CFLAGS CXX CXXFLAGS CPPFLAGS LDFLAGS AR RANLIB; \
+	cargo build --lib --release --locked --manifest-path=./rust/Cargo.toml --target-dir "$(TARGET_DIR)"
 
 FORCE:
 

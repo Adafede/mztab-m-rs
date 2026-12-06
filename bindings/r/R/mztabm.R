@@ -90,8 +90,12 @@ canonical <- function(text, format = NULL) {
 #' Summarise an mzTab-M document
 #'
 #' @inheritParams validate
-#' @return A named list: version, profiles, element counts, rows per table
-#'   and the reader's finding counts.
+#' @return A named list with 15 entries: character scalars `version`, `id`,
+#'   `title`, `profile` (`NA_character_` when missing), and `tables_profile`
+#'   (inferred profile or prohibited combination string); count scalars
+#'   `ms_runs`, `assays`, `study_variables`, `samples`, `cvs`,
+#'   `reader_findings`, and `reader_errors`; and row counts `sml_rows`,
+#'   `smf_rows`, and `sme_rows` (`NA_integer_` when a table is absent).
 #' @export
 inspect <- function(text, format = NULL) {
   mztabm_inspect(as_text(text), check_format(format))

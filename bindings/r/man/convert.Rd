@@ -9,12 +9,12 @@ convert(text, to, lossy = FALSE, format = NULL)
 \arguments{
 \item{text}{The document (TSV or JSON) as one string or a raw vector.}
 
-\item{to}{`"tsv"` or `"json"`.}
+\item{to}{\code{"tsv"} or \code{"json"}.}
 
 \item{lossy}{Drop what the specification does not define instead of
 failing.}
 
-\item{format}{`"tsv"`, `"json"`, or `NULL` to detect it.}
+\item{format}{\code{"tsv"}, \code{"json"}, or \code{NULL} to detect it.}
 }
 \value{
 The converted document, as one string.

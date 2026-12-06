@@ -28,7 +28,7 @@ class InspectResult(TypedDict):
     id: Optional[str]
     title: Optional[str]
     profile: Optional[str]
-    tables_profile: Optional[str]
+    tables_profile: str
     ms_runs: int
     assays: int
     study_variables: int

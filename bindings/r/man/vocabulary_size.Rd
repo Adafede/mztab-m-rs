@@ -10,7 +10,7 @@ vocabulary_size(text)
 \item{text}{OBO 1.4 text as one non-NA string.}
 }
 \value{
-The number of unique terms parsed from `text`.
+The number of unique terms parsed from \code{text}.
 }
 \description{
 Count terms in an OBO 1.4 vocabulary
