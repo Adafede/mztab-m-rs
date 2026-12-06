@@ -12,27 +12,17 @@ pub(in crate::validate) fn is_adduct(text: &str) -> bool {
     let Some(mut rest) = rest.strip_prefix('M') else {
         return false;
     };
-    loop {
-        match rest.as_bytes().first() {
-            Some(b'+' | b'-') => {
-                let after = rest.get(1..).unwrap_or_default();
-                let word = after.len()
-                    - after
-                        .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_')
-                        .len();
-                if word == 0 {
-                    return false;
-                }
-                rest = after.get(word..).unwrap_or_default();
-            }
-            Some(b']') => break,
-            _ => return false,
+    while let Some(after) = rest.strip_prefix(['+', '-']) {
+        let next = after.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        if next.len() == after.len() {
+            return false;
         }
+        rest = next;
     }
-    let charge = rest
-        .get(1..)
-        .unwrap_or_default()
-        .trim_start_matches(|c: char| c.is_ascii_digit());
+    let Some(tail) = rest.strip_prefix(']') else {
+        return false;
+    };
+    let charge = tail.trim_start_matches(|c: char| c.is_ascii_digit());
     charge == "+" || charge == "-"
 }
 

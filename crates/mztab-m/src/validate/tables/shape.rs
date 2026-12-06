@@ -9,18 +9,34 @@ use crate::diag::finding::Detail;
 use crate::diag::severity::Severity;
 use crate::id::IdConfidenceMeasureId;
 use crate::model::document::MzTab;
-use crate::model::table::{AbundanceColumn, Column, Header, OptTarget, Table};
+use crate::model::table::{AbundanceColumn, Column, Header, OptTarget, SmeColumn, Table};
 use crate::validate::label;
 use crate::validate::report::{Report, Site};
 use crate::vocab::profile::Profile;
 use crate::vocab::section::TableSection;
 use crate::vocab::version::RuleSet;
 
+const fn id_confidence_rank() -> usize {
+    let mut slice = SmeColumn::ALL;
+    let mut i = 0_usize;
+    while let Some((col, rest)) = slice.split_first() {
+        if matches!(col, SmeColumn::MsLevel) {
+            return i * 10 + 5;
+        }
+        i += 1;
+        slice = rest;
+    }
+    0
+}
+
+const ID_CONFIDENCE_RANK: usize = id_confidence_rank();
+
 /// A header column without its table's stable-column type.
 #[derive(Clone, Copy, Debug)]
 enum Kind {
     /// A stable column, by canonical rank.
     Stable(usize),
+    InvalidStable,
     Abundance(AbundanceColumn),
     IdConfidence(IdConfidenceMeasureId),
     Opt(OptTarget),
@@ -37,8 +53,8 @@ impl Kind {
             Self::Abundance(AbundanceColumn::StudyVariable(_)) => Some(1001),
             Self::Abundance(AbundanceColumn::VariationStudyVariable(_)) => Some(1002),
             // SME: after `ms_level`, before `rank` (field reference order).
-            Self::IdConfidence(_) => Some(155),
-            Self::Opt(_) | Self::Unknown => None,
+            Self::IdConfidence(_) => Some(ID_CONFIDENCE_RANK),
+            Self::InvalidStable | Self::Opt(_) | Self::Unknown => None,
         }
     }
 }
@@ -49,9 +65,10 @@ fn kinds<S: Copy + Ord>(header: &Header<'_, S>, stable: &[S]) -> Vec<Kind> {
         .columns
         .iter()
         .map(|column| match column {
-            Column::Stable(s) => {
-                Kind::Stable(stable.iter().position(|x| x == s).unwrap_or_default() * 10)
-            }
+            Column::Stable(s) => stable
+                .iter()
+                .position(|x| x == s)
+                .map_or(Kind::InvalidStable, |pos| Kind::Stable(pos * 10)),
             Column::Abundance(a) => Kind::Abundance(*a),
             Column::IdConfidence(i) => Kind::IdConfidence(*i),
             Column::Opt(o) => Kind::Opt(o.target),
@@ -176,9 +193,27 @@ fn check_order_and_refs(
     let m = &ctx.mztab.metadata;
     let mut highest = None;
     let mut out_of_order = false;
-    let mut seen_opt = false;
+    let mut first_opt: Option<usize> = None;
     let mut opt_misplaced = false;
     for (i, kind) in header_kinds.iter().enumerate() {
+        let wrong_section = match *kind {
+            Kind::Abundance(AbundanceColumn::Assay(_)) => {
+                !matches!(ctx.section, TableSection::Sml | TableSection::Smf)
+            }
+            Kind::Abundance(
+                AbundanceColumn::StudyVariable(_) | AbundanceColumn::VariationStudyVariable(_),
+            ) => ctx.section != TableSection::Sml,
+            Kind::IdConfidence(_) => ctx.section != TableSection::Sme,
+            Kind::InvalidStable => true,
+            _ => false,
+        };
+        if wrong_section {
+            report.add(
+                Code::UnknownColumn,
+                Site::Column(ctx.section, i),
+                Detail::None,
+            );
+        }
         if let Some(r) = kind.rank() {
             if highest.is_some_and(|h| r < h) && !out_of_order {
                 out_of_order = true;
@@ -189,16 +224,20 @@ fn check_order_and_refs(
                 );
             }
             highest = highest.max(Some(r));
-            if seen_opt && !opt_misplaced {
+            if let Some(opt_at) = first_opt
+                && !opt_misplaced
+            {
                 opt_misplaced = true;
                 report.add(
                     Code::OptColumnPosition,
-                    Site::Column(ctx.section, i),
+                    Site::Column(ctx.section, opt_at),
                     Detail::None,
                 );
             }
         }
-        seen_opt |= matches!(kind, Kind::Opt(_));
+        if matches!(kind, Kind::Opt(_)) {
+            first_opt.get_or_insert(i);
+        }
         let dangling = match *kind {
             Kind::Abundance(AbundanceColumn::Assay(id)) | Kind::Opt(OptTarget::Assay(id)) => {
                 !m.assay.contains_key(id)
@@ -209,7 +248,10 @@ fn check_order_and_refs(
             | Kind::Opt(OptTarget::StudyVariable(id)) => !m.study_variable.contains_key(id),
             Kind::IdConfidence(id) => !m.id_confidence_measure.contains_key(id),
             Kind::Opt(OptTarget::MsRun(id)) => !m.ms_run.contains_key(id),
-            Kind::Opt(OptTarget::Global) | Kind::Stable(_) | Kind::Unknown => false,
+            Kind::Opt(OptTarget::Global)
+            | Kind::Stable(_)
+            | Kind::InvalidStable
+            | Kind::Unknown => false,
         };
         if dangling {
             report.add(

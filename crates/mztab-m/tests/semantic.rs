@@ -362,3 +362,60 @@ fn parameter_study_variable_checks_undeclared_cv_and_obsolete_term() {
         "expected ObsoleteTerm for obsolete term in Parameter study_variable: {findings:?}"
     );
 }
+
+#[test]
+fn xor_subsumption_and_opt_cv_column_prefix_cases() {
+    struct SubsumedDbTerms;
+    impl TermLookup for SubsumedDbTerms {
+        fn covers(&self, prefix: &str) -> bool {
+            prefix == "MS"
+        }
+        fn term(&self, accession: &str) -> Option<Term<'_>> {
+            let name = match accession {
+                "MS:1001011" => "search database details",
+                "MS:1001013" => "database name",
+                "MS:1001015" => "UniProt",
+                _ => return None,
+            };
+            Some(Term {
+                name,
+                obsolete: false,
+                value_type: None,
+                synonyms: &[],
+            })
+        }
+        fn is_descendant(&self, accession: &str, ancestor: &str) -> bool {
+            matches!(
+                (accession, ancestor),
+                ("MS:1001013" | "MS:1001015", "MS:1001011") | ("MS:1001015", "MS:1001013")
+            )
+        }
+    }
+
+    // 1. Subsumed XOR branches (MS:1001013 is_a MS:1001011 in database_must) must NOT emit CvRuleXor.
+    let db_doc = BASE
+        .replace(
+            "MTD\tdatabase[1]\t[MIRIAM, MIR:00100079, HMDB, ]",
+            "MTD\tdatabase[1]\t[MS, MS:1001015, UniProt, ]",
+        )
+        .replace(
+            "MTD\tquantification_method\t[MS, MS:1001834, LC-MS label-free quantitation analysis, ]",
+            "MTD\tquantification_method\t[,, custom, ]",
+        );
+    let f_sub = validate::semantic(&parse(&db_doc).mztab, &Config::default(), &SubsumedDbTerms);
+    assert!(
+        !f_sub.iter().any(|f| f.code == Code::CvRuleXor),
+        "subsumed XOR branch in database_must must not emit CvRuleXor: {f_sub:?}"
+    );
+
+    // 2. opt_global_cv_score_mean / opt_global_cv__foo without prefix:local must NOT emit CvUndeclared.
+    let opt_plain_cv = BASE.replace(
+        "\topt_global_note\n",
+        "\topt_global_note\topt_global_cv_score_mean\topt_global_cv__foo\n",
+    );
+    let f_opt = validate::semantic(&parse(&opt_plain_cv).mztab, &Config::default(), &Mini);
+    assert!(
+        !f_opt.iter().any(|f| f.code == Code::CvUndeclared),
+        "opt_global_cv_score_mean without accession prefix:local must not emit CvUndeclared: {f_opt:?}"
+    );
+}

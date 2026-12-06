@@ -98,7 +98,7 @@ pub(super) fn groups(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
         }
     }
     for n in m.study_variable.keys() {
-        if members.get(&n).copied().unwrap_or_default() != 1 {
+        if members.get(&n) != Some(&1) {
             report.add(
                 Code::StudyVariableGrouping,
                 Site::Element("study_variable", n.get()),

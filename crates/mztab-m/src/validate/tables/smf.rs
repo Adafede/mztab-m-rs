@@ -1,6 +1,7 @@
 //! Small molecule feature (`SMF`) row validation.
 
 use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 
 use super::row::{Positions, Rows, duplicates, refs};
 use crate::diag::code::Code;
@@ -11,7 +12,6 @@ use crate::model::rows::SmfRow;
 use crate::model::table::{Column, Header, SmeId, SmfColumn};
 use crate::validate::label;
 use crate::validate::report::Report;
-use crate::vocab::profile::Profile;
 use crate::vocab::section::TableSection;
 use crate::vocab::version::RuleSet;
 
@@ -67,7 +67,6 @@ struct SmfCtx {
     positions: Positions,
     sme_ids: BTreeSet<SmeId>,
     has_sme: bool,
-    profile: Option<Profile>,
     rules: RuleSet,
 }
 
@@ -91,7 +90,6 @@ pub(super) fn smf_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_
         positions: Positions::of(&table.header),
         sme_ids,
         has_sme: mztab.sme.is_some(),
-        profile: mztab.inferred_profile().ok(),
         rules,
     };
     let header_len = table.header.columns.len();
@@ -137,15 +135,16 @@ fn check_row(row: &SmfRow<'_>, ctx: &SmfCtx, r: &mut Rows<'_, '_, '_>) {
     r.numbers(&row.abundance, &ctx.positions.numbers);
     r.opts(&row.opt, &ctx.positions.opt);
     r.adduct(&row.adduct_ion, c.adduct_ion);
-    let mut ref_count = 0_usize;
     for id in refs(&row.sme_id_refs) {
-        ref_count += 1;
-        if ctx.has_sme && !ctx.sme_ids.contains(&id) {
+        if (ctx.has_sme || ctx.rules == RuleSet::V2_0) && !ctx.sme_ids.contains(&id) {
             r.add(Code::DanglingReference, c.sme_id_refs, label(id));
         }
     }
+    let ref_count = row.sme_id_refs.value().map_or(0, Vec::len);
     let several = ref_count > 1;
     if c.sme_id_ref_ambiguity_code < r.header_len
+        && row.sme_id_refs.invalid().is_none()
+        && row.sme_id_ref_ambiguity_code.invalid().is_none()
         && several == row.sme_id_ref_ambiguity_code.is_null()
     {
         r.add(
@@ -154,8 +153,7 @@ fn check_row(row: &SmfRow<'_>, ctx: &SmfCtx, r: &mut Rows<'_, '_, '_>) {
             Detail::None,
         );
     }
-    if ctx.rules == RuleSet::V2_1 && ctx.profile == Some(Profile::MF) && !row.sme_id_refs.is_null()
-    {
+    if ctx.rules == RuleSet::V2_1 && !ctx.has_sme && !row.sme_id_refs.is_null() {
         r.add(Code::CrossReference, c.sme_id_refs, Detail::None);
     }
 }

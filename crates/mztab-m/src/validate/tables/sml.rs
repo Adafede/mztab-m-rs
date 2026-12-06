@@ -15,7 +15,7 @@ use crate::validate::label;
 use crate::validate::report::Report;
 use crate::value::cell::Cell;
 use crate::value::text::Text;
-use crate::vocab::profile::Profile;
+use crate::vocab::profile::{Profile, ProhibitedProfile};
 use crate::vocab::section::TableSection;
 use crate::vocab::version::RuleSet;
 
@@ -82,7 +82,7 @@ struct SmlCtx {
     smf_ids: BTreeSet<SmfId>,
     has_smf: bool,
     default_scheme: bool,
-    profile: Option<Profile>,
+    profile: Result<Profile, ProhibitedProfile>,
     rules: RuleSet,
 }
 
@@ -112,7 +112,7 @@ pub(super) fn sml_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_
         smf_ids,
         has_smf: mztab.smf.is_some(),
         default_scheme,
-        profile: mztab.inferred_profile().ok(),
+        profile: mztab.inferred_profile(),
         rules,
     };
     let header_len = table.header.columns.len();
@@ -159,12 +159,7 @@ fn list_len<T>(cell: &Cell<'_, List<'_, T>>) -> Option<usize> {
 }
 
 fn check_list_lengths(row: &SmlRow<'_>, c: &SmlCols, r: &mut Rows<'_, '_, '_>) {
-    let expected = match &row.database_identifier {
-        Cell::Value(items) => items.len(),
-        Cell::Null => 0,
-        Cell::Invalid(_) => return,
-    };
-    for (len, col) in [
+    let cols = [
         (list_len(&row.chemical_formula), c.chemical_formula),
         (list_len(&row.smiles), c.smiles),
         (list_len(&row.inchi), c.inchi),
@@ -174,7 +169,16 @@ fn check_list_lengths(row: &SmlRow<'_>, c: &SmlCols, r: &mut Rows<'_, '_, '_>) {
             list_len(&row.theoretical_neutral_mass),
             c.theoretical_neutral_mass,
         ),
-    ] {
+    ];
+    let expected = match &row.database_identifier {
+        Cell::Value(items) => items.len(),
+        Cell::Null => match cols.iter().find_map(|(len, _)| *len) {
+            Some(first) => first,
+            None => return,
+        },
+        Cell::Invalid(_) => return,
+    };
+    for (len, col) in cols {
         if let Some(found) = len
             && found != expected
         {
@@ -215,15 +219,17 @@ fn check_reliability_and_refs(row: &SmlRow<'_>, ctx: &SmlCtx, r: &mut Rows<'_, '
         r.add(Code::ReliabilityValue, c.reliability, Detail::None);
     }
     for id in refs(&row.smf_id_refs) {
-        if ctx.has_smf && !ctx.smf_ids.contains(&id) {
+        if (ctx.has_smf || ctx.rules == RuleSet::V2_0 || ctx.profile.is_err())
+            && !ctx.smf_ids.contains(&id)
+        {
             r.add(Code::DanglingReference, c.smf_id_refs, label(id));
         }
     }
     if ctx.rules == RuleSet::V2_1 {
-        let has_refs = !row.smf_id_refs.is_null();
+        let has_valid_ref = refs(&row.smf_id_refs).next().is_some();
         let breaks = match ctx.profile {
-            Some(Profile::MS) => has_refs,
-            Some(Profile::MSFE) => !has_refs,
+            Ok(Profile::MS) => !row.smf_id_refs.is_null(),
+            Ok(Profile::MSF | Profile::MSFE) => !has_valid_ref,
             _ => false,
         };
         if breaks {

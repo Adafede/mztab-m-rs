@@ -145,26 +145,26 @@ fn check_layers(
     config: &Config,
     terms: &dyn TermLookup,
 ) -> Findings {
+    findings.retain(|f| f.code.layer() <= up_to);
     if up_to >= Layer::Structure {
-        let mut report = Report::new(mztab);
+        let mut report = Report::new_after_parse(mztab);
         let rules = report.rule_set;
         metadata::check(mztab, rules, &mut report);
         tables::check(mztab, rules, &mut report);
         if up_to >= Layer::Semantic {
             semantic::check(mztab, terms, &mut report);
         }
-        findings.extend(
-            report
-                .into_findings()
-                .into_iter()
-                .filter(|f| f.code != Code::InvalidValue),
-        );
+        findings.extend(report.into_findings());
     }
     config.apply(findings)
 }
 
 /// Validates an already-parsed document through `up_to`, preserving its reader
-/// findings and reporting values that failed to type once.
+/// findings and reporting values that failed to parse once.
+///
+/// Assumes `parsed.mztab` has not been mutated after parsing; call
+/// [`structure`] or [`semantic()`] directly on programmatically modified
+/// models.
 ///
 /// ```
 /// use mztab_m::{Layer, cv::NoTerms, parse, validate::{self, Config}};
@@ -216,6 +216,6 @@ pub fn all(input: &str, config: &Config, terms: &dyn TermLookup) -> Findings {
 }
 
 /// An owned label for a finding detail.
-pub(crate) fn label(text: impl core::fmt::Display) -> Detail {
+pub(in crate::validate) fn label(text: impl core::fmt::Display) -> Detail {
     Detail::Label(Cow::Owned(text.to_string()))
 }

@@ -173,6 +173,9 @@ fn check_row_tail(row: &SmeRow<'_>, ctx: &SmeCtx<'_, '_>, r: &mut Rows<'_, '_, '
     sme_references(ctx.mztab, c, row, r);
     r.charge(&row.charge, c.charge);
     r.valid(&row.rank, c.rank);
+    if row.rank.value() == Some(&0) {
+        r.add(Code::RankZero, c.rank, Detail::None);
+    }
     r.number(&row.exp_mass_to_charge, c.exp_mass_to_charge);
     r.number(
         &row.theoretical_mass_to_charge,

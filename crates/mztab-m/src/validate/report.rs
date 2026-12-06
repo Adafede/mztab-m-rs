@@ -17,7 +17,7 @@ use crate::vocab::version::RuleSet;
 
 /// Where in a model a finding applies.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Site {
+pub(in crate::validate) enum Site {
     /// The document as a whole.
     Document,
     /// A metadata line, by key (its first occurrence).
@@ -37,10 +37,11 @@ pub(crate) enum Site {
 }
 
 /// Collects findings and locates them.
-pub(crate) struct Report<'m, 'a> {
+pub(in crate::validate) struct Report<'m, 'a> {
     mztab: &'m MzTab<'a>,
-    pub(crate) rule_set: RuleSet,
+    pub(in crate::validate) rule_set: RuleSet,
     has_source_items: bool,
+    suppress_parse_invalid: bool,
     findings: Vec<Finding>,
     /// Lazily built: source line numbers of keys, headers and rows.
     lines: Option<Lines>,
@@ -58,6 +59,14 @@ struct Lines {
 
 impl<'m, 'a> Report<'m, 'a> {
     pub(super) fn new(mztab: &'m MzTab<'a>) -> Self {
+        Self::with_parse_invalid(mztab, false)
+    }
+
+    pub(super) fn new_after_parse(mztab: &'m MzTab<'a>) -> Self {
+        Self::with_parse_invalid(mztab, true)
+    }
+
+    fn with_parse_invalid(mztab: &'m MzTab<'a>, suppress_parse_invalid: bool) -> Self {
         let rule_set = mztab
             .metadata
             .version
@@ -73,6 +82,7 @@ impl<'m, 'a> Report<'m, 'a> {
             mztab,
             rule_set,
             has_source_items,
+            suppress_parse_invalid,
             findings: Vec::new(),
             lines: None,
         }
@@ -83,13 +93,27 @@ impl<'m, 'a> Report<'m, 'a> {
     }
 
     /// Records a finding at its code's default severity.
-    pub(crate) fn add(&mut self, code: Code, site: Site, detail: Detail) {
+    pub(in crate::validate) fn add(&mut self, code: Code, site: Site, detail: Detail) {
         let location = self.locate(site);
         self.findings.push(Finding::new(code, location, detail));
     }
 
+    /// Records `Code::InvalidValue` caused by a cell parse failure, skipped when
+    /// running after reader syntax reporting.
+    pub(in crate::validate) fn add_parse_invalid(&mut self, site: Site, detail: Detail) {
+        if !self.suppress_parse_invalid {
+            self.add(Code::InvalidValue, site, detail);
+        }
+    }
+
     /// Records a finding at a given severity.
-    pub(crate) fn add_at(&mut self, code: Code, severity: Severity, site: Site, detail: Detail) {
+    pub(in crate::validate) fn add_at(
+        &mut self,
+        code: Code,
+        severity: Severity,
+        site: Site,
+        detail: Detail,
+    ) {
         let location = self.locate(site);
         let mut finding = Finding::new(code, location, detail);
         finding.severity = severity;
@@ -138,6 +162,7 @@ impl<'m, 'a> Report<'m, 'a> {
             return Some(Cow::Borrowed(verbatim.text.as_str()));
         }
         match item {
+            Item::PrefixOnly => Some(Cow::Borrowed("MTD\t")),
             Item::Key(key) => Some(Cow::Owned(alloc::format!("MTD\t{key}\t"))),
             Item::Header(s) => crate::write::pending::header_text(self.mztab, s).map(Cow::Owned),
             Item::Row(s, r) => crate::write::pending::row_text(self.mztab, s, r).map(Cow::Owned),
@@ -147,14 +172,19 @@ impl<'m, 'a> Report<'m, 'a> {
     /// A text location: line `number`, at the start of cell `cell` (1-based,
     /// the prefix is cell 1).
     fn text_at(&self, number: u32, cell: u32, item: Item) -> Location {
+        let Some(text) = self.line_text(number, item) else {
+            return Location::text(number, 1);
+        };
         let before = usize::try_from(cell).unwrap_or(1).saturating_sub(1);
-        let column = self.line_text(number, item).map_or(1, |text| {
-            text.split('\t')
-                .take(before)
-                .map(|part| part.chars().count() + 1)
-                .sum::<usize>()
-                + 1
-        });
+        let mut column = 1_usize;
+        let mut seen = 0_usize;
+        for part in text.split('\t').take(before) {
+            seen += 1;
+            column += part.chars().count() + 1;
+        }
+        if before > seen {
+            column = text.chars().count() + 1;
+        }
         Location::text(number, u32::try_from(column).unwrap_or(u32::MAX)).with_cell(cell)
     }
 
@@ -175,7 +205,7 @@ impl<'m, 'a> Report<'m, 'a> {
             }
             Site::Element(name, n) => {
                 let line = lines.elements.get(&(name, n)).copied();
-                line.map(|n| (n, 2, Item::Key(MtdKey::Title)))
+                line.map(|n| (n, 2, Item::PrefixOnly))
             }
             Site::Header(ts) => (*ts.pick(&lines.headers)).map(|n| (n, 1, Item::Header(ts))),
             Site::Column(ts, c) => {
@@ -189,7 +219,7 @@ impl<'m, 'a> Report<'m, 'a> {
         };
         // An item added after reading has no source line: fall back to the
         // first metadata line, or the document.
-        let fallback = lines.first.map(|n| (n, 1, Item::Key(MtdKey::Title)));
+        let fallback = lines.first.map(|n| (n, 1, Item::PrefixOnly));
         match found.or(fallback) {
             Some((number, cell, item)) => self.text_at(number, cell, item),
             None => Location::Document,
@@ -200,6 +230,7 @@ impl<'m, 'a> Report<'m, 'a> {
 /// What a located line holds, to render it when it has no source text.
 #[derive(Clone, Copy, Debug)]
 enum Item {
+    PrefixOnly,
     Key(MtdKey),
     Header(TableSection),
     Row(TableSection, usize),

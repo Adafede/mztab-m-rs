@@ -433,6 +433,7 @@ fn cases() -> Vec<(Code, Vec<u8>)> {
             d().cell(sml, 1, "chemical_formula", "C6H12O6").bytes(),
         ),
         (Code::ChargeZero, d().cell(smf, 1, "charge", "0").bytes()),
+        (Code::RankZero, d().cell(sme, 1, "rank", "0").bytes()),
         (
             Code::TermValueType,
             d().cell(sme, 1, "ms_level", "[MS, MS:1000511, ms level, two]")
@@ -743,7 +744,7 @@ fn clean_cases() -> Vec<(Code, Vec<u8>)> {
             Code::Uri,
             d().set(
                 "uri[1]",
-                "file:///D:/Data%20Sets/run.mzML?x=1&y=(2)*;z#frag~_.-[]@!$',+=",
+                "http://[::1]:8080/D:/Data%20Sets/run.mzML?x=1&y=(2)*;z#frag~_.-@!$',+=",
             )
             .bytes(),
         ),

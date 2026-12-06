@@ -14,6 +14,7 @@ use crate::id::{
     ProtocolId, PublicationId, SampleId, SoftwareId, StudyVariableGroupId, StudyVariableId,
 };
 use crate::meta::key::MtdKey;
+use crate::meta::subkey::{AssayKey, InstrumentKey, MsRunKey, SampleKey, SoftwareKey};
 use crate::model::Field;
 use crate::model::document::MzTab;
 use crate::vocab::profile::Profile;
@@ -100,7 +101,18 @@ fn profile(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '_>) {
             }
         }
         (Some(declared), Ok(profile)) => {
-            if declared != profile {
+            if !declared.is_declarable() {
+                report.add(
+                    Code::ProfileValue,
+                    Site::Value(MtdKey::Profile),
+                    Detail::None,
+                );
+                report.add(
+                    Code::DiscouragedProfile,
+                    Site::Document,
+                    Detail::Profile(declared),
+                );
+            } else if declared != profile {
                 report.add(
                     Code::ProfileMismatch,
                     Site::Value(MtdKey::Profile),
@@ -111,21 +123,21 @@ fn profile(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '_>) {
     }
 }
 
-fn check_gap(
-    report: &mut Report<'_, '_>,
-    name: &'static str,
-    indices: &mut dyn Iterator<Item = u32>,
-) {
-    if let Some((index, expected)) = indices.zip(1_u32..).find(|(i, e)| i != e) {
-        report.add(
-            Code::IndexGap,
-            Site::Element(name, index),
-            label(alloc::format!("{name}[{expected}]")),
-        );
+fn check_gap(report: &mut Report<'_, '_>, name: &str, indices: impl Iterator<Item = (u32, Site)>) {
+    let mut expected = 1_u32;
+    for (index, site) in indices {
+        if index > expected {
+            report.add(
+                Code::IndexGap,
+                site,
+                label(alloc::format!("{name}[{expected}]")),
+            );
+        }
+        expected = index.saturating_add(1);
     }
 }
 
-/// Element indices that are not `1..=n`.
+/// Element and repeatable-subelement indices that are not `1..=n`.
 fn gaps(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
     let m = &mztab.metadata;
     macro_rules! gap {
@@ -133,20 +145,78 @@ fn gaps(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
             check_gap(
                 report,
                 stringify!($field),
-                &mut m.$field.keys().map(<$id>::get),
+                m.$field.keys().map(|k| {
+                    (
+                        <$id>::get(k),
+                        Site::Element(stringify!($field), <$id>::get(k)),
+                    )
+                }),
+            );
+        };
+    }
+    macro_rules! subgap {
+        ($parent:expr, $id:expr, $sub:expr, $label:expr, $make_key:expr) => {
+            check_gap(
+                report,
+                &alloc::format!("{}[{}]-{}", $parent, $id.get(), $label),
+                $sub.keys().map(|k| (k.get(), Site::Value($make_key(k)))),
             );
         };
     }
     gap!(sample_processing, Ix);
     gap!(instrument, InstrumentId);
+    for (id, inst) in m.instrument.iter() {
+        subgap!("instrument", id, inst.analyzer, "analyzer", |k| {
+            MtdKey::Instrument(id, InstrumentKey::Analyzer(k))
+        });
+    }
     gap!(software, SoftwareId);
+    for (id, sw) in m.software.iter() {
+        subgap!("software", id, sw.setting, "setting", |k| {
+            MtdKey::Software(id, SoftwareKey::Setting(k))
+        });
+    }
     gap!(publication, PublicationId);
     gap!(contact, ContactId);
     gap!(uri, Ix);
     gap!(external_study_uri, Ix);
     gap!(sample, SampleId);
+    for (id, sample) in m.sample.iter() {
+        subgap!("sample", id, sample.species, "species", |k| {
+            MtdKey::Sample(id, SampleKey::Species(k))
+        });
+        subgap!("sample", id, sample.tissue, "tissue", |k| {
+            MtdKey::Sample(id, SampleKey::Tissue(k))
+        });
+        subgap!("sample", id, sample.cell_type, "cell_type", |k| {
+            MtdKey::Sample(id, SampleKey::CellType(k))
+        });
+        subgap!("sample", id, sample.disease, "disease", |k| {
+            MtdKey::Sample(id, SampleKey::Disease(k))
+        });
+        subgap!("sample", id, sample.custom, "custom", |k| {
+            MtdKey::Sample(id, SampleKey::Custom(k))
+        });
+    }
     gap!(ms_run, MsRunId);
+    for (id, run) in m.ms_run.iter() {
+        subgap!(
+            "ms_run",
+            id,
+            run.fragmentation_method,
+            "fragmentation_method",
+            |k| MtdKey::MsRun(id, MsRunKey::FragmentationMethod(k))
+        );
+        subgap!("ms_run", id, run.scan_polarity, "scan_polarity", |k| {
+            MtdKey::MsRun(id, MsRunKey::ScanPolarity(k))
+        });
+    }
     gap!(assay, AssayId);
+    for (id, assay) in m.assay.iter() {
+        subgap!("assay", id, assay.custom, "custom", |k| {
+            MtdKey::Assay(id, AssayKey::Custom(k))
+        });
+    }
     gap!(study_variable, StudyVariableId);
     gap!(study_variable_group, StudyVariableGroupId);
     gap!(protocol, ProtocolId);

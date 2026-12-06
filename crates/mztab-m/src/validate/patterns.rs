@@ -52,20 +52,56 @@ pub(super) fn is_orcid(text: &str) -> bool {
     last == expected
 }
 
-fn is_uri_chars(rest: &str) -> bool {
+fn is_uri_tail(rest: &str) -> bool {
     let bytes = rest.as_bytes();
     let chars_ok = bytes.iter().enumerate().all(|(i, &b)| match b {
         b'%' => bytes
             .get(i + 1..i + 3)
             .is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit)),
-        // Unreserved, sub-delims and the delimiters of the URI syntax.
-        b => b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@/?#[]".contains(&b),
+        // Unreserved, sub-delims, and non-bracket URI delimiters (RFC 3986).
+        b => b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@/?#".contains(&b),
     });
     chars_ok && rest.matches('#').count() <= 1
 }
 
-/// Whether `text` is an RFC 3986 URI: a scheme, `:`, then only characters
-/// RFC 3986 allows (a `%` only before two hex digits, at most one `#`).
+fn is_authority(authority: &str) -> bool {
+    let host_port = match authority.rsplit_once('@') {
+        Some((userinfo, hp)) => {
+            if !userinfo.bytes().enumerate().all(|(i, b)| match b {
+                b'%' => userinfo
+                    .as_bytes()
+                    .get(i + 1..i + 3)
+                    .is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit)),
+                _ => b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:".contains(&b),
+            }) {
+                return false;
+            }
+            hp
+        }
+        None => authority,
+    };
+    if let Some(ip_rest) = host_port.strip_prefix('[') {
+        let Some((ip, after)) = ip_rest.split_once(']') else {
+            return false;
+        };
+        let ip_ok = !ip.is_empty()
+            && ip
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b":._~!$&'()*+,;=".contains(&b));
+        let port_ok = after.strip_prefix(':').map_or(after.is_empty(), |port| {
+            port.bytes().all(|b| b.is_ascii_digit())
+        });
+        return ip_ok && port_ok;
+    }
+    let (host, port_ok) = match host_port.split_once(':') {
+        Some((h, p)) => (h, p.bytes().all(|b| b.is_ascii_digit())),
+        None => (host_port, true),
+    };
+    port_ok && !host.contains(['[', ']']) && is_uri_tail(host)
+}
+
+/// Whether `text` is an RFC 3986 URI: a scheme, `:`, optional authority with
+/// `[IP-literal]` / numeric `:port`, and valid URI characters.
 pub(super) fn is_uri(text: &str) -> bool {
     let Some((scheme, rest)) = text.split_once(':') else {
         return false;
@@ -77,29 +113,56 @@ pub(super) fn is_uri(text: &str) -> bool {
         && scheme
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'));
-    scheme_ok && is_uri_chars(rest)
+    if !scheme_ok {
+        return false;
+    }
+    if let Some(after_slashes) = rest.strip_prefix("//") {
+        let split_at = after_slashes
+            .find(['/', '?', '#'])
+            .unwrap_or(after_slashes.len());
+        let (authority, tail) = after_slashes.split_at(split_at);
+        return is_authority(authority) && is_uri_tail(tail);
+    }
+    is_uri_tail(rest)
 }
 
-/// Whether `text` looks like an e-mail address: `local@domain`, with a dot
-/// inside the domain and no spaces.
+/// Whether `text` looks like an e-mail address: `local@domain` with valid
+/// hostname labels and at least one dot.
 pub(super) fn is_email(text: &str) -> bool {
     let Some((local, domain)) = text.split_once('@') else {
         return false;
     };
     let printable = |s: &str| s.bytes().all(|b| b.is_ascii_graphic() && b != b'@');
+    let label_ok = |s: &str| {
+        !s.is_empty()
+            && s.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+            && s.bytes().last().is_some_and(|b| b.is_ascii_alphanumeric())
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
     !local.is_empty()
         && printable(local)
         && printable(domain)
         && domain.contains('.')
-        && !domain.starts_with('.')
-        && !domain.ends_with('.')
+        && domain.split('.').all(label_ok)
+}
+
+fn is_neg_zero(value: &str) -> bool {
+    value
+        .strip_prefix('-')
+        .is_some_and(|rest| digits(rest) && rest.bytes().all(|b| b == b'0'))
 }
 
 /// Whether a study-variable value matches its group's datatype.
 pub(super) fn matches_datatype(datatype: Datatype, value: &str) -> bool {
     match datatype {
         Datatype::String => true,
-        Datatype::AnyUri => !value.is_empty() && is_uri_chars(value),
+        Datatype::AnyUri => {
+            if value.contains("://") {
+                is_uri(value)
+            } else {
+                !value.is_empty() && is_uri_tail(value)
+            }
+        }
         Datatype::Integer => signed_digits(value),
         Datatype::Decimal => Decimal::parse(value).is_ok_and(|d| d.kind() == DecimalKind::Decimal),
         Datatype::Boolean => matches!(value, "true" | "false"),
@@ -116,13 +179,25 @@ pub(super) fn matches_datatype(datatype: Datatype, value: &str) -> bool {
 /// name); `None` for a type not checked.
 pub(super) fn xsd_matches(kind: &str, value: &str) -> Option<bool> {
     Some(match kind {
+        "byte" => value.parse::<i8>().is_ok(),
         "short" => value.parse::<i16>().is_ok(),
         "int" => value.parse::<i32>().is_ok(),
         "long" => value.parse::<i64>().is_ok(),
-        "unsignedInt" => value.parse::<u32>().is_ok(),
+        "unsignedByte" => value.parse::<u8>().is_ok() || is_neg_zero(value),
+        "unsignedShort" => value.parse::<u16>().is_ok() || is_neg_zero(value),
+        "unsignedInt" => value.parse::<u32>().is_ok() || is_neg_zero(value),
+        "unsignedLong" => value.parse::<u64>().is_ok() || is_neg_zero(value),
         "integer" => signed_digits(value),
-        "nonNegativeInteger" => digits(value.strip_prefix('+').unwrap_or(value)),
+        "nonNegativeInteger" => {
+            digits(value.strip_prefix('+').unwrap_or(value)) || is_neg_zero(value)
+        }
         "positiveInteger" => is_positive_digits(value.strip_prefix('+').unwrap_or(value)),
+        "negativeInteger" => value.strip_prefix('-').is_some_and(is_positive_digits),
+        "nonPositiveInteger" => {
+            let trimmed = value.strip_prefix('+').unwrap_or(value);
+            value.strip_prefix('-').is_some_and(digits)
+                || (digits(trimmed) && trimmed.bytes().all(|b| b == b'0'))
+        }
         "decimal" => Decimal::parse(value).is_ok_and(|d| d.kind() == DecimalKind::Decimal),
         "float" | "double" => {
             matches!(value, "NaN" | "INF" | "-INF" | "+INF")
@@ -131,7 +206,13 @@ pub(super) fn xsd_matches(kind: &str, value: &str) -> Option<bool> {
                 })
         }
         "boolean" => matches!(value, "true" | "false" | "1" | "0"),
-        // `string`, `anyURI`, dates and the rest: not checked.
+        "date" => is_date(value),
+        "time" => is_time(value),
+        "dateTime" => value
+            .split_once('T')
+            .is_some_and(|(date, time)| is_date(date) && is_time(time)),
+        "anyURI" => matches_datatype(Datatype::AnyUri, value),
+        // `string` and other unenumerated datatypes: not checked.
         _ => return None,
     })
 }
@@ -141,7 +222,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::{is_orcid, matches_datatype, xsd_matches};
+    use super::{is_email, is_orcid, is_uri, matches_datatype, xsd_matches};
     use crate::vocab::field::Datatype;
 
     #[test]
@@ -237,9 +318,33 @@ mod tests {
             ("boolean", "yes", Some(false)),
             ("string", "anything", None),
             ("QName", "x", None),
+            ("date", "2025-02-29", Some(false)),
+            ("date", "2024-02-29", Some(true)),
+            ("time", "09:45:30Z", Some(true)),
+            ("time", "25:00:00", Some(false)),
+            ("dateTime", "2025-03-14T09:45:30Z", Some(true)),
+            ("dateTime", "2025-03-14 09:45:30", Some(false)),
+            ("anyURI", "https://example.org/a", Some(true)),
+            ("anyURI", "not a uri", Some(false)),
+            ("byte", "-128", Some(true)),
+            ("byte", "128", Some(false)),
+            ("unsignedByte", "255", Some(true)),
+            ("unsignedShort", "65535", Some(true)),
+            ("unsignedLong", "18446744073709551615", Some(true)),
+            ("negativeInteger", "-1", Some(true)),
+            ("negativeInteger", "0", Some(false)),
+            ("nonNegativeInteger", "-0", Some(true)),
+            ("unsignedInt", "-0", Some(true)),
         ];
         for (kind, value, expected) in cases {
             assert_eq!(xsd_matches(kind, value), expected, "{kind} {value}");
         }
+        assert!(is_uri("http://[::1]:8080/path?x=1#frag"));
+        assert!(!is_uri("http://example.org:abc/path"));
+        assert!(!is_uri("http://example.org/a[1]"));
+        assert!(!is_uri("http://[::1/path"));
+        assert!(is_email("a@example.org"));
+        assert!(!is_email("a@b..c"));
+        assert!(!is_email("a@-b.c"));
     }
 }

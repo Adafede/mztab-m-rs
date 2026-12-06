@@ -71,14 +71,15 @@ fn check_rule(
     report: &mut Report<'_, '_>,
 ) {
     let mut seen: BTreeSet<(u32, &str)> = BTreeSet::new();
+    let mut xor_scopes: BTreeMap<u32, Vec<(usize, &'static str)>> = BTreeMap::new();
     for u in uses {
-        let mut hits = 0_usize;
+        let mut matched: Vec<(usize, &'static str)> = Vec::new();
         let mut any_unknown = false;
         let mut repeatable = false;
-        for t in rule.terms {
+        for (idx, t) in rule.terms.iter().enumerate() {
             match matches(t, u.accession, terms) {
                 Match::Yes => {
-                    hits += 1;
+                    matched.push((idx, t.accession));
                     repeatable |= t.repeatable;
                 }
                 Match::Unknown => any_unknown = true,
@@ -86,18 +87,108 @@ fn check_rule(
             }
         }
         let detail = || term(u.accession, None, Some(rule.id));
-        if hits == 0 {
+        if matched.is_empty() {
             if !any_unknown {
                 let severity = rule.requirement.severity();
                 report.add_at(Code::CvRule, severity, u.site, detail());
             }
             continue;
         }
-        if rule.logic == Logic::Xor && hits > 1 {
-            report.add(Code::CvRuleXor, u.site, detail());
+        if rule.logic == Logic::Xor {
+            let active = xor_scopes.entry(u.scope).or_default();
+            for entry in &matched {
+                if !active.iter().any(|(i, _)| *i == entry.0) {
+                    active.push(*entry);
+                }
+            }
+            let non_subsumed = active
+                .iter()
+                .filter(|&&(i, acc_i)| {
+                    !active
+                        .iter()
+                        .any(|&(j, acc_j)| i != j && terms.is_descendant(acc_i, acc_j))
+                })
+                .count();
+            if non_subsumed > 1 {
+                report.add(Code::CvRuleXor, u.site, detail());
+            }
         }
         if !seen.insert((u.scope, u.accession)) && !repeatable {
             report.add(Code::CvRuleRepeat, u.site, detail());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::{RuleUse, check_rule};
+    use crate::cv::{Logic, Rule, RuleTerm, Target, Term, TermLookup};
+    use crate::diag::code::Code;
+    use crate::diag::severity::Requirement;
+    use crate::model::document::MzTab;
+    use crate::validate::report::{Report, Site};
+    use crate::vocab::section::TableSection;
+
+    struct TwoBranchLookup;
+    impl TermLookup for TwoBranchLookup {
+        fn covers(&self, prefix: &str) -> bool {
+            prefix == "MS"
+        }
+        fn term(&self, _accession: &str) -> Option<Term<'_>> {
+            None
+        }
+        fn is_descendant(&self, accession: &str, ancestor: &str) -> bool {
+            matches!(
+                (accession, ancestor),
+                ("MS:10", "MS:1") | ("MS:20" | "MS:1", "MS:2")
+            )
+        }
+    }
+
+    #[test]
+    fn xor_rule_across_multiple_uses_in_same_scope() {
+        static RULE: Rule = Rule {
+            id: "test_xor",
+            target: Target::InstrumentAnalyzer,
+            requirement: Requirement::Must,
+            logic: Logic::Xor,
+            terms: &[
+                RuleTerm {
+                    accession: "MS:100",
+                    name: "branch a",
+                    use_term: true,
+                    allow_children: true,
+                    repeatable: false,
+                },
+                RuleTerm {
+                    accession: "MS:200",
+                    name: "branch b",
+                    use_term: true,
+                    allow_children: true,
+                    repeatable: false,
+                },
+            ],
+        };
+        let mztab = MzTab::default();
+        let mut report = Report::new(&mztab);
+        let uses = [
+            RuleUse {
+                site: Site::Column(TableSection::Sme, 0),
+                scope: 1,
+                accession: "MS:100",
+            },
+            RuleUse {
+                site: Site::Column(TableSection::Sme, 1),
+                scope: 1,
+                accession: "MS:200",
+            },
+        ];
+        check_rule(&RULE, &uses, &TwoBranchLookup, &mut report);
+        let findings = report.into_findings();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings.first().map(|f| f.code), Some(Code::CvRuleXor));
     }
 }

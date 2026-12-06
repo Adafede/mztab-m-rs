@@ -101,6 +101,13 @@ fn collect_metadata<'r>(mztab: &'r MzTab<'_>, out: &mut Vec<Use<'r>>) {
     }
 }
 
+const fn cell_site(section: TableSection, row: usize, at: Option<usize>) -> Site {
+    let Some(col) = at else {
+        return Site::Header(section);
+    };
+    Site::Cell(section, row, col)
+}
+
 fn collect_tables<'r>(mztab: &'r MzTab<'_>, out: &mut Vec<Use<'r>>) {
     if let Some(table) = &mztab.sml {
         let at = position(&table.header, &SmlColumn::BestIdConfidenceMeasure);
@@ -118,7 +125,7 @@ fn collect_tables<'r>(mztab: &'r MzTab<'_>, out: &mut Vec<Use<'r>>) {
         for (i, row) in table.rows.iter().enumerate() {
             if let Cell::Value(param) = &row.isotopomer {
                 out.push(Use {
-                    site: Site::Cell(TableSection::Smf, i, at),
+                    site: cell_site(TableSection::Smf, i, at),
                     param: Cow::Borrowed(param),
                     slot: None,
                 });
@@ -151,13 +158,13 @@ fn collect_tables<'r>(mztab: &'r MzTab<'_>, out: &mut Vec<Use<'r>>) {
 fn cell_use<'r>(
     out: &mut Vec<Use<'r>>,
     cell: &'r Cell<'r, Param<'r>>,
-    (section, row, at): (TableSection, usize, usize),
+    (section, row, at): (TableSection, usize, Option<usize>),
     target: Target,
 ) {
     if let Cell::Value(param) = cell {
         let scope = u32::try_from(row).unwrap_or(u32::MAX);
         out.push(Use {
-            site: Site::Cell(section, row, at),
+            site: cell_site(section, row, at),
             param: Cow::Borrowed(param),
             slot: Some((target, scope)),
         });
@@ -260,7 +267,11 @@ fn push_header_terms<'r, S>(
             .as_str()
             .strip_prefix("cv_")
             .and_then(|rest| rest.split_once('_'))
-            .map(|(accession, _)| accession);
+            .map(|(accession, _)| accession)
+            .filter(|acc| {
+                acc.split_once(':')
+                    .is_some_and(|(p, l)| !p.is_empty() && !l.is_empty())
+            });
         if let Some(accession) = accession {
             out.push(ColumnTerm {
                 site: Site::Column(section, at),

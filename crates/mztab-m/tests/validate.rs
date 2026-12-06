@@ -274,9 +274,10 @@ fn every_column_kind_is_checked_in_any_table() {
         [
             Code::ColumnOrder,
             Code::OptColumnPosition,
+            Code::UnknownColumn,
             Code::DanglingReference,
         ],
-        "pushed columns trigger order, opt position, and dangling id_confidence_measure[9]: {codes:?}"
+        "pushed columns trigger order, opt position, wrong section, and dangling id_confidence_measure[9]: {codes:?}"
     );
 }
 
@@ -531,17 +532,33 @@ fn sml_parallel_list_lengths() {
         }
     }
 
-    // `database_identifier = null` implies 0 expected entries; non-null list triggers.
-    let null_db = BASE.replace("SML\t2\t2\tnull\tnull", "SML\t2\t2\tnull\tC6H12O6");
+    // `database_identifier = null` compares non-null parallel columns against each other.
+    let null_db_single = BASE.replace("SML\t2\t2\tnull\tnull", "SML\t2\t2\tnull\tC6H12O6");
+    assert_eq!(
+        with(
+            Code::SmlListLength,
+            &validate::all(&null_db_single, &Config::default(), &NoTerms),
+        ),
+        Vec::<String>::new(),
+        "null db with single non-null parallel column is consistent"
+    );
+    let null_db_mismatch = BASE.replace(
+        "SML\t2\t2\tnull\tnull\tnull",
+        "SML\t2\t2\tnull\tC6H12O6\tC|C",
+    );
     let hits = with(
         Code::SmlListLength,
-        &validate::all(&null_db, &Config::default(), &NoTerms),
+        &validate::all(&null_db_mismatch, &Config::default(), &NoTerms),
     );
-    assert_eq!(hits.len(), 1, "null db with formula: {hits:?}");
+    assert_eq!(
+        hits.len(),
+        1,
+        "null db with mismatched parallel lists: {hits:?}"
+    );
     assert!(
         hits.first()
-            .is_some_and(|s| s.contains("1 items, expected 0")),
-        "expected `1 items, expected 0` in {hits:?}"
+            .is_some_and(|s| s.contains("2 items, expected 1")),
+        "expected `2 items, expected 1` in {hits:?}"
     );
 
     // Null parallel columns on a 2-entry row are allowed.
@@ -788,4 +805,271 @@ fn gap09_orphan_colunits_emit_profile_field() {
             "orphan {key} emits ProfileField: {findings:?}"
         );
     }
+}
+
+#[test]
+fn metadata_mandatory_edge_cases() {
+    // 1. ms_run[1]-location = null is valid placeholder per spec.
+    let null_loc = BASE.replace(
+        "MTD\tms_run[1]-location\tfile:///data/run1.mzML",
+        "MTD\tms_run[1]-location\tnull",
+    );
+    let f_loc = validate::all(&null_loc, &Config::default(), &NoTerms);
+    assert!(
+        with(Code::MissingField, &f_loc).is_empty(),
+        "null ms_run location is valid placeholder: {f_loc:?}"
+    );
+
+    // 2. "no database" accepts prefix = null and uri = null, rejects non-null values,
+    //    and reports omitted fields as MissingField.
+    let no_db_ok = BASE
+        .replace(
+            "MTD\tdatabase[1]\t[MIRIAM, MIR:00100079, HMDB, ]",
+            "MTD\tdatabase[1]\t[, , \"no database\", null]",
+        )
+        .replace(
+            "MTD\tdatabase[1]-prefix\tHMDB",
+            "MTD\tdatabase[1]-prefix\tnull",
+        )
+        .replace(
+            "MTD\tdatabase[1]-uri\thttps://hmdb.ca",
+            "MTD\tdatabase[1]-uri\tnull",
+        );
+    let f_no_db_ok = validate::all(&no_db_ok, &Config::default(), &NoTerms);
+    assert!(
+        with(Code::MissingField, &f_no_db_ok).is_empty()
+            && with(Code::InvalidValue, &f_no_db_ok).is_empty(),
+        "valid no-database metadata: {f_no_db_ok:?}"
+    );
+    let no_db_bad_val = no_db_ok.replace(
+        "MTD\tdatabase[1]-prefix\tnull",
+        "MTD\tdatabase[1]-prefix\tCHEBI",
+    );
+    let f_no_db_bad = validate::all(&no_db_bad_val, &Config::default(), &NoTerms);
+    assert_eq!(
+        with(Code::InvalidValue, &f_no_db_bad).len(),
+        1,
+        "non-null prefix on no-database rejected even by validate::all: {f_no_db_bad:?}"
+    );
+
+    // 3. software[1]-setting[1] without software[1] emits MissingField on software[1].
+    let sw_setting_only = BASE
+        .lines()
+        .filter(|l| !l.starts_with("MTD\tsoftware[1]\t"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let f_sw = validate::all(&sw_setting_only, &Config::default(), &NoTerms);
+    assert!(
+        f_sw.iter()
+            .any(|f| f.code == Code::MissingField && f.to_string().contains("software[1]")),
+        "missing software[1] when software[1]-setting[1] present: {f_sw:?}"
+    );
+
+    // 4. All-null SML database_identifier list with SMF/SME absent does not require database[1].
+    let ms_null_db_id = BASE
+        .lines()
+        .filter(|l| {
+            !l.starts_with("SFH\t")
+                && !l.starts_with("SMF\t")
+                && !l.starts_with("SEH\t")
+                && !l.starts_with("SME\t")
+                && !l.starts_with("MTD\tid_confidence_measure")
+                && !l.starts_with("MTD\tcolunit-small_molecule_feature")
+                && !l.starts_with("MTD\tcolunit-small_molecule_evidence")
+                && !l.starts_with("MTD\tdatabase[1]")
+        })
+        .map(|l| {
+            l.replace("MTD\tmzTab-profile\tM+S+F+E", "MTD\tmzTab-profile\tM+S")
+                .replace(
+                    "SML\t1\t1|2\tHMDB:HMDB0000122|null",
+                    "SML\t1\tnull\tnull|null",
+                )
+                .replace("SML\t2\t2\t", "SML\t2\tnull\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let f_db_unneeded = validate::all(&ms_null_db_id, &Config::default(), &NoTerms);
+    assert!(
+        with(Code::MissingField, &f_db_unneeded).is_empty(),
+        "null|null database_identifier needs no database[1]: {f_db_unneeded:?}"
+    );
+}
+
+#[test]
+fn metadata_gap_and_profile_edge_cases() {
+    use mztab_m::Profile;
+
+    // ProfileField for database[2] / id_confidence_measure[2] points at index 2.
+    let shifted_profile_fields = BASE
+        .lines()
+        .filter(|l| {
+            !l.starts_with("SFH\t")
+                && !l.starts_with("SMF\t")
+                && !l.starts_with("SEH\t")
+                && !l.starts_with("SME\t")
+                && !l.starts_with("MTD\tcolunit-small_molecule_feature")
+                && !l.starts_with("MTD\tcolunit-small_molecule_evidence")
+        })
+        .map(|l| {
+            l.replace("MTD\tmzTab-profile\tM+S+F+E", "MTD\tmzTab-profile\tM+S")
+                .replace("MTD\tdatabase[1]", "MTD\tdatabase[2]")
+                .replace(
+                    "MTD\tid_confidence_measure[1]",
+                    "MTD\tid_confidence_measure[2]",
+                )
+                .replace("SML\t1\t1|2\tHMDB:HMDB0000122|null", "SML\t1\tnull\tnull")
+                .replace("SML\t2\t2\t", "SML\t2\tnull\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let f_pf = validate::all(&shifted_profile_fields, &Config::default(), &NoTerms);
+    assert!(
+        f_pf.iter()
+            .any(|f| f.code == Code::ProfileField && f.to_string().contains("database[2]"))
+            && f_pf.iter().any(|f| {
+                f.code == Code::ProfileField && f.to_string().contains("id_confidence_measure[2]")
+            }),
+        "ProfileField points at actual first element id 2: {f_pf:?}"
+    );
+
+    // 6. Programmatic Profile::MSF emits ProfileValue + DiscouragedProfile.
+    let mut msf_doc = parse(BASE).mztab;
+    msf_doc.sme = None;
+    msf_doc.metadata.profile = Some(Cell::Value(Profile::MSF));
+    let f_msf = validate::structure(&msf_doc, &Config::default());
+    assert!(
+        f_msf.iter().any(|f| f.code == Code::ProfileValue)
+            && f_msf.iter().any(|f| f.code == Code::DiscouragedProfile),
+        "programmatic M+S+F declaration emits ProfileValue + DiscouragedProfile: {f_msf:?}"
+    );
+
+    // 7. IndexGap reports ALL top-level gaps and nested [1-n] gaps.
+    let gapped = BASE.replace("MTD\turi[1]\t", "MTD\turi[3]\t").replace(
+        "MTD\tinstrument[1]-analyzer[1]\t",
+        "MTD\tinstrument[1]-analyzer[2]\t",
+    ) + "MTD\turi[5]\thttps://example.org/five\n";
+    let f_gaps = validate::all(&gapped, &Config::default(), &NoTerms);
+    let gap_msgs = with(Code::IndexGap, &f_gaps);
+    assert!(
+        gap_msgs.iter().any(|m| m.contains("uri[1]"))
+            && gap_msgs.iter().any(|m| m.contains("uri[4]"))
+            && gap_msgs.iter().any(|m| m.contains("analyzer[1]")),
+        "expected uri[1], uri[4], analyzer[1] index gaps: {gap_msgs:?}"
+    );
+}
+
+#[test]
+fn table_and_colunit_and_parsed_edge_cases() {
+    // 1. SMF M+S+F rejects non-null sme_id_refs; 2.0 checks dangling sme_id_refs without SME;
+    //    AmbiguityCode counts Invalid list items.
+    let msf_sme_ref = BASE
+        .lines()
+        .filter(|l| !l.starts_with("SEH\t") && !l.starts_with("SME\t"))
+        .flat_map(|l| [l, "\n"])
+        .collect::<String>()
+        .replace("MTD\tmzTab-profile\tM+S+F+E\n", "");
+    let f_msf_ref = validate::all(&msf_sme_ref, &Config::default(), &NoTerms);
+    assert!(
+        f_msf_ref.iter().any(|f| {
+            f.code == Code::CrossReference && f.location.to_string().contains("line 13")
+        }),
+        "M+S+F must reject non-null SME_ID_REFS on SMF: {f_msf_ref:?}"
+    );
+
+    let msf_missing_sml_ref = BASE
+        .lines()
+        .filter(|l| !l.starts_with("SEH\t") && !l.starts_with("SME\t"))
+        .flat_map(|l| [l, "\n"])
+        .collect::<String>()
+        .replace("MTD\tmzTab-profile\tM+S+F+E\n", "")
+        .replace("SML\t1\t1|2\t", "SML\t1\tnull\t");
+    let f_msf_sml = validate::all(&msf_missing_sml_ref, &Config::default(), &NoTerms);
+    assert!(
+        f_msf_sml.iter().any(|f| f.code == Code::CrossReference),
+        "M+S+F requires SMF_ID_REFS on SML: {f_msf_sml:?}"
+    );
+
+    let v2_no_sme = BASE
+        .lines()
+        .filter(|l| !l.starts_with("SEH\t") && !l.starts_with("SME\t"))
+        .flat_map(|l| [l, "\n"])
+        .collect::<String>()
+        .replace("MTD\tmzTab-version\t2.1.0-M", "MTD\tmzTab-version\t2.0.0-M")
+        .replace("MTD\tmzTab-profile\tM+S+F+E\n", "");
+    let f_v2_dangling = validate::all(&v2_no_sme, &Config::default(), &NoTerms);
+    assert!(
+        with(Code::DanglingReference, &f_v2_dangling).len() >= 2,
+        "2.0 SMF sme_id_refs without SME emits DanglingReference: {f_v2_dangling:?}"
+    );
+
+    // SMF 1|bad with null ambiguity_code must report AmbiguityCode (2 list items).
+    let amb_bad = BASE.replace("SMF\t1\t1|2\t1\t", "SMF\t1\t1|bad\tnull\t");
+    let f_amb = validate::all(&amb_bad, &Config::default(), &NoTerms);
+    assert!(
+        f_amb.iter().any(|f| f.code == Code::AmbiguityCode),
+        "1|bad with null ambiguity code emits AmbiguityCode: {f_amb:?}"
+    );
+}
+
+#[test]
+fn sml_null_db_parallel_colunit_and_parsed_edge_cases() {
+    use mztab_m::{AbundanceColumn, AssayId, Column, Layer, Parsed};
+
+    // SML database_identifier = null compares parallel columns against each other, not 0.
+    let null_db_parallel_ok = BASE
+        .replace(
+            "HMDB:HMDB0000122|null\tC6H12O6|null\tOC1OC(CO)C(O)C(O)C1O|null\tInChI=1S/C6H12O6/c7-1-2-3(8)4(9)5(10)6(11)12-2/h2-11H,1H2|null\tGlucose|null\thttps://hmdb.ca/metabolites/HMDB0000122|null\t180.0634|null",
+            "null\tC6H12O6|C6H12O6\tOC1OC(CO)C(O)C(O)C1O|OC1OC(CO)C(O)C(O)C1O\tInChI=1S/C6H12O6/c7-1-2-3(8)4(9)5(10)6(11)12-2/h2-11H,1H2|null\tGlucose|null\thttps://hmdb.ca/metabolites/HMDB0000122|null\t180.0634|180.0634",
+        );
+    let f_parallel_ok = validate::all(&null_db_parallel_ok, &Config::default(), &NoTerms);
+    assert!(
+        with(Code::SmlListLength, &f_parallel_ok).is_empty(),
+        "consistent 2-item parallel lists when database_identifier=null: {f_parallel_ok:?}"
+    );
+    let null_db_parallel_bad = null_db_parallel_ok.replace("Glucose|null", "Glucose");
+    let f_parallel_bad = validate::all(&null_db_parallel_bad, &Config::default(), &NoTerms);
+    assert_eq!(
+        with(Code::SmlListLength, &f_parallel_bad).len(),
+        1,
+        "mismatched chemical_name length when database_identifier=null: {f_parallel_bad:?}"
+    );
+
+    // colunit-small_molecule must forbid abundance columns; 2.0 skips ProfileField on colunit.
+    let colunit_abundance = BASE.replace(
+        "MTD\tcolunit-small_molecule\tbest_id_confidence_value=[UO, UO:0000186, dimensionless unit, ]",
+        "MTD\tcolunit-small_molecule\tabundance_assay[1]=[UO, UO:0000186, dimensionless unit, ]",
+    );
+    let f_cu = validate::all(&colunit_abundance, &Config::default(), &NoTerms);
+    assert!(
+        f_cu.iter().any(|f| f.code == Code::ColunitColumn),
+        "colunit-small_molecule abundance_assay[1] forbidden: {f_cu:?}"
+    );
+
+    // Shape: Abundance column pushed into SME header emits UnknownColumn.
+    let mut bad_sec = parse(BASE).mztab;
+    if let Some(sme) = &mut bad_sec.sme {
+        sme.header
+            .columns
+            .push(Column::Abundance(AbundanceColumn::Assay(
+                AssayId::new(1).expect("non-zero"),
+            )));
+    }
+    let f_sec = validate::structure(&bad_sec, &Config::default());
+    assert!(
+        f_sec.iter().any(|f| f.code == Code::UnknownColumn),
+        "Abundance column in SME header emits UnknownColumn: {f_sec:?}"
+    );
+
+    // validate::parsed(Layer::Syntax) filters non-syntax findings if present in Parsed.findings.
+    let mut parsed_doc: Parsed<'_> = parse("MTD\tmzTab-version\t2.1.0-M\n");
+    parsed_doc.findings.push(mztab_m::Finding::new(
+        Code::MissingField,
+        Location::Document,
+        mztab_m::Detail::None,
+    ));
+    let syn_only = validate::parsed(&parsed_doc, Layer::Syntax, &Config::default(), &NoTerms);
+    assert!(
+        syn_only.iter().all(|f| f.code.layer() <= Layer::Syntax),
+        "Syntax layer must filter pre-populated Structure findings: {syn_only:?}"
+    );
 }

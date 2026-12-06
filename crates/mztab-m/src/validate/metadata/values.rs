@@ -1,13 +1,13 @@
 //! Metadata field value validation: invalid cells, URIs, e-mails, ORCIDs,
 //! hash methods, and study-variable datatypes.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 
 use super::present;
 use crate::diag::code::Code;
 use crate::diag::finding::Detail;
 use crate::meta::key::MtdKey;
-use crate::meta::subkey::{AssayKey, ContactKey, CvKey, MsRunKey, StudyVariableKey};
+use crate::meta::subkey::{AssayKey, ContactKey, CvKey, DatabaseKey, MsRunKey, StudyVariableKey};
 use crate::model::List;
 use crate::model::document::MzTab;
 use crate::model::meta_value::ValueRef;
@@ -61,11 +61,23 @@ pub(super) fn check(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
             );
         }
     }
-    for (n, contact) in m.contact.iter() {
-        let orcid = contact.orcid.as_ref().and_then(|c| c.value());
-        if orcid.is_some_and(|text| !is_orcid(text.as_str())) {
-            let key = MtdKey::Contact(n, ContactKey::Orcid);
-            report.add(Code::Orcid, Site::Value(key), Detail::None);
+    for (n, db) in m.database.iter() {
+        let no_db = db
+            .param
+            .as_ref()
+            .and_then(Cell::value)
+            .is_some_and(|p| p.name().as_str() == "no database");
+        if !no_db {
+            continue;
+        }
+        for (field, subkey) in [
+            (&db.prefix, DatabaseKey::Prefix),
+            (&db.uri, DatabaseKey::Uri),
+        ] {
+            if field.as_ref().is_some_and(|c| c.value().is_some()) {
+                let key = MtdKey::Database(n, subkey);
+                report.add(Code::InvalidValue, Site::Value(key), Detail::Key(key));
+            }
         }
     }
     check_study_variable_datatypes(mztab, report);
@@ -93,6 +105,9 @@ fn check_entry_value(
         if matches!(key, MtdKey::Contact(_, ContactKey::Email)) && !is_email(text) {
             report.add(Code::Email, Site::Value(key), Detail::None);
         }
+        if matches!(key, MtdKey::Contact(_, ContactKey::Orcid)) && !is_orcid(text) {
+            report.add(Code::Orcid, Site::Value(key), Detail::None);
+        }
     }
     if has_invalid(value) {
         let site = if key.repeats() {
@@ -100,7 +115,7 @@ fn check_entry_value(
         } else {
             Site::Value(key)
         };
-        report.add(Code::InvalidValue, site, Detail::Key(key));
+        report.add_parse_invalid(site, Detail::Key(key));
     }
 }
 
@@ -110,12 +125,14 @@ fn check_study_variable_datatypes(mztab: &MzTab<'_>, report: &mut Report<'_, '_>
         let Some(&datatype) = group.datatype.as_ref().and_then(|c| c.value()) else {
             continue;
         };
-        let refs = group
+        let refs: BTreeSet<_> = group
             .study_variable_refs
             .iter()
             .filter_map(|c| c.value())
-            .flatten();
-        for &id in refs.filter_map(|c| c.value()) {
+            .flatten()
+            .filter_map(|c| c.value().copied())
+            .collect();
+        for id in refs {
             let name = m
                 .study_variable
                 .get(id)

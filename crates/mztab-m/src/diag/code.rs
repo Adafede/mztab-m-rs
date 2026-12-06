@@ -268,6 +268,9 @@ codes! {
     /// An SMF or SME `charge` cell is zero (`0` has no defined ion polarity or m/z charge state).
     ChargeZero = "MZT-T040", Structure, Must, FieldReference # "smf-charge",
         jmztab [], "charge must be a non-zero integer";
+    /// An SME `rank` cell is zero (ranks start at `1`).
+    RankZero = "MZT-T041", Structure, Must, FieldReference # "sme-rank",
+        jmztab [], "rank must be a positive integer";
     /// A CV parameter's label is not declared by any `cv[n]-label`.
     CvUndeclared = "MZT-X001", Semantic, Should, FieldReference # "cv1-n-label",
         jmztab [3013], "CV label is not declared";

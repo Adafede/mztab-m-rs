@@ -50,7 +50,7 @@ fn mandatory_core_elements(m: &Metadata<'_>, rules: RuleSet, report: &mut Report
     }
     for (n, run) in m.ms_run.iter() {
         let site = Site::Element("ms_run", n.get());
-        if !present(&run.location) {
+        if run.location.is_none() {
             missing(report, site, MtdKey::MsRun(n, MsRunKey::Location));
         }
         if rules == RuleSet::V2_0 && run.scan_polarity.is_empty() {
@@ -118,12 +118,24 @@ fn mandatory_secondary_elements(m: &Metadata<'_>, report: &mut Report<'_, '_>) {
         if !present(&db.param) {
             missing(report, site, MtdKey::Database(n, DatabaseKey::Database));
         }
+        if !present(&db.version) {
+            missing(report, site, MtdKey::Database(n, DatabaseKey::Version));
+        }
+        let no_db = db
+            .param
+            .as_ref()
+            .and_then(crate::value::cell::Cell::value)
+            .is_some_and(|p| p.name().as_str() == "no database");
         for (field, key) in [
             (&db.prefix, DatabaseKey::Prefix),
-            (&db.version, DatabaseKey::Version),
             (&db.uri, DatabaseKey::Uri),
         ] {
-            if !present(field) {
+            let ok = if no_db {
+                field.is_some()
+            } else {
+                present(field)
+            };
+            if !ok {
                 missing(report, site, MtdKey::Database(n, key));
             }
         }
@@ -134,6 +146,15 @@ fn mandatory_secondary_elements(m: &Metadata<'_>, report: &mut Report<'_, '_>) {
             Site::Document,
             MtdKey::Software(ONE.into(), SoftwareKey::Software),
         );
+    }
+    for (n, sw) in m.software.iter() {
+        if !present(&sw.param) {
+            missing(
+                report,
+                Site::Element("software", n.get()),
+                MtdKey::Software(n, SoftwareKey::Software),
+            );
+        }
     }
     for (n, protocol) in m.protocol.iter() {
         let site = Site::Element("protocol", n.get());
@@ -160,10 +181,19 @@ fn profile_dependent(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, 
         mztab.sme.is_some(),
     );
     let identified = sme
-        || mztab
-            .sml
-            .as_ref()
-            .is_some_and(|t| t.rows.iter().any(|row| !row.database_identifier.is_null()));
+        || mztab.sml.as_ref().is_some_and(|t| {
+            t.rows.iter().any(|row| {
+                row.database_identifier
+                    .value()
+                    .is_some_and(|items| items.iter().any(|c| c.value().is_some()))
+            })
+        });
+    let first_id_measure = m
+        .id_confidence_measure
+        .keys()
+        .next()
+        .unwrap_or_else(|| ONE.into());
+    let first_database = m.database.keys().next().unwrap_or_else(|| ONE.into());
     let dependent = [
         (
             present(&m.quantification_method),
@@ -182,12 +212,12 @@ fn profile_dependent(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, 
         ),
         (
             !m.id_confidence_measure.is_empty(),
-            MtdKey::IdConfidenceMeasure(ONE.into()),
+            MtdKey::IdConfidenceMeasure(first_id_measure),
             sme,
         ),
         (
             !m.database.is_empty(),
-            MtdKey::Database(ONE.into(), DatabaseKey::Database),
+            MtdKey::Database(first_database, DatabaseKey::Database),
             identified,
         ),
     ];

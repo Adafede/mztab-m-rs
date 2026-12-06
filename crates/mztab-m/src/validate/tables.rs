@@ -14,7 +14,7 @@ use crate::model::table::{SmeColumn, SmfColumn, SmlColumn};
 use crate::vocab::section::TableSection;
 use crate::vocab::version::RuleSet;
 
-pub(super) use row::position;
+pub(in crate::validate) use row::position;
 
 pub(super) fn check(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '_>) {
     let declared = mztab
@@ -56,5 +56,5 @@ pub(super) fn check(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '
     sml::sml_rows(mztab, rules, report);
     smf::smf_rows(mztab, rules, report);
     sme::sme_rows(mztab, rules, report);
-    colunit::check(mztab, report);
+    colunit::check(mztab, rules, report);
 }

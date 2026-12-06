@@ -1007,8 +1007,9 @@ place in `validate/` to change if you decide otherwise.
   `jmzTab-m` raises `2046` (`ItemNumberMismatch`).
 - **Choice:** `MZT-T039` (`Code::SmlListLength`, `Structure` layer, error)
   checks each non-null, valid cell among those six SML columns against the
-  item count of `database_identifier` (`0` when `database_identifier` is
-  `null`, skipped when `database_identifier` is `Invalid`). Null cells in
+  item count of `database_identifier` (or against the first non-null, valid
+  column among those six columns when `database_identifier` is `null`;
+  skipped when `database_identifier` is `Invalid`). Null cells in
   the six columns remain allowed; `null` elements inside a `|`-list count
   toward the list length.
 - **Corpus check:** zero corpus files trigger `MZT-T039`.
@@ -1098,3 +1099,25 @@ place in `validate/` to change if you decide otherwise.
   verify exact corpus matches (`OBI:0200000` in `MTBLS263` reports `MZT-X005`
   because the file writes `"data transform"` instead of `"data transformation"`;
   all `BTO`, `CHMO`, `MSIO`, and `STATO` term names match).
+
+### D-085: `ms_run[n]-location = null` and `"no database"` `prefix`/`uri` — PROPOSED
+
+- **Sources:** FREF (`ms_run[1-n]-location`, `database[1-n]-prefix`,
+  `database[1-n]-uri`): `"null"` is valid as a placeholder for an unknown
+  `ms_run[n]-location`, whereas `"no database"` requires `prefix` and `uri`
+  to be `null` rather than absent or non-null.
+- **Choice:** `mandatory::check` accepts `Some(Cell::Null)` for
+  `ms_run[n]-location` (emitting `MZT-T009` only when omitted) and accepts
+  `Some(Cell::Null)` for `prefix` and `uri` when `database[n]` has name
+  `"no database"` while rejecting non-null values (`MZT-T028`) and omissions
+  (`MZT-T009`). Seven `"no database"` corpus files in `tests/golden/corpus.txt`
+  lose false-positive `MZT-T009` findings.
+
+### D-086: Non-zero identification `rank` in SME — PROPOSED
+
+- **Sources:** FREF (`sme-rank`) defines `SME rank` as an increasing positive
+  integer starting from `1` (best ranked identification).
+- **Choice:** `SmeRow::rank` keeps `u32` for lossless parsing, while SME row
+  validation rejects `0` with `MZT-T041` (`Code::RankZero`, `Structure` layer,
+  error).
+- **Corpus check:** zero corpus files emit `rank = 0`.

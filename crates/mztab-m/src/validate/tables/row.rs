@@ -37,14 +37,15 @@ impl Positions {
     }
 }
 
-/// The header position of a stable column (or the end of the header, for
-/// a value of a missing column).
-pub(crate) fn position<S: PartialEq>(header: &Header<'_, S>, column: &S) -> usize {
+/// The header position of a stable column, if present.
+pub(in crate::validate) fn position<S: PartialEq>(
+    header: &Header<'_, S>,
+    column: &S,
+) -> Option<usize> {
     header
         .columns
         .iter()
         .position(|c| matches!(c, Column::Stable(x) if x == column))
-        .unwrap_or(header.columns.len())
 }
 
 /// Per-row reporting context using precomputed column indices.
@@ -70,10 +71,15 @@ impl Rows<'_, '_, '_> {
         }
     }
 
+    fn add_parse_invalid(&mut self, col: usize) {
+        self.report
+            .add_parse_invalid(Site::Cell(self.section, self.row, col), Detail::None);
+    }
+
     /// A value that failed to type.
     pub(super) fn valid<T>(&mut self, cell: &Cell<'_, T>, col: usize) {
         if cell.invalid().is_some() {
-            self.add(Code::InvalidValue, col, Detail::None);
+            self.add_parse_invalid(col);
         }
     }
 
@@ -82,13 +88,13 @@ impl Rows<'_, '_, '_> {
             .value()
             .is_some_and(|items| items.iter().any(|i| i.invalid().is_some()));
         if cell.invalid().is_some() || items_invalid {
-            self.add(Code::InvalidValue, col, Detail::None);
+            self.add_parse_invalid(col);
         }
     }
 
     pub(super) fn number(&mut self, cell: &Cell<'_, Decimal<'_>>, col: usize) {
         if bad_decimal(cell) {
-            self.add(Code::InvalidValue, col, Detail::None);
+            self.add_parse_invalid(col);
         }
     }
 
@@ -104,14 +110,14 @@ impl Rows<'_, '_, '_> {
             .value()
             .is_some_and(|items| items.iter().any(bad_decimal));
         if cell.invalid().is_some() || bad_item {
-            self.add(Code::InvalidValue, col, Detail::None);
+            self.add_parse_invalid(col);
         }
     }
 
     pub(super) fn numbers(&mut self, cells: &[Cell<'_, Decimal<'_>>], positions: &[usize]) {
         for (cell, &at) in cells.iter().zip(positions) {
             if bad_decimal(cell) {
-                self.add(Code::InvalidValue, at, Detail::None);
+                self.add_parse_invalid(at);
             }
         }
     }
@@ -119,7 +125,7 @@ impl Rows<'_, '_, '_> {
     pub(super) fn opts(&mut self, cells: &[Cell<'_, Text<'_>>], positions: &[usize]) {
         for (cell, &at) in cells.iter().zip(positions) {
             if cell.invalid().is_some() {
-                self.add(Code::InvalidValue, at, Detail::None);
+                self.add_parse_invalid(at);
             }
         }
     }
@@ -131,7 +137,7 @@ impl Rows<'_, '_, '_> {
     }
 }
 
-/// Duplicate row ids, keyed by the id's text.
+/// Duplicate row ids.
 pub(super) fn duplicates<'c, I: Ord + Copy + core::fmt::Display + 'c>(
     report: &mut Report<'_, '_>,
     section: TableSection,

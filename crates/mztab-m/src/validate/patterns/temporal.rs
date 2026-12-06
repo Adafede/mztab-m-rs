@@ -44,17 +44,14 @@ pub(in crate::validate) fn is_time(text: &str) -> bool {
     ) else {
         return false;
     };
-    let (frac_nonzero, rest) = match rest.first() {
-        Some(b'.') => {
-            let frac = rest.get(1..).unwrap_or_default();
+    let (frac_nonzero, rest) = match rest.split_first() {
+        Some((b'.', frac)) => {
             let count = frac.iter().take_while(|c| c.is_ascii_digit()).count();
             if count == 0 {
                 return false;
             }
-            let nonzero = frac
-                .get(..count)
-                .is_some_and(|d| d.iter().any(|&c| c != b'0'));
-            (nonzero, frac.get(count..).unwrap_or_default())
+            let (digits, tail) = frac.split_at(count);
+            (digits.iter().any(|&c| c != b'0'), tail)
         }
         _ => (false, rest),
     };
