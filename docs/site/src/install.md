@@ -6,7 +6,7 @@ browser without installation.
 
 ## Command-line tool (`mztab-m`)
 
-Requires Rust (the pinned toolchain `1.100.0` installs automatically through
+Requires Rust `>= 1.100.0` (the pinned toolchain installs automatically through
 `rust-toolchain.toml` under `rustup`).
 
 ```sh

@@ -1,8 +1,8 @@
 # Design
 
 How `mztab-m-rs` is structured and why. The decisions behind each point are in
-[DECISIONS.md](../DECISIONS.md) (referred to as D-nnn); the original
-implementation plan is [PLAN.md](agents/PLAN.md).
+[DECISIONS.md](../DECISIONS.md) (referred to as D-nnn) and
+[docs/decisions/](decisions/).
 
 ## Constraints
 
@@ -212,15 +212,20 @@ on programmatically constructed models carry structural `Path` values
 
 ## JSON (feature `json`)
 
-JSON routes **through TSV text** in both directions (D-071):
+The `json` feature implements a direct typed JSON <-> `MzTab` codec for the JSCH
+representation (D-004, D-071):
 
-- Reading lowers each JSON value into its TSV cell grammar, feeds the TSV
-  reader, and relocates findings to JSON pointers.
-- Writing emits canonical TSV and maps each line into JSON.
+- Reading lexes RFC 8259 JSON, constructs typed metadata and table cells
+  directly, delegates string-carried fallback cells and plain scalars to
+  `tsv::typing` / `tsv::mtd`, and anchors findings at RFC 6901 `Location::Json`
+  pointers (or line/column for JSON syntax errors).
+- Writing streams JSCH JSON directly from `MzTab` without emitting an
+  intermediate TSV document.
 - A JSON string where a structured value is expected carries that value's TSV
-  text so invalid values survive the round trip.
+  text so invalid values and non-spec numbers survive the round trip.
 - Unsupported constructs (unknown keys, unknown columns, ragged rows, and
-  the MetaboScape snake_case dialect) are refused.
+  the MetaboScape snake_case dialect) are refused with `WriteError::Unwritable`
+  or `Code::JsonDialect`.
 - 9 corpus files round-trip unchanged through JSON, 2 differ only in column
   order, and 10 are refused with reasons (`tests/golden/json-corpus.txt`).
 
@@ -260,9 +265,10 @@ JSON routes **through TSV text** in both directions (D-071):
 
 Measured in `BENCHMARKS.md`:
 
-- **Reading:** 120–210 MiB/s, 5–9× slower than a bare line-and-tab scan due to
-  per-cell typing and layout capture.
-- **Memory:** Lossless typed models use 2.5–7× input size; `StreamReader`
-  processes ~1 GB at 0.87 MB peak heap.
-- **JSON:** 3–8× slower than TSV because of the canonical TSV intermediate
-  representation.
+- **Reading:** 49–102 MiB/s across small, medium, large, and synthetic inputs
+  (vs. 285–961 MiB/s for a bare line-and-tab scan) due to per-cell typing and
+  layout capture.
+- **Memory:** Lossless typed models use 2.2–6.7× input size; `StreamReader`
+  processes ~1 GB at 0.87 MB peak heap (436,354 B with lazy chunk generation).
+- **JSON:** `json::to_string` runs at 75–312 MiB/s and `json::parse` at 49–132
+  MiB/s via the direct typed codec.

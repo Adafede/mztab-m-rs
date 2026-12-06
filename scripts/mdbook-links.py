@@ -55,6 +55,7 @@ REPO_TOP_FILES = {
     "NOTICE",
     "README.md",
     "CITATION.cff",
+    "QUESTIONS.md",
 }
 
 REPO_DIRS = (

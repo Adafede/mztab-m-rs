@@ -3,8 +3,8 @@
 Reader, writer and validator for [mzTab-M](https://github.com/HUPO-PSI/mzTab-M),
 the HUPO-PSI / MSI exchange format for mass-spectrometry metabolomics results.
 
-**Status: early development (0.1).** The API, finding codes and
-severities may change; the rules follow a draft of the specification.
+**Status: early development (0.1).** The API, finding codes, and severities
+are pre-`1.0` and follow the pinned `2.1.0-M` specification draft.
 
 - Implements mzTab-M **2.1.0-M**, a draft pinned to one commit of the
   specification. It also reads and validates **2.0.0-M**.
@@ -98,7 +98,7 @@ is [`mztab-m-cli`](https://github.com/Adafede/mztab-m-rs/tree/main/crates/mztab-
 
 | Feature | Default | What it adds |
 |---|---|---|
-| `json` | off | `json::parse`, `json::to_string`, `json::write`, `json::write_string`, `json::write_findings` |
+| `json` | off | `json::parse`, `json::parse_bytes`, `json::to_string`, `json::write`, `json::write_string`, `json::write_findings` |
 
 ## Where the rules come from
 

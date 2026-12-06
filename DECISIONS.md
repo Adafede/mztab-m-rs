@@ -251,24 +251,23 @@ Abbreviations used for the sources:
 ## jmzTab-m deviations
 
 The spec wins over jmzTab-m. Every deviation is listed here, and the
-differential test harness expects each one. Item numbers point to
-`docs/agents/jmztab-m-rules.md` §Quirks.
+differential test harness expects each one.
 
 | ID | jmzTab-m behaviour | Spec | Proposal | Status |
 |---|---|---|---|---|
-| J-01 | Trims whitespace around cells and drops trailing empty cells (q1). | Tab is the only delimiter. | Values are kept verbatim. Leading/trailing whitespace → WARN. Trailing empty cells on a table row → ERROR (empty cell). Trailing tabs on MTD lines → INFO (corpus). | PROPOSED |
-| J-02 | Accepts `1e5`, `Infinity`, `INF`, hex floats, and the `d`/`f` suffixes (q2). | xs:decimal + `NaN` + `null`. No scientific notation, no infinity. | ERROR. Each disagreement in the differential tests is tagged J-02. | PROPOSED |
-| J-03 | `NULL` passes as null (q3). | `null` (case-sensitive by §5.18 "case sensitivity"). | Only the exact string `null` is null. | PROPOSED |
-| J-04 | Section prefixes are case-insensitive, long names are accepted, and MTD keys are lowercased (q4). | "All column labels and field names are case-sensitive." | Case-sensitive. A case-insensitive match → ERROR with a fix-it hint. | PROPOSED |
-| J-05 | Uses `find()` partial regex matching (q5). | Full match is implied. | Full match. | PROPOSED |
-| J-06 | Lenient `parseParam` (q6). | `[label, accession, name, value]` | Strict grammar. Recovery hints are given in the error. | PROPOSED |
-| J-07 | Crashes on `assay[n]-custom[m]` and similar inputs (q7). | `assay[n]-custom[m]` is a valid spec field. | Parse it. Never panic (fuzzed). | DECIDED (hard constraint) |
+| J-01 | Trims whitespace around cells and drops trailing empty cells. | Tab is the only delimiter. | Values are kept verbatim. Leading/trailing whitespace → WARN. Trailing empty cells on a table row → ERROR (empty cell). Trailing tabs on MTD lines → INFO (corpus). | PROPOSED |
+| J-02 | Accepts `1e5`, `Infinity`, `INF`, hex floats, and the `d`/`f` suffixes. | xs:decimal + `NaN` + `null`. No scientific notation, no infinity. | ERROR. Each disagreement in the differential tests is tagged J-02. | PROPOSED |
+| J-03 | `NULL` passes as null. | `null` (case-sensitive by §5.18 "case sensitivity"). | Only the exact string `null` is null. | PROPOSED |
+| J-04 | Section prefixes are case-insensitive, long names are accepted, and MTD keys are lowercased. | "All column labels and field names are case-sensitive." | Case-sensitive. A case-insensitive match → ERROR with a fix-it hint. | PROPOSED |
+| J-05 | Uses `find()` partial regex matching. | Full match is implied. | Full match. | PROPOSED |
+| J-06 | Lenient `parseParam`. | `[label, accession, name, value]` | Strict grammar. Recovery hints are given in the error. | PROPOSED |
+| J-07 | Crashes on `assay[n]-custom[m]` and similar inputs. | `assay[n]-custom[m]` is a valid spec field. | Parse it. Never panic (fuzzed). | DECIDED (hard constraint) |
 | J-08 | Skips model-level checks once any Error is raised. | — | Collect all findings. Layers run independently on a partial model. | DECIDED (requirement) |
-| J-09 | Table presence comes from rows, so a header-only table counts as absent (q9). | SPEC §5.18: empty table ≠ omitted. | A present header means the section is present. Header-only in 2.1 → see D-019. | OPEN |
-| J-10 | No SMF→SME reference check in M+F+E files (q10). | M+F+E: SME_ID_REFS MUST resolve. | Always check. | PROPOSED |
-| J-11 | assay, cv, software, scan_polarity and SV are required under profile `M` (q11). | Some MTD fields are profile-conditional. | Follow the spec. `scan_polarity` is optional in 2.1 (D-014). | OPEN |
-| J-12 | Profile rules apply to 2.0.0-M files (q12). | Profiles were introduced in 2.1. | 2.0 files: profile inferred, INFO only. No ERROR for rules that exist only in 2.1. | PROPOSED |
-| J-13 | A UTF-8 BOM gives a fatal 1000 (q13). | "parsers should be able to recognize commonly used encodings" | Strip the BOM and emit INFO. Record it for round-trip. Only UTF-8 is supported (core is `&str`/`&[u8]`). | PROPOSED |
+| J-09 | Table presence comes from rows, so a header-only table counts as absent. | SPEC §5.18: empty table ≠ omitted. | A present header means the section is present. Header-only in 2.1 → see D-019. | OPEN |
+| J-10 | No SMF→SME reference check in M+F+E files. | M+F+E: SME_ID_REFS MUST resolve. | Always check. | PROPOSED |
+| J-11 | assay, cv, software, scan_polarity and SV are required under profile `M`. | Some MTD fields are profile-conditional. | Follow the spec. `scan_polarity` is optional in 2.1 (D-014). | OPEN |
+| J-12 | Profile rules apply to 2.0.0-M files. | Profiles were introduced in 2.1. | 2.0 files: profile inferred, INFO only. No ERROR for rules that exist only in 2.1. | PROPOSED |
+| J-13 | A UTF-8 BOM gives a fatal 1000. | "parsers should be able to recognize commonly used encodings" | Strip the BOM and emit INFO. Record it for round-trip. Only UTF-8 is supported (core is `&str`/`&[u8]`). | PROPOSED |
 | J-14 | All stable columns are required; column order is free. | FREF: "All MANDATORY", "order MUST". | See D-010. | OPEN |
 | J-15 | Does not check uniqueness of SML/SMF/SME_ID, the ambiguity-code range, or duplicate indexed MTD keys. | IDs are "within file unique"; JSCH min 1 / max 3. | ERROR for each. | PROPOSED |
 | J-16 | Adduct regex is not applied to SME `adduct_ion`. | JSCH has the pattern on SME. | Apply it. | PROPOSED |
@@ -293,9 +292,7 @@ differential test harness expects each one. Item numbers point to
 - **Issue:** differential testing against jmzTab-m needs Java. None is installed
   here. The options are a bioconda or Docker `jmztab-m` container, or a CI-only
   job.
-- **Proposal:** use a CI job that downloads the pinned release JAR and validates
-  with a recorded checksum. Its JSON/XML output is committed as golden files, so
-  local `cargo test` needs no JVM.
+- **Proposal:** use a CI job (`.github/workflows/oracle.yml`, see D-066) that builds the pinned `third_party/jmzTab-m` CLI and commits its outputs under `crates/mztab-m/tests/oracle/`, so local `cargo test` needs no JVM.
 
 ### D-031: Template `uses: $/…` — RETRACTED (2026-11-17)
 
@@ -309,9 +306,9 @@ differential test harness expects each one. Item numbers point to
 
 ### D-040: Test corpora as pinned git submodules, not vendored copies — PROPOSED (M0)
 
-- **Change from the plan:** PLAN.md said the corpora would be "vendored".
-  Instead, `third_party/mzTab-M` (pinned to `e66c19e`) and
-  `third_party/jmzTab-m` (pinned to `182e909`) are git submodules.
+- **Origin:** Originally planned as vendored copies, `third_party/mzTab-M`
+  (pinned to `e66c19e`) and `third_party/jmzTab-m` (pinned to `182e909`) are
+  tracked as git submodules instead.
 - **Why:**
   - Provenance is exact.
   - The upstream licences (CC-BY-4.0, Apache-2.0) stay intact.
@@ -332,7 +329,7 @@ differential test harness expects each one. Item numbers point to
   adopting `rusti-graben` updates on the polish branch.
 - **`CITATION.cff` and `codemeta.json`:** `CITATION.cff` was adopted once author
   contact and ORCID details were provided (`doi`/`version`/`date-released` remain
-  marked `TODO(human)` until release); `codemeta.json` is not adopted yet.
+  open in `QUESTIONS.md` `H-07` until release); `codemeta.json` is not adopted yet.
 
 ## Model and grammars (M1)
 
@@ -424,7 +421,7 @@ These §3 items depend on the reader's design and land with it:
   from the trimmed text, so `assay[1]| assay[2]` (xcms, the 2.1 field
   reference's own example) types correctly.
 - **Round trip:** the typed value of a trimmed cell has no spaces, so such
-  cells are not written back byte-exact. PLAN §6 already excludes them.
+  cells are not written back byte-exact.
 
 ### D-057: `study_variable_group[n]-datatype` is a closed vocabulary — PROPOSED (M2)
 
@@ -442,7 +439,7 @@ These §3 items depend on the reader's design and land with it:
   builder as `Parsed: FromIterator<Event>`, so "streamed and whole reads give
   the same document" is a test (corpus, fixtures, proptest, fuzz target), not
   a hope.
-- **Callback, not iterator** (PLAN §2 sketched `push -> Events`):
+- **Callback, not iterator:**
   `StreamReader::push(chunk, &mut impl FnMut(Event<'_>))`. The callback's
   higher-ranked lifetime stops a caller from keeping a borrowed event, so no
   internal buffering of events is needed; `Event::into_owned` keeps one.
@@ -510,8 +507,8 @@ These §3 items depend on the reader's design and land with it:
 
 ### D-062: The writer refuses what would not read back — PROPOSED (M3)
 
-- `write` returns `Result<(), WriteError>` instead of the `fmt::Result` in
-  PLAN §2, because some models built or edited in code cannot be written
+- `write` returns `Result<(), WriteError>` instead of `fmt::Result`,
+  because some models built or edited in code cannot be written
   faithfully. `WriteError::Unwritable` names the output line and the reason:
   raw text with a tab or newline, a line ending in `\r`, an invalid cell
   whose raw text is `null`, an empty list, a list of one `null`, a unit
@@ -522,7 +519,7 @@ These §3 items depend on the reader's design and land with it:
   writer checks everything it writes inside a list with it. Found by the
   `roundtrip` fuzz target: the reader kept `[|` as one invalid item, which
   the first writer refused.
-- **No `WriteConfig`.** PLAN §2 sketched one; nothing needs configuring yet.
+- **No `WriteConfig`.** Nothing needs configuring when writing TSV.
 
 ### D-063: Round trips of a model without layout — PROPOSED (M3)
 
@@ -606,7 +603,7 @@ place in `validate/` to change if you decide otherwise.
 
 ### D-067: Semantic checks, as built — PROPOSED (M5)
 
-- API (PLAN §2): `validate::semantic(&MzTab, &Config, &dyn TermLookup)`,
+- **API:** `validate::semantic(&MzTab, &Config, &dyn TermLookup)`,
   and `validate::all` now takes the lookup too. `cv::NoTerms` holds no
   vocabulary; then only the checks that need no terms run.
 - `TermLookup` answers `covers(prefix)`, `term(accession)` (name,
@@ -699,21 +696,25 @@ place in `validate/` to change if you decide otherwise.
 
 ## JSON (M6)
 
-### D-071: JSON through TSV text — PROPOSED (M6)
+### D-071: Direct typed JSCH JSON codec — PROPOSED (M6, updated M15)
 
 - Feature `json` (off by default): `json::parse(&str) -> Parsed<'static>`,
-  `json::write` and `json::to_string`. JSCH dialect only (D-004); a
-  document with the snake_case table keys (MetaboScape) gets `S017` and
-  nothing is read. A hand-rolled RFC 8259 parser (nesting limit 128; a
-  leading BOM is skipped).
-- **One grammar.** The reader carries each JSON value into the TSV line
-  that holds it and lets the TSV reader type it; the writer writes the
-  model as canonical TSV and carries each line into JSON. So a document
-  reads the same from either format, and the TSV reader's findings are
-  relocated to JSON pointers (`Location::Json`, e.g.
-  `/smallMoleculeFeature/0/charge`). JSON syntax errors are located by
-  line and column. The model owns its text (escaped strings), hence
-  `'static`.
+  `json::parse_bytes(&[u8]) -> Parsed<'static>`, `json::write`, and
+  `json::to_string`. JSCH dialect only (D-004); a document with the snake_case
+  table keys (MetaboScape) gets `S017` and nothing is read. A hand-rolled RFC
+  8259 parser (nesting limit 128; a leading BOM is skipped).
+- **Direct codec (M15):** Originally (M6), JSON routed through canonical TSV
+  text in both directions. Both `json::write` and `json::parse` now convert
+  directly between JSCH JSON and typed `MzTab` model values without emitting or
+  parsing an intermediate TSV document. Typed JSON values construct `Param`,
+  `Decimal`, `Text`, `ColUnit`, `SpectraRef`, indexed ids, and table rows
+  directly; only string-carried fallback cells and plain scalars delegate to
+  `tsv::typing` / `tsv::mtd` with findings anchored directly at their RFC 6901
+  `Location::Json(Path)`. JSON syntax errors are located by line and column.
+  The model owns its text (escaped strings), hence `'static`. Nested `Parameter`
+  objects inside `ExtendedParameter.value` are explicitly rejected with
+  `Code::JsonShape` (`expected a parameter`) because `Param::value` is flat
+  text/number in the mzTab-M model.
 - **Strings carry TSV text.** Where a structured value is expected
   (parameter, reference, list, number), a JSON string is that value's TSV
   text. The writer uses this for what it cannot put in JSON form (an
@@ -754,10 +755,8 @@ place in `validate/` to change if you decide otherwise.
   unknown columns, rows with more cells than their header, abundance
   columns that are not exactly the metadata ids in ascending order, and a
   table without rows whose header is not the standard one. The line
-  number is in the canonical TSV. A lossy conversion, if wanted, is the
-  CLI's (M7).
-- **Comments** are not carried: the writer writes `"comment": null` and
-  the reader ignores `comment` members (they are presentation, D-061).
+  number is in the canonical TSV. A lossy conversion is available via `--lossy`.
+- **Comments** are carried as top-level `Comment` objects per D-075.
 - **Corpus agreement** (`tests/golden/json-corpus.txt`): of the 21 TSV
   files, 9 read back from JSON as the same model; the two LipidCompass
   files as the same up to column order (they interleave
@@ -769,17 +768,6 @@ place in `validate/` to change if you decide otherwise.
 - Codes `S014`-`S018` (syntax layer): not JSON, wrong JSON form, unknown
   member (warning, ignored), other dialect, a string with a tab or line
   feed (or ending a line with a carriage return), which TSV cannot carry.
-- **Direct codec addendum — PROPOSED (M15):** Both `json::write` and
-  `json::parse` now convert directly between JSCH JSON and typed
-  `MzTab` model values without emitting or parsing an intermediate TSV
-  document (line-origin relocation removed). Typed JSON values construct
-  `Param`, `Decimal`, `Text`, `ColUnit`, `SpectraRef`, indexed ids, and
-  table rows directly; only string-carried fallback cells and plain
-  scalars delegate to `tsv::typing` / `tsv::mtd` with findings anchored
-  directly at their RFC 6901 `Location::Json(Path)`. Nested `Parameter`
-  objects inside `ExtendedParameter.value` are explicitly rejected with
-  `Code::JsonShape` (`expected a parameter`) because `Param::value`
-  is flat text/number in the mzTab-M TSV model.
 
 ## CLI and WASM demo (M7)
 
@@ -787,7 +775,7 @@ place in `validate/` to change if you decide otherwise.
 
 - **`mztab-m-cli`** (binary `mztab-m`): `validate`, `fmt`, `convert`,
   `inspect`. Dependencies: `mztab-m` (with `json`) and `mztab-m-obo` only;
-  arguments are hand-parsed (PLAN §5). All logic is in the library's
+  arguments are hand-parsed. All logic is in the library's
   `run(args, &mut dyn Io) -> u8`; `main` only supplies files and standard
   streams, so the commands are tested in memory and the binary once.
 - **Input:** a file or `-` (standard input). JSON if the name ends in
@@ -832,7 +820,7 @@ place in `validate/` to change if you decide otherwise.
   value for 'frame-pointer' attribute"). Revisit when either side moves.
   `criterion_group!` is not used, because its generated function has no
   docs; the bench writes its `main` instead.
-- **No `memchr` feature in the core (PLAN §5 asked to measure first).** A
+- **No `memchr` feature in the core.** A
   `memchr` scan is 1.3–1.8× faster than the std split. But the scan is
   under a fifth of parse time, which goes to typing cells and recording the
   layout, so the feature would gain a few percent at the cost of the core's
@@ -840,7 +828,7 @@ place in `validate/` to change if you decide otherwise.
 - **The streaming bound is enforced:** the heap bench asserts a peak under
   64 MB while streaming a ~1 GB synthetic document. It measured 0.87 MB.
 - **The jmzTab-m comparison is not done.** It needs the jmzTab-m CLI built
-  (a Maven download, not approved yet) and hyperfine.
+  and hyperfine.
 
 ## Release preparation (M9)
 

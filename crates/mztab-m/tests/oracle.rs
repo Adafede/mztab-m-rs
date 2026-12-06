@@ -1,4 +1,4 @@
-//! Differential testing against jmzTab-m (PLAN §6, DECISIONS D-030).
+//! Differential testing against jmzTab-m (DECISIONS D-030, D-066).
 //!
 //! For every committed jmzTab-m output in `tests/oracle/`, the findings of
 //! this crate and of jmzTab-m are compared by jmzTab-m code and line. Each

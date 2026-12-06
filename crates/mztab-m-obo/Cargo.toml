@@ -9,8 +9,7 @@ repository.workspace = true
 license.workspace = true
 keywords = ["mass-spectrometry", "metabolomics", "mztab", "obo", "ontology"]
 categories = ["no-std", "parser-implementations", "science", "wasm"]
-# Sources only: the tests read the pinned spec and corpora from the
-# repository (third_party/), which a package cannot carry.
+# Sources only: keep published tarballs minimal.
 include = ["/src", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE", "/NOTICE"]
 
 [package.metadata.docs.rs]

@@ -1,5 +1,5 @@
-//! Throughput of every stage on corpus files and a synthetic 100 MB file
-//! (PLAN §7). `cargo bench -p mztab-m-bench --bench throughput`.
+//! Throughput of every stage on corpus files and a synthetic 100 MB file.
+//! `cargo bench -p mztab-m-bench --bench throughput`.
 
 use core::hint::black_box;
 use core::time::Duration;

@@ -74,9 +74,10 @@ Golden files are rewritten with `BLESS=1`; see the README in each
 
 ## Agent-only material
 
-[docs/agents/](docs/agents/) holds what agents wrote for themselves or for
-the maintainer: the original plan, recon reports, the milestone log, and
-[sandbox.md](docs/agents/sandbox.md) for sandboxed sessions.
+[docs/agents/sandbox.md](docs/agents/sandbox.md) documents running the tools in
+sandboxed agent sessions. Historical architectural decisions live in
+[docs/decisions/](docs/decisions/), and unresolved human/domain questions live in
+[QUESTIONS.md](QUESTIONS.md).
 
 Every AI-written document that stays in the repository starts with a
 one-line `> Provenance:` note. Add one to anything new you write outside

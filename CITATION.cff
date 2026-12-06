@@ -23,4 +23,3 @@ keywords:
   - bioinformatics
   - rust
   - wasm
-# TODO(human): set `version`, `date-released`, and `doi` once a release and Zenodo archive exist.

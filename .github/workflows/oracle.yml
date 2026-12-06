@@ -2,7 +2,7 @@ name: Oracle
 
 # Runs the jmzTab-m validator (built from the pinned third_party/jmzTab-m
 # submodule) over the pinned mzTab-M examples and the reader fixtures, and
-# compares its output with tests/oracle/ (DECISIONS D-030, PLAN §6).
+# compares its output with tests/oracle/ (DECISIONS D-030, D-066).
 #
 # The outputs are an artifact; to adopt them, download it, copy the files
 # into crates/mztab-m/tests/oracle/, and commit. `cargo test --test oracle`

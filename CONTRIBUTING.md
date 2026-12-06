@@ -15,21 +15,18 @@ ones.
   spec. If you know how the spec is meant to be read, say so in an issue.
 - **The jmzTab-m comparison.** `crates/mztab-m/tests/oracle.rs` compares
   structural/syntactic findings against the 23 committed jmzTab-m outputs;
-  semantic comparison (`jmztabm-cli -s`) remains future work.
+  semantic comparison (`jmztabm-cli -s`) is not implemented.
 - **Bindings on other platforms.** The Python and R packages have mainly been
   tested on macOS arm64; Linux CI exists, Windows is untested.
 - **Other vocabularies** (UO, OBI, NCBITaxon, …), pinned and checked like
   PSI-MS.
 
-Draft issues for these are in [docs/proposed-issues.md](docs/proposed-issues.md).
-
 ### Label plan
 
-- **`good first issue`**: self-contained tasks with clear files and checks
-  (for example, items 3 and 6 in [docs/proposed-issues.md](docs/proposed-issues.md)).
+- **`good first issue`**: self-contained tasks with clear files and checks.
 - **`help wanted`**: larger or domain-specific tasks where community input or
-  platform access helps (such as real-world mzTab-M files, reviewing `DECISIONS.md`,
-  running the jmzTab-m oracle, or testing Windows wheels).
+  platform access helps (such as real-world mzTab-M files, reviewing `DECISIONS.md`
+  and `QUESTIONS.md`, running the jmzTab-m oracle, or testing Windows wheels).
 
 ## Setup
 

@@ -58,7 +58,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          submodules: true # the tests read the spec's golden documents
+          # Python tests read crates/mztab-m/tests/golden/ (no submodules needed).
 
       - name: Install pinned toolchain
         run: rustup toolchain install
@@ -80,7 +80,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          submodules: true # the tests read the spec's golden documents
+          # R tests use inline fixtures (no submodules needed).
 
       - name: Install pinned toolchain
         run: rustup toolchain install

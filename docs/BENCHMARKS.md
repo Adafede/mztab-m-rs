@@ -89,7 +89,7 @@ Peak heap during the stage, net of what existed before it, and the number of all
 
 - **Streaming memory is bounded by the line, not the file:** `0.87 MB` in the initial run and `436,354 B` after `e9217d3` removed eager generator metadata allocations.
 - **The model costs 2.5–7× its text.** The medium file is dense in short cells (each one a `Cell<T>` with its lexeme), the large file less so. That cost is the price of a typed, lossless model; streaming is the answer for files that do not fit.
-- **`parse_owned` allocates once per owned string.** Avoiding that would need an arena, which the zero-dependency, `no_std` core does not have (`PLAN §5`).
+- **`parse_owned` allocates once per owned string.** Avoiding that would need an arena, which the zero-dependency, `no_std` core does not have.
 
 ## WASM demo bundle (2026-12-03)
 
@@ -103,5 +103,5 @@ Peak heap during the stage, net of what existed before it, and the number of all
 
 ## Not done
 
-- **Speed against `jmzTab-m` (CLI against CLI, e.g. with `hyperfine`).** The pinned `jmzTab-m` CLI builds locally with JDK and Maven for correctness oracle testing (`crates/mztab-m/tests/oracle.rs`), while CLI runtime speed comparison has not been measured and no speed claim is made. In-process JMH is out of scope (`PLAN §7`).
+- **Speed against `jmzTab-m` (CLI against CLI, e.g. with `hyperfine`).** The pinned `jmzTab-m` CLI builds locally with JDK and Maven for correctness oracle testing (`crates/mztab-m/tests/oracle.rs`), while CLI runtime speed comparison has not been measured and no speed claim is made. In-process JMH is out of scope.
 - **Repeated runs and variance across machines.** Single laptop (`Apple M1 Pro`); 10 samples per throughput stage in the 2026-12-03 refresh (`ab43b5e`).

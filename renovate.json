@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Only the custom regex managers below; Dependabot covers Cargo and GitHub Actions.",
+  "description": "Only the custom regex managers below; Dependabot covers Cargo, uv, and GitHub Actions.",
   "extends": [
     "config:recommended",
     ":semanticCommits"

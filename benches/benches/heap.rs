@@ -1,5 +1,5 @@
 //! Peak heap and allocation counts (dhat), and the streaming memory bound
-//! on a 1 GB synthetic document (PLAN §7).
+//! on a 1 GB synthetic document.
 //! `cargo bench -p mztab-m-bench --bench heap`.
 #![expect(clippy::print_stdout, reason = "the bench prints its report table")]
 
