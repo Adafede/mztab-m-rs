@@ -21,52 +21,56 @@ pub(super) fn check(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '
         rules,
         MtdKey::ColunitSmallMolecule,
         &m.colunit_small_molecule,
-        mztab.sml.as_ref(),
-        false,
+        mztab.sml.as_ref().map(non_abundance_columns),
         report,
     );
     check_table(
         rules,
         MtdKey::ColunitSmallMoleculeFeature,
         &m.colunit_small_molecule_feature,
-        mztab.smf.as_ref(),
-        false,
+        mztab.smf.as_ref().map(non_abundance_columns),
         report,
     );
     check_table(
         rules,
         MtdKey::ColunitSmallMoleculeEvidence,
         &m.colunit_small_molecule_evidence,
-        mztab.sme.as_ref(),
-        true,
+        mztab
+            .sme
+            .as_ref()
+            .map(|t| t.header.columns.iter().map(ToString::to_string).collect()),
         report,
     );
 }
 
-fn check_table<S: core::fmt::Display, R>(
+fn non_abundance_columns<S: core::fmt::Display, R>(
+    table: &Table<'_, S, R>,
+) -> BTreeSet<alloc::string::String> {
+    table
+        .header
+        .columns
+        .iter()
+        .filter(|col| !matches!(col, Column::Abundance(_)))
+        .map(ToString::to_string)
+        .collect()
+}
+
+fn check_table(
     rules: RuleSet,
     key: MtdKey,
     units: &[Cell<'_, ColUnit<'_>>],
-    table: Option<&Table<'_, S, R>>,
-    allow_abundance: bool,
+    columns: Option<BTreeSet<alloc::string::String>>,
     report: &mut Report<'_, '_>,
 ) {
     if !units.iter().any(|c| !c.is_null()) {
         return;
     }
-    let Some(table) = table else {
+    let Some(columns) = columns else {
         if rules == RuleSet::V2_1 {
             report.add(Code::ProfileField, Site::Key(key), Detail::Key(key));
         }
         return;
     };
-    let columns: BTreeSet<alloc::string::String> = table
-        .header
-        .columns
-        .iter()
-        .filter(|col| allow_abundance || !matches!(col, Column::Abundance(_)))
-        .map(ToString::to_string)
-        .collect();
     for (nth, unit) in units.iter().enumerate() {
         let Some(ColUnit { column, .. }) = unit.value() else {
             continue;

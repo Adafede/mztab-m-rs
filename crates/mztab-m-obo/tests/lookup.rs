@@ -284,8 +284,11 @@ fn obo_comments_qualifiers_tabs_empty_targets_and_eq() {
     );
 
     // Header empty targets & observationally equal ontologies with/without namespace header.
-    let empty_hdr = Ontology::parse("data-version: ! empty\nontology: ! empty\n[Term]\nid: MS:1\n");
+    let empty_hdr = Ontology::parse(
+        "data-version: ! empty\nontology: ! empty\n[Term]\nid: ! empty\n[Term]\nid: MS:1\n",
+    );
     assert_eq!(empty_hdr.data_version(), None);
+    assert!(empty_hdr.term("").is_none());
     let with_ns = Ontology::parse("ontology: ms\n[Term]\nid: MS:1\n");
     let without_ns = Ontology::parse("[Term]\nid: MS:1\n");
     assert_eq!(

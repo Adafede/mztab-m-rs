@@ -336,24 +336,16 @@ impl<'a> JsonWriter<'a> {
         }
     }
 
-    pub(super) fn cell_list_int(
-        &mut self,
-        invalid: Option<&Raw<'_>>,
-        items: Option<&[Option<Result<u32, &Raw<'_>>>]>,
-    ) {
-        if let Some(r) = invalid {
-            self.str(r.as_str());
-            return;
+    pub(super) fn cell_list_id_refs<T>(&mut self, cell: &Cell<'_, List<'_, T>>, id: fn(&T) -> u32) {
+        match cell {
+            Cell::Null => self.raw("null"),
+            Cell::Invalid(r) => self.str(r.as_str()),
+            Cell::Value(list) => self.write_array(list, |w, item| match item {
+                Cell::Null => w.raw("null"),
+                Cell::Value(v) => w.u32(id(v)),
+                Cell::Invalid(r) => w.int_invalid(r.as_str()),
+            }),
         }
-        let Some(items) = items else {
-            self.raw("null");
-            return;
-        };
-        self.write_array(items, |w, item| match item {
-            None => w.raw("null"),
-            Some(Ok(n)) => w.u32(*n),
-            Some(Err(r)) => w.int_invalid(r.as_str()),
-        });
     }
 
     pub(super) fn cell_spectra_refs(&mut self, cell: &Cell<'_, List<'_, SpectraRef<'_>>>) {

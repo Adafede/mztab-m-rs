@@ -334,12 +334,22 @@ mod tests {
             ("negativeInteger", "-1", Some(true)),
             ("negativeInteger", "0", Some(false)),
             ("nonNegativeInteger", "-0", Some(true)),
+            ("nonPositiveInteger", "0", Some(true)),
+            ("nonPositiveInteger", "+0", Some(true)),
+            ("nonPositiveInteger", "-0", Some(true)),
+            ("nonPositiveInteger", "-42", Some(true)),
+            ("nonPositiveInteger", "1", Some(false)),
+            ("unsignedByte", "-0", Some(true)),
+            ("unsignedShort", "-0", Some(true)),
             ("unsignedInt", "-0", Some(true)),
+            ("unsignedLong", "-0", Some(true)),
         ];
         for (kind, value, expected) in cases {
             assert_eq!(xsd_matches(kind, value), expected, "{kind} {value}");
         }
         assert!(is_uri("http://[::1]:8080/path?x=1#frag"));
+        assert!(is_uri("https://user%20name:pw@example.org/p"));
+        assert!(!is_uri("https://bad%ZZ@example.org/p"));
         assert!(!is_uri("http://example.org:abc/path"));
         assert!(!is_uri("http://example.org/a[1]"));
         assert!(!is_uri("http://[::1/path"));

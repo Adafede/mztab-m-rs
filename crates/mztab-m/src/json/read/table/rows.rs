@@ -20,20 +20,42 @@ use crate::tsv::table::u32_of;
 use crate::value::cell::Cell;
 use crate::value::text::Raw;
 
-pub(super) fn fill_table_row(
-    row_schema: &RowSchema,
-    row_node: &Node<'_>,
+/// Schema and inferred column layout shared across all rows in one table.
+pub(super) struct RowLayout<'r> {
+    pub(super) schema: &'r RowSchema,
+    pub(super) kinds: &'r [ColKind<'r>],
+    pub(super) has_opt_field: bool,
+}
+
+/// Reusable per-row scratch buffers hoisted across all rows in a table.
+#[derive(Default)]
+pub(super) struct RowScratch<'a> {
+    by_key: BTreeMap<&'a str, &'a Node<'a>>,
+    by_opt: BTreeMap<&'a str, (u32, &'a Node<'a>)>,
+    row_findings: Vec<Finding>,
+}
+
+pub(super) fn fill_table_row<'a>(
+    layout: &RowLayout<'_>,
+    row_node: &'a Node<'a>,
     here: &Path,
-    kinds: &[ColKind<'_>],
-    has_opt_field: bool,
     cx: &mut ReadCx,
+    scratch: &mut RowScratch<'a>,
     builder: &mut dyn RowBuilder,
 ) -> bool {
+    let RowLayout {
+        schema: row_schema,
+        kinds,
+        has_opt_field,
+    } = *layout;
     let Value::Object(members) = &row_node.value else {
         cx.report(Code::JsonShape, here, Detail::Expected("an object"));
         return false;
     };
-    let mut by_key: BTreeMap<&str, &Node<'_>> = BTreeMap::new();
+    scratch.by_key.clear();
+    scratch.by_opt.clear();
+    scratch.row_findings.clear();
+    let by_key = &mut scratch.by_key;
     for (key, value) in members {
         let k = key.as_ref();
         if by_key.contains_key(k) {
@@ -80,7 +102,7 @@ pub(super) fn fill_table_row(
             cx.report(Code::JsonUnknownKey, &at, Detail::None);
         }
     }
-    let mut by_opt: BTreeMap<&str, (u32, &Node<'_>)> = BTreeMap::new();
+    let by_opt = &mut scratch.by_opt;
     if has_opt_field && let Some(Value::Array(opts)) = by_key.get("opt").map(|n| &n.value) {
         for (n, opt) in opts.iter().enumerate() {
             if let Some(name) = opt_name(opt) {
@@ -97,13 +119,12 @@ pub(super) fn fill_table_row(
         };
     }
 
-    let mut row_findings = Vec::new();
     let mut fill = RowFillCtx {
         here,
-        by_key: &by_key,
+        by_key,
         arrays,
-        by_opt: &by_opt,
-        findings: &mut row_findings,
+        by_opt,
+        findings: &mut scratch.row_findings,
         builder,
     };
     let last_col = kinds.len().saturating_sub(1);
@@ -119,7 +140,7 @@ pub(super) fn fill_table_row(
             return false;
         }
     }
-    cx.findings.extend(row_findings);
+    cx.findings.append(&mut scratch.row_findings);
     true
 }
 

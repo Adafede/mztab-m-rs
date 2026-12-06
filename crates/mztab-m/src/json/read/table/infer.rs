@@ -7,8 +7,8 @@ use core::num::NonZeroU32;
 
 use super::{ColKind, Key, RowSchema, row_key};
 use crate::diag::code::Code;
-use crate::diag::finding::Detail;
-use crate::diag::location::Path;
+use crate::diag::finding::{Detail, Finding};
+use crate::diag::location::{Location, Path};
 use crate::json::read::{ReadCx, items};
 use crate::json::value::{Node, Value};
 use crate::model::table::OptColumn;
@@ -155,7 +155,7 @@ fn infer_columns<'a>(
                 Some(Key::Array(arr_idx, arr)) => {
                     if matches!(value.value, Value::Array(_)) && seen.insert(key.as_ref()) {
                         let len = max_len.get(arr_idx).copied().unwrap_or(0);
-                        let ids: Vec<u32> = cx.ids.get(arr.element).cloned().unwrap_or_default();
+                        let ids: &[u32] = cx.ids.get(arr.element).map_or(&[], Vec::as_slice);
                         for pos in 0..len {
                             let fallback = u32_of(pos + 1);
                             let id = ids.get(pos).copied().unwrap_or(fallback);
@@ -170,7 +170,11 @@ fn infer_columns<'a>(
                                     pos,
                                 });
                             } else {
-                                cx.report(Code::DuplicateColumn, at, Detail::None);
+                                cx.findings.push(Finding::new(
+                                    Code::DuplicateColumn,
+                                    Location::Json(at.clone()),
+                                    Detail::None,
+                                ));
                                 header_cols.push(HeaderToken::Unknown(Raw::owned(format!(
                                     "{}[{id}]",
                                     arr.json

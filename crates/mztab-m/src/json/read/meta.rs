@@ -110,6 +110,20 @@ fn item_id(
     next_free_id(position, used)
 }
 
+fn element_known_keys(element: &Element) -> Vec<&'static str> {
+    let mut known = Vec::with_capacity(2 + element.props.len());
+    known.push("id");
+    if let Some((json, _, _)) = element.value {
+        known.push(json);
+    }
+    known.extend(element.props.iter().map(|&(json, _)| json));
+    // `name` of an ms_run is JSCH's, with no TSV key (DECISIONS D-071).
+    if element.json == "ms_run" {
+        known.push("name");
+    }
+    known
+}
+
 fn read_element(
     element: &Element,
     node: &Node<'_>,
@@ -120,6 +134,7 @@ fn read_element(
     let raw = items(node, at, cx);
     let mut used = explicit_ids(&raw);
     let mut ids = Vec::with_capacity(raw.len());
+    let known = element_known_keys(element);
     for (position, object, here) in raw {
         let Value::Object(members) = &object.value else {
             cx.report(Code::JsonShape, &here, Detail::Expected("an object"));
@@ -127,19 +142,13 @@ fn read_element(
         };
         let id = item_id(object, position, &here, &mut used, cx);
         ids.push(id.get());
-        let mut known = Vec::from(["id"]);
-        if let Some((json, elem_key, shape)) = element.value {
-            known.push(json);
-            if let Some(value) = object.get(json).filter(|n| !n.is_null()) {
-                let there = here.clone().key(json);
-                read_meta_field(value, shape, elem_key.resolve(id), &there, meta, cx);
-            }
+        if let Some((json, elem_key, shape)) = element.value
+            && let Some(value) = object.get(json).filter(|n| !n.is_null())
+        {
+            let there = here.clone().key(json);
+            read_meta_field(value, shape, elem_key.resolve(id), &there, meta, cx);
         }
-        read_element_props(element, id, object, &here, &mut known, meta, cx);
-        // `name` of an ms_run is JSCH's, with no TSV key (DECISIONS D-071).
-        if element.json == "ms_run" {
-            known.push("name");
-        }
+        read_element_props(element, id, object, &here, meta, cx);
         unknown_keys(members, &known, &here, &mut cx.findings);
     }
     ids.sort_unstable();
@@ -152,12 +161,10 @@ fn read_element_props(
     elem_id: NonZeroU32,
     object: &Node<'_>,
     here: &Path,
-    known: &mut Vec<&'static str>,
     meta: &mut Metadata<'static>,
     cx: &mut ReadCx,
 ) {
     for &(json, prop) in element.props {
-        known.push(json);
         let Some(value) = object.get(json).filter(|n| !n.is_null()) else {
             continue;
         };

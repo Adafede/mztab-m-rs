@@ -304,11 +304,16 @@ fn version_two_files_skip_profile_errors() {
     let with_21_tags = BASE
         .replace("MTD\tmzTab-version\t2.1.0-M", "MTD\tmzTab-version\t2.0.0-M")
         .replace("MTD\tmzTab-profile\tM+S+F+E\n", "MTD\tmzTab-profile\tM+S\n");
-    let stripped_sme_doc: String = with_21_tags
+    let mut stripped_sme_doc: String = with_21_tags
         .lines()
         .filter(|l| !l.starts_with("SEH\t") && !l.starts_with("SME\t"))
         .flat_map(|l| [l, "\n"])
         .collect();
+    if !stripped_sme_doc.contains("MTD\tcolunit-small_molecule_evidence\t") {
+        stripped_sme_doc.push_str(
+            "MTD\tcolunit-small_molecule_evidence\texp_mass_to_charge=[UO, UO:0000186, dimensionless unit, ]\n",
+        );
+    }
     let v2_tags_findings = validate::all(&stripped_sme_doc, &Config::default(), &NoTerms);
     for skipped in [
         Code::ProhibitedProfile,
@@ -1101,5 +1106,19 @@ fn sml_null_db_parallel_colunit_and_parsed_edge_cases() {
     assert!(
         syn_only.iter().all(|f| f.code.layer() <= Layer::Syntax),
         "Syntax layer must filter pre-populated Structure findings: {syn_only:?}"
+    );
+
+    // Orphan semantic use whose column is missing from the table header falls back to Site::Header.
+    let mut missing_col = parse("MTD\tmzTab-version\t2.1.0-M\nSMH\tSML_ID\nSML\t1\n").mztab;
+    if let Some(row) = missing_col.sml.as_mut().and_then(|t| t.rows.first_mut()) {
+        row.best_id_confidence_measure =
+            Cell::Value(mztab_m::Param::parse("[UNKNOWN, UNK:1, x, ]").expect("param"));
+    }
+    let f_header_fallback = validate::semantic(&missing_col, &Config::default(), &NoTerms);
+    assert!(
+        f_header_fallback
+            .iter()
+            .any(|f| f.location == Location::text(2, 1).with_cell(1)),
+        "semantic finding without matching header column locates on header (line 2, cell 1): {f_header_fallback:?}"
     );
 }

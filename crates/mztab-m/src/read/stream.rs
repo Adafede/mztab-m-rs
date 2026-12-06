@@ -36,6 +36,8 @@ pub struct StreamReader {
     pending: Vec<u8>,
 }
 
+const MAX_PENDING_CAPACITY: usize = 65_536;
+
 impl StreamReader {
     /// A reader at the start of a document.
     #[must_use]
@@ -58,6 +60,9 @@ impl StreamReader {
                 let (text, ending) = strip_ending(&line, true);
                 self.typer.line(text, ending, on);
                 line.clear();
+                if line.capacity() > MAX_PENDING_CAPACITY {
+                    line.shrink_to(MAX_PENDING_CAPACITY);
+                }
                 self.pending = line;
             }
         }
@@ -69,5 +74,45 @@ impl StreamReader {
             let line = core::mem::take(&mut self.pending);
             self.typer.line(&line, LineEnding::None, on);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use alloc::vec::Vec;
+
+    use super::{Event, MAX_PENDING_CAPACITY, StreamReader};
+
+    #[test]
+    fn oversized_straddling_line_shrinks_pending_capacity() {
+        let mut events = 0_usize;
+        let mut on = |_: Event<'_>| events += 1;
+
+        let mut reader = StreamReader::new();
+        let mut prefix = b"MTD\ttitle\t".to_vec();
+        prefix.resize(MAX_PENDING_CAPACITY + 1024, b'a');
+        reader.push(&prefix, &mut on);
+        let grown = reader.pending.capacity();
+        assert!(grown > MAX_PENDING_CAPACITY);
+
+        reader.push(b"\n", &mut on);
+        assert_eq!(reader.pending.capacity(), MAX_PENDING_CAPACITY);
+
+        // Exactly at the limit leaves capacity untouched; below keeps smaller capacity.
+        let mut small = StreamReader::new();
+        small.push(&[b'x'; 32], &mut on);
+        small.push(b"\n", &mut on);
+        assert!(small.pending.capacity() < MAX_PENDING_CAPACITY);
+
+        let mut at_limit = StreamReader::new();
+        let mut exact = Vec::with_capacity(MAX_PENDING_CAPACITY);
+        exact.resize(MAX_PENDING_CAPACITY - 1, b'y');
+        at_limit.pending = exact;
+        at_limit.push(b"\n", &mut on);
+        assert_eq!(at_limit.pending.capacity(), MAX_PENDING_CAPACITY);
+        assert_eq!(events, 5);
     }
 }

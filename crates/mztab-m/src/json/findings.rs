@@ -1,11 +1,24 @@
 //! Findings as JSON, for tools (the CLI's `--format json`, the WASM demo).
 
-use alloc::string::ToString as _;
-use core::fmt;
+use core::fmt::{self, Write as _};
 
-use super::value::write_string;
+use super::value::{write_escaped, write_string};
 use crate::diag::finding::{Detail, Findings};
 use crate::diag::location::Location;
+
+struct JsonEscaper<'a>(&'a mut dyn fmt::Write);
+
+impl fmt::Write for JsonEscaper<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        write_escaped(self.0, s)
+    }
+}
+
+fn write_escaped_display(out: &mut dyn fmt::Write, value: impl fmt::Display) -> fmt::Result {
+    out.write_char('"')?;
+    write!(JsonEscaper(out), "{value}")?;
+    out.write_char('"')
+}
 
 /// Writes `findings` as a JSON array of objects:
 ///
@@ -45,12 +58,12 @@ pub(super) fn write(findings: &Findings, out: &mut dyn fmt::Write) -> fmt::Resul
             }
             Location::Json(_) => {
                 out.write_str("{\"pointer\":")?;
-                write_string(out, &finding.location.to_string())?;
+                write_escaped_display(out, &finding.location)?;
                 out.write_char('}')?;
             }
             Location::Model(_) => {
                 out.write_str("{\"path\":")?;
-                write_string(out, &finding.location.to_string())?;
+                write_escaped_display(out, &finding.location)?;
                 out.write_char('}')?;
             }
             Location::Document => out.write_str("null")?,
@@ -60,10 +73,10 @@ pub(super) fn write(findings: &Findings, out: &mut dyn fmt::Write) -> fmt::Resul
         out.write_str(",\"detail\":")?;
         match &finding.detail {
             Detail::None => out.write_str("null")?,
-            detail => write_string(out, &detail.to_string())?,
+            detail => write_escaped_display(out, detail)?,
         }
         out.write_str(",\"spec\":")?;
-        write_string(out, &code.spec_ref().to_string())?;
+        write_escaped_display(out, code.spec_ref())?;
         out.write_str(",\"jmztab\":[")?;
         for (n, j) in code.jmztab().iter().enumerate() {
             if n > 0 {

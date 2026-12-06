@@ -81,10 +81,11 @@ impl<S: Copy + PartialEq + 'static> Table<S> {
             .map(|&(c, _)| Column::Stable(c))
             .collect();
         for array in self.arrays {
-            for id in ids_for(array.meta.element) {
-                if let Some(id) = NonZeroU32::new(id) {
-                    out.push((array.make_col)(id));
-                }
+            for id in ids_for(array.meta.element)
+                .into_iter()
+                .filter_map(NonZeroU32::new)
+            {
+                out.push((array.make_col)(id));
             }
         }
         out.extend(

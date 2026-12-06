@@ -16,7 +16,7 @@ use crate::model::metadata::{
 use crate::param::Param;
 use crate::value::NULL;
 use crate::value::cell::Cell;
-use crate::value::text::Text;
+use crate::value::text::{Raw, Text};
 use crate::write::error::WriteError;
 use crate::write::render::check_list_write;
 
@@ -75,6 +75,36 @@ fn check_value_ref(line: u32, value: ValueRef<'_, '_>) -> Result<(), WriteError>
     }
 }
 
+enum ListEntry<'a> {
+    Null,
+    Invalid(&'a Raw<'a>),
+    Value(ListItemCheck<'a>),
+}
+
+fn check_list_entries(
+    line: u32,
+    brackets: bool,
+    ends_line: bool,
+    len: usize,
+    first_is_null: bool,
+    first_invalid: Option<&str>,
+    entries: &mut dyn Iterator<Item = ListEntry<'_>>,
+) -> Result<(), WriteError> {
+    check_list_write(len, first_is_null, first_invalid)
+        .map_err(|reason| unwritable(line, reason))?;
+    let mut checker = ListChecker::new(line, brackets, ends_line);
+    let last = len.saturating_sub(1);
+    for (i, entry) in entries.enumerate() {
+        let is_last = i == last;
+        match entry {
+            ListEntry::Invalid(raw) => checker.step_invalid(raw, is_last)?,
+            ListEntry::Value(ListItemCheck::Text(s)) => checker.step_str(s, is_last)?,
+            ListEntry::Null | ListEntry::Value(ListItemCheck::Clean) => {}
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn check_list_cell<'a, T>(
     line: u32,
     cell: &'a Cell<'a, List<'a, T>>,
@@ -86,24 +116,20 @@ pub(super) fn check_list_cell<'a, T>(
         Cell::Null => Ok(()),
         Cell::Invalid(raw) => super::emit::check_invalid(line, raw, ends_line),
         Cell::Value(items) => {
-            check_list_write(items.len(), items.first(), |reason| {
-                unwritable(line, reason)
-            })?;
-            let mut checker = ListChecker::new(line, brackets, ends_line);
-            let last = items.len().saturating_sub(1);
-            for (i, item) in items.iter().enumerate() {
-                let is_last = i == last;
-                match item {
-                    Cell::Null => {}
-                    Cell::Invalid(raw) => checker.step_invalid(raw, is_last)?,
-                    Cell::Value(v) => {
-                        if let ListItemCheck::Text(s) = item_text(v) {
-                            checker.step_str(s, is_last)?;
-                        }
-                    }
-                }
-            }
-            Ok(())
+            let mut entries = items.iter().map(|item| match item {
+                Cell::Null => ListEntry::Null,
+                Cell::Invalid(raw) => ListEntry::Invalid(raw),
+                Cell::Value(v) => ListEntry::Value(item_text(v)),
+            });
+            check_list_entries(
+                line,
+                brackets,
+                ends_line,
+                items.len(),
+                items.first().is_some_and(Cell::is_null),
+                items.first().and_then(Cell::invalid).map(Raw::as_str),
+                &mut entries,
+            )
         }
     }
 }

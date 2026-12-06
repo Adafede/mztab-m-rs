@@ -435,15 +435,26 @@ impl core::fmt::Write for FailAfter {
 
 #[test]
 fn output_errors_are_reported() {
-    let param = without_layout(parse("MTD\tquantification_method\t[,,x,]\n").mztab);
-    let expected = to_string(&param).expect("writable").len();
-    for limit in 0..=expected {
-        let mut sink = FailAfter { limit };
-        let res = mztab_m::write(&param, &mut sink);
-        if limit < expected {
-            assert_eq!(res, Err(WriteError::Fmt), "fails at limit {limit}");
-        } else {
-            assert_eq!(res, Ok(()), "succeeds at limit {limit}");
+    let docs = [
+        without_layout(parse("MTD\tquantification_method\t[,,x,]\n").mztab),
+        without_layout(
+            parse(
+                "MTD\tms_run[1]-location\tfile:///r\nMTD\tpublication[1]\tpubmed:123\nMTD\tcolunit-small_molecule\tsml_id=[,,u,]\n\nSEH\tSME_ID\tspectra_ref\nSME\t1\tms_run[1]:index=1\n",
+            )
+            .mztab,
+        ),
+    ];
+    for doc in &docs {
+        let expected = to_string(doc).expect("writable").len();
+        assert!(expected > 0);
+        for limit in 0..=expected {
+            let mut sink = FailAfter { limit };
+            let res = mztab_m::write(doc, &mut sink);
+            if limit < expected {
+                assert_eq!(res, Err(WriteError::Fmt), "fails at limit {limit}");
+            } else {
+                assert_eq!(res, Ok(()), "succeeds at limit {limit}");
+            }
         }
     }
     let mztab = parse("MTD\tmzTab-ID\tx\n").mztab;

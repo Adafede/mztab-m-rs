@@ -168,22 +168,28 @@ pub(super) fn cell_int<T: FromStr + crate::owned::IntoOwned<Owned = T> + 'static
             let s = check_row_string(s, is_last)?;
             Ok(type_into(s, at, findings, typing::integer::<T>))
         }
-        Value::Number(n) => {
-            let raw = if n.contains(['.', 'e', 'E']) {
-                plain_int(n).map_or_else(|| plain(n), Cow::Owned)
-            } else {
-                Cow::Borrowed(*n)
-            };
-            Ok(raw.parse::<T>().map_or_else(
-                |_| type_into(&raw, at, findings, typing::integer::<T>),
-                Cell::Value,
-            ))
-        }
+        Value::Number(n) => Ok(cell_int_number::<T>(n, at, findings)),
         _ => {
             push_shape(findings, at, "an integer");
             Ok(Cell::Null)
         }
     }
+}
+
+fn cell_int_number<T: FromStr + crate::owned::IntoOwned<Owned = T> + 'static>(
+    n: &str,
+    at: LazyPath<'_>,
+    findings: &mut Vec<Finding>,
+) -> Cell<'static, T> {
+    let raw = if n.contains(['.', 'e', 'E']) {
+        plain_int(n).map_or_else(|| plain(n), Cow::Owned)
+    } else {
+        Cow::Borrowed(n)
+    };
+    raw.parse::<T>().map_or_else(
+        |_| type_into(&raw, at, findings, typing::integer::<T>),
+        Cell::Value,
+    )
 }
 
 enum RowListKind<'n> {
@@ -193,7 +199,7 @@ enum RowListKind<'n> {
 }
 
 type RowListVisit<'v, 'n, 'a> =
-    &'v mut dyn FnMut(&'n Node<'a>, bool, LazyPath<'_>, &mut Vec<Finding>) -> Result<bool, CellBad>;
+    &'v mut dyn FnMut(&'n Node<'a>, bool, LazyPath<'_>, &mut Vec<Finding>) -> bool;
 
 fn prepare_row_list<'n, 'a>(
     node: Option<&'n Node<'a>>,
@@ -237,7 +243,7 @@ fn prepare_row_list<'n, 'a>(
                     aborted = true;
                     continue;
                 }
-                if !visit(item, is_last && idx == last, item_at, findings)? {
+                if !visit(item, is_last && idx == last, item_at, findings) {
                     aborted = true;
                 }
             }
@@ -265,7 +271,7 @@ fn read_row_list<'n, 'a, T: crate::owned::IntoOwned<Owned = T> + 'static>(
         bool,
         LazyPath<'_>,
         &mut Vec<Finding>,
-    ) -> Result<Option<Cell<'static, T>>, CellBad>,
+    ) -> Option<Cell<'static, T>>,
     parse_tsv_item: impl Fn(&mut typing::Cx<'_>, RawCell<'_>) -> Cell<'static, T>,
 ) -> Result<Cell<'static, List<'static, T>>, CellBad> {
     let mut out = Vec::new();
@@ -276,9 +282,9 @@ fn read_row_list<'n, 'a, T: crate::owned::IntoOwned<Owned = T> + 'static>(
         at,
         findings,
         &mut |item, item_last, item_at, f| {
-            decode_item(item, item_last, item_at, f)?.map_or(Ok(false), |cell| {
+            decode_item(item, item_last, item_at, f).is_some_and(|cell| {
                 out.push(cell);
-                Ok(true)
+                true
             })
         },
     )? {
@@ -320,12 +326,12 @@ pub(super) fn cell_list_text(
         "an array of strings",
         at,
         findings,
-        |item, item_last, item_at, f| match &item.value {
-            Value::Null => Ok(Some(Cell::Null)),
-            Value::String(_) => cell_text(Some(item), item_last, item_at, f).map(Some),
+        |item, _item_last, item_at, f| match &item.value {
+            Value::Null => Some(Cell::Null),
+            Value::String(s) => Some(type_into(s, item_at, f, typing::text)),
             _ => {
                 push_shape(f, item_at, "a string");
-                Ok(None)
+                None
             }
         },
         |cx, raw| typing::text(cx, raw).into_owned(),
@@ -344,14 +350,13 @@ pub(super) fn cell_list_decimal(
         "an array of numbers",
         at,
         findings,
-        |item, item_last, item_at, f| match &item.value {
-            Value::Null => Ok(Some(Cell::Null)),
-            Value::String(_) | Value::Number(_) => {
-                cell_decimal(Some(item), item_last, item_at, f).map(Some)
-            }
+        |item, _item_last, item_at, f| match &item.value {
+            Value::Null => Some(Cell::Null),
+            Value::String(s) => Some(type_into(s, item_at, f, typing::decimal)),
+            Value::Number(n) => Some(type_into(&plain(n), item_at, f, typing::decimal)),
             _ => {
                 push_shape(f, item_at, "a number");
-                Ok(None)
+                None
             }
         },
         |cx, raw| typing::decimal(cx, raw).into_owned(),
@@ -370,14 +375,13 @@ pub(super) fn cell_list_int(
         "an array of integers",
         at,
         findings,
-        |item, item_last, item_at, f| match &item.value {
-            Value::Null => Ok(Some(Cell::Null)),
-            Value::String(_) | Value::Number(_) => {
-                cell_int::<u32>(Some(item), item_last, item_at, f).map(Some)
-            }
+        |item, _item_last, item_at, f| match &item.value {
+            Value::Null => Some(Cell::Null),
+            Value::String(s) => Some(type_into(s, item_at, f, typing::integer::<u32>)),
+            Value::Number(n) => Some(cell_int_number::<u32>(n, item_at, f)),
             _ => {
                 push_shape(f, item_at, "an integer");
-                Ok(None)
+                None
             }
         },
         |cx, raw| typing::integer::<u32>(cx, raw).into_owned(),
@@ -421,7 +425,7 @@ pub(super) fn cell_spectra_refs(
         "an array of spectra references",
         at,
         findings,
-        |item, item_last, item_at, f| Ok(decode_spectra_ref_item(item, item_last, item_at, f)),
+        |item, item_last, item_at, f| decode_spectra_ref_item(item, item_last, item_at, f),
         |cx, raw| typing::spectra_ref(cx, raw).into_owned(),
     )
 }

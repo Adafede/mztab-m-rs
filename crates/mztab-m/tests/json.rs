@@ -1535,6 +1535,7 @@ fn empty_and_edge_cells_serialize_cleanly() {
         "MTD\tsample_processing[2]\tnull|bad\n",
         "MTD\tsoftware[1]\t[, , tool, 1]\n",
         "MTD\tassay[1]-sample_ref\tnull\n",
+        "MTD\tms_run[1]-instrument_ref\tnull\n",
         "MTD\tassay[1]-ms_run_ref\tnull\n",
         "MTD\tassay[2]-ms_run_ref\tbad\n",
         "MTD\tassay[3]-ms_run_ref\tms_run[1]|null\n",
@@ -3347,4 +3348,119 @@ fn json_bom_zero_exponent_and_write_latch_edges() {
             break;
         }
     }
+}
+
+#[test]
+fn json_writer_covers_invalid_colunit_smf_abundance_and_raw_errors() {
+    use mztab_m::{
+        AbundanceColumn, Cell, Header, Raw, SmfColumn, SmfId, SmfRow, StudyVariableId, Table,
+    };
+
+    let mut invalid_cu = MzTab::default();
+    invalid_cu
+        .metadata
+        .colunit_small_molecule
+        .push(Cell::Invalid(Raw::new("bad_cu")));
+    let cu_json = json::to_string(&invalid_cu).expect("invalid colunit raw string serializes");
+    assert!(
+        cu_json.contains(r#""colunit-small_molecule":["bad_cu"]"#),
+        "{cu_json}"
+    );
+
+    let bad_smf_col = MzTab {
+        smf: Some(Table {
+            header: Header {
+                columns: vec![
+                    Column::Stable(SmfColumn::SmfId),
+                    Column::Abundance(AbundanceColumn::StudyVariable(
+                        StudyVariableId::new(1).expect("nz"),
+                    )),
+                ],
+            },
+            rows: vec![],
+        }),
+        ..MzTab::default()
+    };
+    assert_model_unwritable(&bad_smf_col);
+
+    let mut bad_meta_key = MzTab::default();
+    bad_meta_key
+        .metadata
+        .unknown
+        .push((Raw::new("a\tb"), Raw::new("v")));
+    assert_model_unwritable(&bad_meta_key);
+
+    let mut bad_meta_val = MzTab::default();
+    bad_meta_val
+        .metadata
+        .unknown
+        .push((Raw::new("k"), Raw::new("a\tb")));
+    assert_model_unwritable(&bad_meta_val);
+
+    let bad_hdr_raw = MzTab {
+        smf: Some(Table {
+            header: Header {
+                columns: vec![
+                    Column::Stable(SmfColumn::SmfId),
+                    Column::Unknown(Raw::new("a\tb")),
+                ],
+            },
+            rows: vec![],
+        }),
+        ..MzTab::default()
+    };
+    assert_model_unwritable(&bad_hdr_raw);
+
+    let bad_extra_raw = MzTab {
+        smf: Some(Table {
+            header: Header {
+                columns: vec![Column::Stable(SmfColumn::SmfId)],
+            },
+            rows: vec![SmfRow {
+                smf_id: Cell::Value(SmfId(1)),
+                sme_id_refs: Cell::Null,
+                sme_id_ref_ambiguity_code: Cell::Null,
+                adduct_ion: Cell::Null,
+                isotopomer: Cell::Null,
+                exp_mass_to_charge: Cell::Null,
+                charge: Cell::Null,
+                retention_time_in_seconds: Cell::Null,
+                retention_time_in_seconds_start: Cell::Null,
+                retention_time_in_seconds_end: Cell::Null,
+                abundance: vec![],
+                opt: vec![],
+                unknown: vec![],
+                extra: vec![Raw::new("x\ty")],
+            }],
+        }),
+        ..MzTab::default()
+    };
+    assert_model_unwritable(&bad_extra_raw);
+}
+
+#[test]
+fn json_bad_row_strings_emit_json_text_in_typed_cells() {
+    let inputs = [
+        r#"{"smallMoleculeSummary":[{"sml_id":1,"best_id_confidence_measure":"a\tb"}]}"#,
+        r#"{"smallMoleculeSummary":[{"sml_id":1,"smf_id_refs":"a\tb"}]}"#,
+        r#"{"smallMoleculeFeature":[{"smf_id":1,"sme_id_ref_ambiguity_code":"a\tb"}]}"#,
+        r#"{"smallMoleculeFeature":[{"smf_id":1,"charge":"a\tb"}]}"#,
+    ];
+    for input in inputs {
+        let parsed = json::parse(input);
+        assert!(
+            parsed.findings.iter().any(|f| f.code == Code::JsonText),
+            "{input}: expected JsonText in {:?}",
+            parsed.findings
+        );
+    }
+    let bad_charge = json::parse(r#"{"smallMoleculeFeature":[{"smf_id":1,"charge":true}]}"#);
+    assert!(
+        bad_charge
+            .findings
+            .iter()
+            .any(|f| f.code == Code::JsonShape),
+        "expected JsonShape in {:?}",
+        bad_charge.findings
+    );
 }

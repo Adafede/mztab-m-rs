@@ -71,7 +71,7 @@ fn check_rule(
     report: &mut Report<'_, '_>,
 ) {
     let mut seen: BTreeSet<(u32, &str)> = BTreeSet::new();
-    let mut xor_scopes: BTreeMap<u32, Vec<(usize, &'static str)>> = BTreeMap::new();
+    let mut xor_scopes: BTreeMap<u32, BTreeMap<usize, &'static str>> = BTreeMap::new();
     for u in uses {
         let mut matched: Vec<(usize, &'static str)> = Vec::new();
         let mut any_unknown = false;
@@ -96,17 +96,15 @@ fn check_rule(
         }
         if rule.logic == Logic::Xor {
             let active = xor_scopes.entry(u.scope).or_default();
-            for entry in &matched {
-                if !active.iter().any(|(i, _)| *i == entry.0) {
-                    active.push(*entry);
-                }
+            for &(idx, acc) in &matched {
+                active.entry(idx).or_insert(acc);
             }
             let non_subsumed = active
                 .iter()
-                .filter(|&&(i, acc_i)| {
+                .filter(|&(&i, &acc_i)| {
                     !active
                         .iter()
-                        .any(|&(j, acc_j)| i != j && terms.is_descendant(acc_i, acc_j))
+                        .any(|(&j, &acc_j)| i != j && terms.is_descendant(acc_i, acc_j))
                 })
                 .count();
             if non_subsumed > 1 {
@@ -172,9 +170,15 @@ mod tests {
                 },
             ],
         };
+        assert!(TwoBranchLookup.term("MS:1").is_none());
         let mztab = MzTab::default();
         let mut report = Report::new(&mztab);
         let uses = [
+            RuleUse {
+                site: Site::Column(TableSection::Sme, 0),
+                scope: 1,
+                accession: "MS:100",
+            },
             RuleUse {
                 site: Site::Column(TableSection::Sme, 0),
                 scope: 1,
@@ -188,7 +192,7 @@ mod tests {
         ];
         check_rule(&RULE, &uses, &TwoBranchLookup, &mut report);
         let findings = report.into_findings();
-        assert_eq!(findings.len(), 1);
-        assert_eq!(findings.first().map(|f| f.code), Some(Code::CvRuleXor));
+        assert!(findings.iter().any(|f| f.code == Code::CvRuleXor));
+        assert!(findings.iter().any(|f| f.code == Code::CvRuleRepeat));
     }
 }

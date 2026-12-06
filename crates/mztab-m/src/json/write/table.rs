@@ -84,7 +84,7 @@ impl<'a> JsonRow<'a> for SmlRow<'a> {
                 self.sml_id.value().map(|v| v as &dyn fmt::Display),
                 self.sml_id.invalid(),
             ),
-            SmlColumn::SmfIdRefs => write_row_id_refs(w, &self.smf_id_refs, |id| id.0),
+            SmlColumn::SmfIdRefs => w.cell_list_id_refs(&self.smf_id_refs, |id| id.0),
             SmlColumn::DatabaseIdentifier => w.cell_list_text(&self.database_identifier),
             SmlColumn::ChemicalFormula => w.cell_list_text(&self.chemical_formula),
             SmlColumn::Smiles => w.cell_list_text(&self.smiles),
@@ -158,7 +158,7 @@ impl<'a> JsonRow<'a> for SmfRow<'a> {
                 self.smf_id.value().map(|v| v as &dyn fmt::Display),
                 self.smf_id.invalid(),
             ),
-            SmfColumn::SmeIdRefs => write_row_id_refs(w, &self.sme_id_refs, |id| id.0),
+            SmfColumn::SmeIdRefs => w.cell_list_id_refs(&self.sme_id_refs, |id| id.0),
             SmfColumn::SmeIdRefAmbiguityCode => w.cell_int(
                 self.sme_id_ref_ambiguity_code
                     .value()
@@ -288,23 +288,6 @@ impl<'a> JsonRow<'a> for SmeRow<'a> {
     fn extra(&self) -> &[Raw<'a>] {
         &self.extra
     }
-}
-
-fn write_row_id_refs<T>(
-    w: &mut JsonWriter<'_>,
-    cell: &Cell<'_, crate::model::List<'_, T>>,
-    id: fn(&T) -> u32,
-) {
-    let ids: Option<Vec<_>> = cell.value().map(|list| {
-        list.iter()
-            .map(|c| match c {
-                Cell::Null => None,
-                Cell::Value(v) => Some(Ok(id(v))),
-                Cell::Invalid(r) => Some(Err(r)),
-            })
-            .collect()
-    });
-    w.cell_list_int(cell.invalid(), ids.as_deref());
 }
 
 fn check_text_list<'a>(
@@ -439,11 +422,10 @@ fn plan_one<'a, R: JsonRow<'a>>(
                 let Some((array_idx, id)) = R::classify_special(other) else {
                     return Err(unwritable(header_line, "column has no JSON form"));
                 };
-                for (idx, slot) in found_arrays.iter_mut().enumerate() {
-                    if idx == array_idx {
-                        slot.push(id);
-                    }
-                }
+                found_arrays
+                    .get_mut(array_idx)
+                    .into_iter()
+                    .for_each(|slot| slot.push(id));
                 let json_key = expected_arrays.get(array_idx).map_or("", |(key, _)| *key);
                 slot_kinds.push(SlotKind::Number(number_slot));
                 if let Some(RowMember::Array(_, indices)) = members

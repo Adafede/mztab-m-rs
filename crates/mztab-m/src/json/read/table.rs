@@ -19,7 +19,7 @@ use crate::value::cell::Cell;
 use crate::value::decimal::Decimal;
 use crate::value::text::{Raw, Text};
 use infer::{HeaderToken, prepare_table};
-use rows::{fill_table_row, set_sme_stable, set_smf_stable, set_sml_stable};
+use rows::{RowLayout, RowScratch, fill_table_row, set_sme_stable, set_smf_stable, set_sml_stable};
 
 /// Non-generic table descriptor passed to column inference and row filling.
 struct RowSchema {
@@ -171,9 +171,9 @@ where
 type SetStableFn<S, R> =
     fn(&mut R, S, Option<&Node<'_>>, bool, LazyPath<'_>, &mut Vec<Finding>) -> Result<(), CellBad>;
 
-fn read_one_table<S: Copy + PartialEq + 'static, R: TableRow<'static>>(
+fn read_one_table<'a, S: Copy + PartialEq + 'static, R: TableRow<'static>>(
     schema: &'static TableSchema<S>,
-    node: &Node<'_>,
+    node: &'a Node<'a>,
     at: &Path,
     cx: &mut ReadCx,
     set_stable_fn: SetStableFn<S, R>,
@@ -212,21 +212,19 @@ fn read_one_table<S: Copy + PartialEq + 'static, R: TableRow<'static>>(
             .filter_map(|&i| schema.columns.get(i).map(|&(c, _)| c))
             .collect();
         let mut out_rows = Vec::with_capacity(prep.rows.len());
+        let mut scratch = RowScratch::default();
+        let layout = RowLayout {
+            schema: &row_schema,
+            kinds: &prep.kinds,
+            has_opt_field: prep.has_opt_field,
+        };
         for (_, row_node, row_at) in &prep.rows {
             let mut builder = TypedRowBuilder {
                 row: R::with_capacity(prep.numbers, prep.opt, prep.unknown),
                 stable_cols: &stable_cols,
                 set_stable_fn: &set_stable_fn,
             };
-            if fill_table_row(
-                &row_schema,
-                row_node,
-                row_at,
-                &prep.kinds,
-                prep.has_opt_field,
-                cx,
-                &mut builder,
-            ) {
+            if fill_table_row(&layout, row_node, row_at, cx, &mut scratch, &mut builder) {
                 out_rows.push(builder.row);
             }
         }

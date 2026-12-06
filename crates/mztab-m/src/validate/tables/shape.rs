@@ -16,27 +16,14 @@ use crate::vocab::profile::Profile;
 use crate::vocab::section::TableSection;
 use crate::vocab::version::RuleSet;
 
-const fn id_confidence_rank() -> usize {
-    let mut slice = SmeColumn::ALL;
-    let mut i = 0_usize;
-    while let Some((col, rest)) = slice.split_first() {
-        if matches!(col, SmeColumn::MsLevel) {
-            return i * 10 + 5;
-        }
-        i += 1;
-        slice = rest;
-    }
-    0
-}
-
-const ID_CONFIDENCE_RANK: usize = id_confidence_rank();
+// SME: id_confidence_measure[*] goes after `ms_level`, before `rank`.
+const ID_CONFIDENCE_RANK: usize = (SmeColumn::MsLevel as usize) * 10 + 5;
 
 /// A header column without its table's stable-column type.
 #[derive(Clone, Copy, Debug)]
 enum Kind {
     /// A stable column, by canonical rank.
     Stable(usize),
-    InvalidStable,
     Abundance(AbundanceColumn),
     IdConfidence(IdConfidenceMeasureId),
     Opt(OptTarget),
@@ -54,7 +41,7 @@ impl Kind {
             Self::Abundance(AbundanceColumn::VariationStudyVariable(_)) => Some(1002),
             // SME: after `ms_level`, before `rank` (field reference order).
             Self::IdConfidence(_) => Some(ID_CONFIDENCE_RANK),
-            Self::InvalidStable | Self::Opt(_) | Self::Unknown => None,
+            Self::Opt(_) | Self::Unknown => None,
         }
     }
 }
@@ -65,10 +52,10 @@ fn kinds<S: Copy + Ord>(header: &Header<'_, S>, stable: &[S]) -> Vec<Kind> {
         .columns
         .iter()
         .map(|column| match column {
-            Column::Stable(s) => stable
-                .iter()
-                .position(|x| x == s)
-                .map_or(Kind::InvalidStable, |pos| Kind::Stable(pos * 10)),
+            Column::Stable(s) => {
+                let pos = stable.iter().position(|x| x == s).unwrap_or(stable.len());
+                Kind::Stable(pos * 10)
+            }
             Column::Abundance(a) => Kind::Abundance(*a),
             Column::IdConfidence(i) => Kind::IdConfidence(*i),
             Column::Opt(o) => Kind::Opt(o.target),
@@ -204,7 +191,6 @@ fn check_order_and_refs(
                 AbundanceColumn::StudyVariable(_) | AbundanceColumn::VariationStudyVariable(_),
             ) => ctx.section != TableSection::Sml,
             Kind::IdConfidence(_) => ctx.section != TableSection::Sme,
-            Kind::InvalidStable => true,
             _ => false,
         };
         if wrong_section {
@@ -248,10 +234,7 @@ fn check_order_and_refs(
             | Kind::Opt(OptTarget::StudyVariable(id)) => !m.study_variable.contains_key(id),
             Kind::IdConfidence(id) => !m.id_confidence_measure.contains_key(id),
             Kind::Opt(OptTarget::MsRun(id)) => !m.ms_run.contains_key(id),
-            Kind::Opt(OptTarget::Global)
-            | Kind::Stable(_)
-            | Kind::InvalidStable
-            | Kind::Unknown => false,
+            Kind::Opt(OptTarget::Global) | Kind::Stable(_) | Kind::Unknown => false,
         };
         if dangling {
             report.add(
@@ -260,5 +243,21 @@ fn check_order_and_refs(
                 Detail::None,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use crate::model::table::SmeColumn;
+
+    #[test]
+    fn id_confidence_rank_matches_ms_level_position() {
+        assert_eq!(
+            SmeColumn::ALL.get(SmeColumn::MsLevel as usize),
+            Some(&SmeColumn::MsLevel)
+        );
     }
 }
