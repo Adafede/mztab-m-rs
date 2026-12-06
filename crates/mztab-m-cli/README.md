@@ -46,8 +46,9 @@ impl Io for MemoryIo {
         self.out.push_str(text);
         Ok(())
     }
-    fn out(&mut self, text: &str) {
+    fn out(&mut self, text: &str) -> Result<(), String> {
         self.out.push_str(text);
+        Ok(())
     }
     fn err(&mut self, text: &str) {
         self.err.push_str(text);

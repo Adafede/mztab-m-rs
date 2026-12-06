@@ -18,6 +18,7 @@ struct Fake {
     out: String,
     err: String,
     readonly: bool,
+    out_err: bool,
 }
 
 impl Io for Fake {
@@ -43,8 +44,12 @@ impl Io for Fake {
         Ok(())
     }
 
-    fn out(&mut self, text: &str) {
+    fn out(&mut self, text: &str) -> Result<(), String> {
+        if self.out_err {
+            return Err("broken output".to_owned());
+        }
         self.out.push_str(text);
+        Ok(())
     }
 
     fn err(&mut self, text: &str) {
@@ -259,7 +264,13 @@ fn fmt_and_convert() {
     );
     let mut io = fake();
     assert_eq!(exec(&mut io, &["fmt", "base.json"]), OK, "JSON stays JSON");
-    assert_eq!(io.out, BASE_JSON.trim_end(), "canonical JSON");
+    assert_eq!(io.out, BASE_JSON, "canonical JSON ends with newline");
+    let mut io = fake();
+    assert_eq!(
+        exec(&mut io, &["fmt", "--check", "base.json"]),
+        OK,
+        "canonical JSON passes fmt --check"
+    );
 
     let mut io = fake();
     assert_eq!(
@@ -267,7 +278,7 @@ fn fmt_and_convert() {
         OK,
         "to JSON"
     );
-    assert_eq!(io.out, BASE_JSON.trim_end(), "golden JSON");
+    assert_eq!(io.out, BASE_JSON, "golden JSON ends with newline");
     let mut io = fake();
     assert_eq!(
         exec(&mut io, &["convert", "--to", "tsv", "-", "--input", "json"]),
@@ -301,7 +312,7 @@ fn fmt_and_convert() {
     let mut io = fake();
     let args = ["convert", "--to", "json", "--lossy", "unknown.mztab"];
     assert_eq!(exec(&mut io, &args), OK, "lossy");
-    assert_eq!(io.out, BASE_JSON.trim_end(), "dropped to the base document");
+    assert_eq!(io.out, BASE_JSON, "dropped to the base document");
     assert_eq!(
         io.err, "dropped 1 unknown metadata lines, 0 unknown columns, 0 cells\n",
         "says what was dropped"
@@ -470,4 +481,53 @@ fn cli_handles_double_dash_subcommand_help_version_and_bad_cv_utf8() {
         "invalid UTF-8 OBO file fails loudly"
     );
     assert!(io.err.contains("not valid UTF-8"), "{}", io.err);
+
+    // --fail-on error message lists `never`, not `off`.
+    let mut io = fake();
+    assert_eq!(
+        exec(&mut io, &["validate", "--fail-on", "bogus", "base.mztab"]),
+        USAGE
+    );
+    assert!(io.err.contains("never"), "fail-on lists never: {}", io.err);
+
+    // Conflicting `fmt --check -o OUT`, duplicate `-`, and extra args after `--version`.
+    let mut io = fake();
+    assert_eq!(
+        exec(
+            &mut io,
+            &["fmt", "--check", "-o", "out.mztab", "base.mztab"]
+        ),
+        USAGE,
+        "fmt --check -o refused"
+    );
+    let mut io = fake();
+    assert_eq!(
+        exec(&mut io, &["validate", "--cv", "-", "-"]),
+        USAGE,
+        "duplicate stdin refused"
+    );
+    let mut io = fake();
+    assert_eq!(
+        exec(&mut io, &["--version", "extra"]),
+        USAGE,
+        "trailing args after --version refused"
+    );
+
+    // Stdout write errors exit FAILED (3) on validate/inspect/--version.
+    for args in [
+        &["validate", "base.mztab"][..],
+        &["validate", "--format", "json", "base.mztab"],
+        &["inspect", "base.mztab"],
+        &["--version"],
+        &["--help"],
+    ] {
+        let mut io = fake();
+        io.out_err = true;
+        assert_eq!(
+            exec(&mut io, args),
+            FAILED,
+            "stdout error exits 3: {args:?}"
+        );
+        assert!(io.err.contains("broken output"), "{}", io.err);
+    }
 }

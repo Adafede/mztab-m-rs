@@ -16,19 +16,19 @@ use parse::Entry;
 /// Parsing is lenient and never fails: what it does not use (other
 /// stanzas, other tags, comments, qualifiers) is skipped, a stanza without
 /// an `id` is dropped, and a repeated `id` keeps its first stanza.
-/// Ancestors are followed through `is_a` and `relationship: part_of`
-/// (DECISIONS D-069).
+/// Ancestors are followed through `is_a` and `relationship: part_of`.
+/// Borrowed slices (`name` and `synonyms`) keep any OBO backslash escapes
+/// verbatim.
 ///
 /// An ontology *covers* (answers for) its own namespace only: the prefix
 /// its header's `ontology:` names (`ms` covers `MS`), or, without that
-/// header, every prefix its terms use. Terms of other vocabularies that a
-/// file carries (PSI-MS holds some UO terms) are not enough to answer for
-/// those vocabularies (D-077); [`cover`](Self::cover) widens it.
+/// header, every prefix its terms use. Foreign terms that a file carries
+/// are still indexed, while [`cover`](Self::cover) widens which prefixes
+/// this lookup answers for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ontology<'a> {
     terms: BTreeMap<&'a str, Entry<'a>>,
     covered: BTreeSet<&'a str>,
-    namespace: Option<&'a str>,
     data_version: Option<&'a str>,
 }
 
@@ -102,6 +102,7 @@ impl TermLookup for Ontology<'_> {
             return false;
         }
         let mut seen = BTreeSet::new();
+        seen.insert(accession);
         let mut stack: Vec<&[&str]> = self
             .terms
             .get(accession)

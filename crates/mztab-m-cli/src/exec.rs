@@ -33,7 +33,7 @@ pub(crate) fn execute(cmd: &Command, io: &mut dyn Io) -> Result<u8, Failure> {
         Action::Validate(opts) => run_validate(&loaded.parsed, opts, io),
         Action::Fmt(opts) => run_fmt(&loaded, opts, io),
         Action::Convert(opts) => run_convert(&loaded.parsed, opts, io),
-        Action::Inspect { output_json } => Ok(run_inspect(&loaded.parsed, *output_json, io)),
+        Action::Inspect { output_json } => run_inspect(&loaded.parsed, *output_json, io),
     }
 }
 
@@ -57,19 +57,20 @@ fn run_validate(parsed: &Parsed<'_>, opts: &ValidateOpts, io: &mut dyn Io) -> Re
     if opts.output_json {
         let mut out = mztab_m_api::findings_json(&findings);
         out.push('\n');
-        io.out(&out);
+        io.out(&out).map_err(Failure::Failed)?;
     } else {
         let mut out = String::new();
         let (mut errors, mut warnings, mut infos) = (0_usize, 0_usize, 0_usize);
         for f in &findings {
-            writeln!(out, "{f}").unwrap_or_default();
+            // Writing into a `String` cannot fail.
+            let _ = writeln!(out, "{f}").ok();
             match f.severity {
                 Severity::Error => errors += 1,
                 Severity::Warning => warnings += 1,
                 Severity::Info => infos += 1,
             }
         }
-        io.out(&out);
+        io.out(&out).map_err(Failure::Failed)?;
         io.err(&format!(
             "{errors} errors, {warnings} warnings, {infos} infos\n"
         ));
@@ -80,9 +81,16 @@ fn run_validate(parsed: &Parsed<'_>, opts: &ValidateOpts, io: &mut dyn Io) -> Re
     Ok(if failing { FINDINGS } else { OK })
 }
 
+fn append_json_newline(text: &mut String, format: Format) {
+    if format == Format::Json && !text.ends_with('\n') {
+        text.push('\n');
+    }
+}
+
 fn run_fmt(loaded: &Loaded<'_>, opts: &FmtOpts, io: &mut dyn Io) -> Result<u8, Failure> {
-    let (text, _) = mztab_m_api::write(&loaded.parsed.mztab, loaded.format, false)
+    let (mut text, _) = mztab_m_api::write(&loaded.parsed.mztab, loaded.format, false)
         .map_err(|e| Failure::Failed(e.to_string()))?;
+    append_json_newline(&mut text, loaded.format);
     if opts.check {
         if text.as_bytes() == loaded.bytes {
             return Ok(OK);
@@ -95,8 +103,9 @@ fn run_fmt(loaded: &Loaded<'_>, opts: &FmtOpts, io: &mut dyn Io) -> Result<u8, F
 }
 
 fn run_convert(parsed: &Parsed<'_>, opts: &ConvertOpts, io: &mut dyn Io) -> Result<u8, Failure> {
-    let (text, dropped) = mztab_m_api::write(&parsed.mztab, opts.to, opts.lossy)
+    let (mut text, dropped) = mztab_m_api::write(&parsed.mztab, opts.to, opts.lossy)
         .map_err(|e| Failure::Failed(e.to_string()))?;
+    append_json_newline(&mut text, opts.to);
     if dropped != Stripped::default() {
         io.err(&format!(
             "dropped {} unknown metadata lines, {} unknown columns, {} cells\n",
@@ -107,16 +116,16 @@ fn run_convert(parsed: &Parsed<'_>, opts: &ConvertOpts, io: &mut dyn Io) -> Resu
     Ok(OK)
 }
 
-fn run_inspect(parsed: &Parsed<'_>, output_json: bool, io: &mut dyn Io) -> u8 {
+fn run_inspect(parsed: &Parsed<'_>, output_json: bool, io: &mut dyn Io) -> Result<u8, Failure> {
     let out = if output_json {
         format!("{}\n", mztab_m_api::facts_json(parsed))
     } else {
         let mut out = String::new();
         for (key, value) in mztab_m_api::facts(parsed) {
-            writeln!(out, "{key}: {value}").unwrap_or_default();
+            // Writing into a `String` cannot fail.
+            let _ = writeln!(out, "{key}: {value}").ok();
         }
         out
     };
-    io.out(&out);
-    OK
+    io.out(&out).map(|()| OK).map_err(Failure::Failed)
 }

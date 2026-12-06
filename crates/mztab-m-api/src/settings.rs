@@ -66,7 +66,8 @@ impl Settings {
     ///
     /// # Errors
     ///
-    /// If `setting` is not of that form, or names no code.
+    /// If `setting` is not of the form `CODE=LEVEL`, names no code, or `LEVEL`
+    /// is not a valid severity or `off`.
     pub fn set(self, setting: &str) -> Result<Self, Error> {
         let (id, level) = setting
             .split_once('=')

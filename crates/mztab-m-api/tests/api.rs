@@ -348,3 +348,27 @@ fn bom_sniff_and_invalid_utf8_json_findings() {
         "read_borrowed matches read for JSON"
     );
 }
+
+#[test]
+fn prohibited_profile_reported_in_facts_and_lossy_clean_write() {
+    let mse = read(
+        b"MTD\tmzTab-version\t2.1.0-M\nSMH\tSML_ID\nSML\t1\nSEH\tSME_ID\nSME\t1\n",
+        Format::Tsv,
+    );
+    let fact_list = facts(&mse);
+    assert!(
+        fact_list.contains(&("tables_profile", Fact::Text(Some("M+S+E".to_owned())))),
+        "prohibited profile M+S+E must appear in facts: {fact_list:?}"
+    );
+    assert!(
+        facts_json(&mse).contains(r#""tables_profile":"M+S+E""#),
+        "prohibited profile appears in facts_json: {}",
+        facts_json(&mse)
+    );
+
+    let (written, stripped) =
+        mztab_m_api::write(&read(BASE.as_bytes(), Format::Tsv).mztab, Format::Tsv, true)
+            .expect("lossy write of clean document");
+    assert_eq!(written, BASE);
+    assert_eq!(stripped, mztab_m::Stripped::default());
+}

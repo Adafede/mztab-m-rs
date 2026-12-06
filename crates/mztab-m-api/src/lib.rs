@@ -8,7 +8,10 @@ mod ops;
 mod report;
 mod settings;
 
-pub use mztab_m::{Findings, Layer, Parsed, SPEC_COMMIT, SPEC_VERSION, Severity, Stripped};
+pub use mztab_m::{
+    Findings, Layer, MzTab, Parsed, SPEC_COMMIT, SPEC_VERSION, Severity, Stripped, WriteError,
+    validate::Config,
+};
 
 pub use format::{Error, Format};
 pub use ops::{

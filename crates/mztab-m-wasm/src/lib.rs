@@ -1,15 +1,15 @@
 //! The browser demo's functions: what the page in `www/` calls.
 //!
-//! Each takes text and returns text, so the page needs no glue beyond
+//! Each takes raw bytes and returns text, so the page needs no glue beyond
 //! `wasm-bindgen`'s. Natively they are plain functions, tested as such.
 
 use mztab_m_api::{Format, Settings};
 use wasm_bindgen::prelude::wasm_bindgen;
 
-/// JSON if `name` ends in `.json` or the text starts with `{` (or UTF-8 BOM + `{`),
+/// JSON if `name` ends in `.json` or the bytes start with `{` (or UTF-8 BOM + `{`),
 /// TSV otherwise.
-fn format(name: Option<&str>, input: &str) -> Format {
-    Format::sniff(name.unwrap_or(""), input.as_bytes())
+fn format(name: Option<&str>, input: &[u8]) -> Format {
+    Format::sniff(name.unwrap_or(""), input)
 }
 
 /// Validates an mzTab-M document and returns findings as a JSON array.
@@ -23,10 +23,10 @@ fn format(name: Option<&str>, input: &str) -> Format {
     clippy::needless_pass_by_value,
     reason = "wasm-bindgen passes JS string arrays and options by value"
 )]
-pub fn validate(input: &str, obos: Vec<String>, name: Option<String>) -> String {
+pub fn validate(input: &[u8], obos: Vec<String>, name: Option<String>) -> String {
     let obo: Vec<&str> = obos.iter().map(String::as_str).collect();
     mztab_m_api::validate_json(
-        input.as_bytes(),
+        input,
         format(name.as_deref(), input),
         &obo,
         &Settings::default(),
@@ -43,10 +43,13 @@ pub fn validate(input: &str, obos: Vec<String>, name: Option<String>) -> String 
     clippy::needless_pass_by_value,
     reason = "wasm-bindgen passes Option<String> by value"
 )]
-pub fn convert(input: &str, to: &str, name: Option<String>, lossy: bool) -> Result<String, String> {
+pub fn convert(
+    input: &[u8],
+    to: &str,
+    name: Option<String>,
+    lossy: bool,
+) -> Result<String, String> {
     to.parse::<Format>()
-        .and_then(|to| {
-            mztab_m_api::convert(input.as_bytes(), format(name.as_deref(), input), to, lossy)
-        })
+        .and_then(|to| mztab_m_api::convert(input, format(name.as_deref(), input), to, lossy))
         .map_err(|e| e.to_string())
 }

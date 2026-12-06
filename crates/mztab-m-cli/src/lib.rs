@@ -34,7 +34,11 @@ pub trait Io {
     fn write(&mut self, path: &str, text: &str) -> Result<(), String>;
 
     /// Writes to standard output.
-    fn out(&mut self, text: &str);
+    ///
+    /// # Errors
+    ///
+    /// A message saying why standard output cannot be written.
+    fn out(&mut self, text: &str) -> Result<(), String>;
 
     /// Writes to standard error.
     fn err(&mut self, text: &str);
@@ -57,7 +61,8 @@ Common options:
   --input tsv|json       force input format (default: sniff from name or `{`)
 
 validate options:
-  --format human|json    findings as text lines (default) or a JSON array
+  --format human|json    findings on stdout with summary count on stderr
+                         (human, default), or a JSON array on stdout
   --layer syntax|structure|semantic
                          the last layer to run (default: semantic)
   --cv FILE.obo          OBO vocabulary file for semantic checks (repeatable)
@@ -96,32 +101,37 @@ pub(crate) enum Failure {
     Failed(String),
 }
 
+fn emit_out(io: &mut dyn Io, text: &str) -> Result<u8, Failure> {
+    io.out(text).map(|()| OK).map_err(Failure::Failed)
+}
+
 /// Runs the command line `args` (without the program name) and returns
 /// the exit code.
 pub fn run(args: &[String], io: &mut dyn Io) -> u8 {
     let mut args = args.iter().map(String::as_str);
     let result = match args.next() {
-        None | Some("--help" | "-h" | "help") => {
-            io.out(HELP);
-            Ok(OK)
-        }
-        Some("--version" | "-V") => {
-            io.out(&format!(
-                "mztab-m {} (mzTab-M spec {} @ {})\n",
-                env!("CARGO_PKG_VERSION"),
-                mztab_m_api::SPEC_VERSION,
-                mztab_m_api::SPEC_COMMIT
-            ));
-            Ok(OK)
-        }
+        None | Some("--help" | "-h" | "help") => emit_out(io, HELP),
+        Some("--version" | "-V") => args.next().map_or_else(
+            || {
+                emit_out(
+                    io,
+                    &format!(
+                        "mztab-m {} (mzTab-M spec {} @ {})\n",
+                        env!("CARGO_PKG_VERSION"),
+                        mztab_m_api::SPEC_VERSION,
+                        mztab_m_api::SPEC_COMMIT
+                    ),
+                )
+            },
+            |extra| Err(Failure::Usage(format!("unexpected `{extra}`"))),
+        ),
         Some(name) => Kind::from_name(name)
             .ok_or_else(|| Failure::Usage(format!("unknown command `{name}`")))
             .and_then(|kind| {
                 if let Some(cmd) = Command::parse(kind, args)? {
                     exec::execute(&cmd, io)
                 } else {
-                    io.out(HELP);
-                    Ok(OK)
+                    emit_out(io, HELP)
                 }
             }),
     };

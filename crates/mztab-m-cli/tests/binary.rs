@@ -52,7 +52,7 @@ fn reads_files_and_standard_input() {
     assert_eq!(missing.status.code(), Some(3), "exit 3");
     assert!(
         String::from_utf8_lossy(&missing.stderr).contains("cannot read")
-            && String::from_utf8_lossy(&missing.stderr).contains("No such file"),
+            && String::from_utf8_lossy(&missing.stderr).contains("/nonexistent/file.mztab"),
         "on stderr"
     );
 

@@ -50,8 +50,8 @@ impl mztab_m_cli::Io for Std {
         std::fs::write(path, text).map_err(|e| e.to_string())
     }
 
-    fn out(&mut self, text: &str) {
-        drop(write_stdout(&mut std::io::stdout().lock(), text));
+    fn out(&mut self, text: &str) -> Result<(), String> {
+        write_stdout(&mut std::io::stdout().lock(), text)
     }
 
     fn err(&mut self, text: &str) {
@@ -95,7 +95,9 @@ mod tests {
             Err("unused".into())
         }
 
-        fn out(&mut self, _: &str) {}
+        fn out(&mut self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
 
         fn err(&mut self, text: &str) {
             self.0.push_str(text);

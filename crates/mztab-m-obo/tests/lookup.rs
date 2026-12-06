@@ -254,3 +254,42 @@ fn exact_synonyms_are_names() {
         .collect();
     assert_eq!(names.len(), 1, "CAD is not exact: {names:?}");
 }
+
+#[test]
+fn obo_comments_qualifiers_tabs_empty_targets_and_eq() {
+    let obo = "[Term] ! inline stanza comment\n\
+               id: MS:10 ! id comment\n\
+               name: percent \\! \\{v\\} {alt=\"1\"} ! trailing comment\n\
+               relationship: part_of\tMS:1 ! tab after part_of\n\
+               relationship: has_value_type\txsd:int ! tab after has_value_type\n\
+               \n\
+               [Term]\n\
+               id: MS:1\n\
+               name: parent\n\
+               is_a: ! empty\n";
+    let parsed = Ontology::parse(obo);
+    let term = parsed.term("MS:10").expect("MS:10 parsed with ! comment");
+    assert_eq!(
+        term.name, "percent \\! \\{v\\}",
+        "name stops at unescaped comment/qualifiers, keeps escapes"
+    );
+    assert_eq!(term.value_type, Some("int"), "tab after has_value_type");
+    assert!(
+        parsed.is_descendant("MS:10", "MS:1"),
+        "tab after part_of resolves parent"
+    );
+    assert!(
+        !parsed.is_descendant("MS:1", ""),
+        "empty is_a target never inserted"
+    );
+
+    // Header empty targets & observationally equal ontologies with/without namespace header.
+    let empty_hdr = Ontology::parse("data-version: ! empty\nontology: ! empty\n[Term]\nid: MS:1\n");
+    assert_eq!(empty_hdr.data_version(), None);
+    let with_ns = Ontology::parse("ontology: ms\n[Term]\nid: MS:1\n");
+    let without_ns = Ontology::parse("[Term]\nid: MS:1\n");
+    assert_eq!(
+        with_ns, without_ns,
+        "observationally identical ontologies compare equal"
+    );
+}

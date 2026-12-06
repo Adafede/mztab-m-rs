@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use mztab_m::cv::NoTerms;
-use mztab_m::validate;
+use mztab_m::{Column, ExtraLine, LineContent, Table, validate};
 use mztab_m::{Findings, IntoOwned as _, MzTab, Parsed, Stripped, json};
 use mztab_m_obo::Ontology;
 
@@ -51,6 +51,36 @@ pub fn validate_json(bytes: &[u8], format: Format, obo: &[&str], settings: &Sett
     findings_json(&validate(&parsed, settings, obo))
 }
 
+fn table_has_unknown<S, R>(table: &Table<'_, S, R>, row_has_unknown: impl Fn(&R) -> bool) -> bool {
+    table
+        .header
+        .columns
+        .iter()
+        .any(|c| matches!(c, Column::Unknown(_)))
+        || table.rows.iter().any(row_has_unknown)
+}
+
+fn has_unknown(mztab: &MzTab<'_>) -> bool {
+    !mztab.metadata.unknown.is_empty()
+        || mztab
+            .layout
+            .lines
+            .iter()
+            .any(|l| matches!(l.content, LineContent::Extra(ExtraLine::Unrecognized(_))))
+        || mztab
+            .sml
+            .as_ref()
+            .is_some_and(|t| table_has_unknown(t, |r| !r.unknown.is_empty() || !r.extra.is_empty()))
+        || mztab
+            .smf
+            .as_ref()
+            .is_some_and(|t| table_has_unknown(t, |r| !r.unknown.is_empty() || !r.extra.is_empty()))
+        || mztab
+            .sme
+            .as_ref()
+            .is_some_and(|t| table_has_unknown(t, |r| !r.unknown.is_empty() || !r.extra.is_empty()))
+}
+
 /// The canonical text of a model in `format`. With `lossy`, what the
 /// specification does not define is dropped first (and counted), so that
 /// JSON can carry the rest.
@@ -59,7 +89,7 @@ pub fn validate_json(bytes: &[u8], format: Format, obo: &[&str], settings: &Sett
 ///
 /// [`Error::Write`] if the model cannot be written in that format.
 pub fn write(mztab: &MzTab<'_>, format: Format, lossy: bool) -> Result<(String, Stripped), Error> {
-    if lossy {
+    if lossy && has_unknown(mztab) {
         let mut model = mztab.clone();
         let stripped = model.strip_unknown();
         write_canonical(&model, format).map(|t| (t, stripped))
@@ -92,7 +122,11 @@ pub fn check(bytes: &[u8], format: Format, obo: &[&str], settings: &Settings) ->
 ///
 /// [`Error::Write`] if the document cannot be written in `to`.
 pub fn convert(bytes: &[u8], from: Format, to: Format, lossy: bool) -> Result<String, Error> {
-    write(&read_borrowed(bytes, from).mztab, to, lossy).map(|(text, _)| text)
+    let mut parsed = read_borrowed(bytes, from);
+    if lossy {
+        parsed.mztab.strip_unknown();
+    }
+    write_canonical(&parsed.mztab, to)
 }
 
 /// Parses an OBO 1.4 text and returns the number of unique terms it defines.

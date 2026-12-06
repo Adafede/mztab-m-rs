@@ -86,7 +86,7 @@ pub(crate) struct Command {
 
 struct Raw {
     file: Option<String>,
-    output: String,
+    output: Option<String>,
     input: Option<Format>,
     to: Option<Format>,
     json: bool,
@@ -101,7 +101,7 @@ impl Default for Raw {
     fn default() -> Self {
         Self {
             file: None,
-            output: "-".to_owned(),
+            output: None,
             input: None,
             to: None,
             json: false,
@@ -142,7 +142,7 @@ impl Raw {
             }
             "--input" => self.input = Some(usage(flag_value(arg, args)?.parse::<Format>())?),
             "--to" => self.to = Some(usage(flag_value(arg, args)?.parse::<Format>())?),
-            "-o" => flag_value(arg, args)?.clone_into(&mut self.output),
+            "-o" => self.output = Some(flag_value(arg, args)?.to_owned()),
             "--check" => self.check = true,
             "--lossy" => self.lossy = true,
             "--layer" => {
@@ -156,15 +156,15 @@ impl Raw {
             "--cv" => self.cv.push(flag_value(arg, args)?.to_owned()),
             "--fail-on" => {
                 let level = flag_value(arg, args)?;
-                self.fail_on = (level != "never")
-                    .then(|| {
-                        usage(
-                            level
-                                .parse::<Severity>()
-                                .map_err(|_| Error::Severity(level.to_owned())),
-                        )
-                    })
-                    .transpose()?;
+                self.fail_on = if level == "never" {
+                    None
+                } else {
+                    Some(level.parse::<Severity>().map_err(|_| {
+                        Failure::Usage(format!(
+                            "unknown severity `{level}` (error, warning, info, never)"
+                        ))
+                    })?)
+                };
             }
             "--severity" => {
                 let setting = flag_value(arg, args)?;
@@ -181,6 +181,11 @@ impl Raw {
         let file = self
             .file
             .ok_or_else(|| Failure::Usage(format!("`{name}` needs a FILE")))?;
+        if self.cv.iter().filter(|p| *p == "-").count() + usize::from(file == "-") > 1 {
+            return Err(Failure::Usage(
+                "standard input `-` can only be read once".into(),
+            ));
+        }
         let source = Source {
             file,
             input: self.input,
@@ -192,16 +197,23 @@ impl Raw {
                 fail_on: self.fail_on,
                 settings: self.settings,
             }),
-            Kind::Fmt => Action::Fmt(FmtOpts {
-                output: self.output,
-                check: self.check,
-            }),
+            Kind::Fmt => {
+                if self.check && self.output.is_some() {
+                    return Err(Failure::Usage(
+                        "`fmt --check` cannot be used with `-o`".into(),
+                    ));
+                }
+                Action::Fmt(FmtOpts {
+                    output: self.output.unwrap_or_else(|| "-".to_owned()),
+                    check: self.check,
+                })
+            }
             Kind::Convert => {
                 let to = self
                     .to
                     .ok_or_else(|| Failure::Usage("`convert` needs `--to tsv|json`".into()))?;
                 Action::Convert(ConvertOpts {
-                    output: self.output,
+                    output: self.output.unwrap_or_else(|| "-".to_owned()),
                     to,
                     lossy: self.lossy,
                 })

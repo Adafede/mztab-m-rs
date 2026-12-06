@@ -11,21 +11,25 @@ const BASE_JSON: &str = include_str!("../../mztab-m/tests/golden/full.json");
 #[test]
 fn validates_tsv_and_json() {
     assert_eq!(
-        validate(BASE, Vec::new(), None),
+        validate(BASE.as_bytes(), Vec::new(), None),
         "[]",
         "the base document is valid"
     );
     assert_eq!(
-        validate(BASE_JSON, Vec::new(), None),
+        validate(BASE_JSON.as_bytes(), Vec::new(), None),
         "[]",
         "and so is its JSON"
     );
     assert!(
-        validate("not-json", Vec::new(), Some("bad.json".to_owned())).contains("MZT-S014"),
+        validate(b"not-json", Vec::new(), Some("bad.json".to_owned())).contains("MZT-S014"),
         "filename `.json` sniffs JSON even when invalid"
     );
+    assert!(
+        validate(b"\xff\n", Vec::new(), None).contains("MZT-S008"),
+        "raw invalid UTF-8 bytes emit MZT-S008"
+    );
     let bad = BASE.replace("\t2.1.0-M\n", "\t2.1\n");
-    let findings = validate(&bad, Vec::new(), None);
+    let findings = validate(bad.as_bytes(), Vec::new(), None);
     assert!(
         findings.starts_with("[{\"code\":\"MZT-S006\""),
         "{findings}"
@@ -33,7 +37,7 @@ fn validates_tsv_and_json() {
     assert!(!findings.contains("MZT-T028"), "reported once");
     let obo = "[Term]\nid: MS:1\nname: x\n";
     assert!(
-        validate(BASE, vec![obo.to_owned()], None).contains("MZT-X004"),
+        validate(BASE.as_bytes(), vec![obo.to_owned()], None).contains("MZT-X004"),
         "MS terms unknown to this vocabulary"
     );
 }
@@ -42,7 +46,7 @@ fn validates_tsv_and_json() {
 fn validates_multiple_vocabularies_separately() {
     let ms = "ontology: ms\n\n[Term]\nid: MS:1\nname: x\n";
     let uo = "ontology: uo\n\n[Term]\nid: UO:1\nname: y\n";
-    let doc = "MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[UO, UO:999, bad, ]\n";
+    let doc = b"MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[UO, UO:999, bad, ]\n";
     let findings = validate(doc, vec![ms.to_owned(), uo.to_owned()], None);
     assert!(
         findings.contains("MZT-X004") && findings.contains("UO:999"),
@@ -53,27 +57,27 @@ fn validates_multiple_vocabularies_separately() {
 #[test]
 fn converts_both_ways() {
     assert_eq!(
-        convert(BASE, "json", None, false).as_deref(),
+        convert(BASE.as_bytes(), "json", None, false).as_deref(),
         Ok(BASE_JSON.trim_end()),
         "to JSON"
     );
     assert_eq!(
-        convert(BASE_JSON, "tsv", None, false).as_deref(),
+        convert(BASE_JSON.as_bytes(), "tsv", None, false).as_deref(),
         Ok(BASE),
         "to TSV"
     );
     let unknown = BASE.replace("MTD\ttitle\t", "MTD\tx[0]\ty\nMTD\ttitle\t");
     assert!(
-        convert(&unknown, "json", None, false).is_err_and(|e| e.contains("no JSON form")),
+        convert(unknown.as_bytes(), "json", None, false).is_err_and(|e| e.contains("no JSON form")),
         "unwritable without lossy"
     );
     assert_eq!(
-        convert(&unknown, "json", None, true).as_deref(),
+        convert(unknown.as_bytes(), "json", None, true).as_deref(),
         Ok(BASE_JSON.trim_end()),
         "lossy conversion drops unknown keys"
     );
     assert!(
-        convert(BASE, "xml", None, false).is_err_and(|e| e.contains("unknown format")),
+        convert(BASE.as_bytes(), "xml", None, false).is_err_and(|e| e.contains("unknown format")),
         "unknown target format"
     );
 }
@@ -85,7 +89,7 @@ fn validates_zero_charge_and_bare_spectra_ref() {
         "SMF\t1\t1|2\t1\t[M+H]1+\t[, , monoisotopic, ]\t181.0709\t0\t",
     );
     assert!(
-        validate(&zero_charge, Vec::new(), None).contains("MZT-T040"),
+        validate(zero_charge.as_bytes(), Vec::new(), None).contains("MZT-T040"),
         "zero charge triggers MZT-T040"
     );
 
@@ -98,10 +102,10 @@ fn validates_zero_charge_and_bare_spectra_ref() {
             "ms_run[1]:controllerType=0 controllerNumber=1 scan=200",
             "ms_run[1]",
         );
-    assert_eq!(validate(&signed_and_bare, Vec::new(), None), "[]");
-    let json = convert(&signed_and_bare, "json", None, false).expect("to json");
+    assert_eq!(validate(signed_and_bare.as_bytes(), Vec::new(), None), "[]");
+    let json = convert(signed_and_bare.as_bytes(), "json", None, false).expect("to json");
     assert_eq!(
-        convert(&json, "tsv", Some("study.json".to_owned()), false).as_deref(),
+        convert(json.as_bytes(), "tsv", Some("study.json".to_owned()), false).as_deref(),
         Ok(signed_and_bare.as_str()),
         "bare spectra_ref and signed charge round-trip"
     );

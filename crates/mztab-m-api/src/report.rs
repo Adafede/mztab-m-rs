@@ -108,11 +108,11 @@ impl Fact {
             Self::Text(None) | Self::Rows(None) => out.push_str("null"),
             Self::Text(Some(text)) => {
                 // Writing into a `String` cannot fail.
-                json::write_string(out, text).unwrap_or_default();
+                let _ = json::write_string(out, text).ok();
             }
             Self::Count(n) | Self::Rows(Some(n)) => {
                 // Writing into a `String` cannot fail.
-                write!(out, "{n}").unwrap_or_default();
+                let _ = write!(out, "{n}").ok();
             }
         }
     }
@@ -150,7 +150,10 @@ pub fn facts(parsed: &Parsed<'_>) -> Vec<(&'static str, Fact)> {
         ("profile", Fact::Text(profile.map(ToString::to_string))),
         (
             "tables_profile",
-            Fact::Text(m.inferred_profile().ok().map(|p| p.to_string())),
+            Fact::Text(Some(match m.inferred_profile() {
+                Ok(p) => p.to_string(),
+                Err(p) => p.to_string(),
+            })),
         ),
         ("ms_runs", Fact::Count(meta.ms_run.len())),
         ("assays", Fact::Count(meta.assay.len())),
@@ -170,7 +173,7 @@ pub fn facts(parsed: &Parsed<'_>) -> Vec<(&'static str, Fact)> {
 pub fn findings_json(findings: &Findings) -> String {
     let mut out = String::new();
     // Writing into a `String` cannot fail.
-    json::write_findings(findings, &mut out).unwrap_or_default();
+    let _ = json::write_findings(findings, &mut out).ok();
     out
 }
 

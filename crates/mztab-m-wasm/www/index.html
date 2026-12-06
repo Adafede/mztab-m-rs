@@ -75,7 +75,7 @@
       messages and severities may change.</p>
   </header>
 
-  <div id="drop" tabindex="0" role="button" aria-label="Choose an mzTab-M file" aria-describedby="drop-hint">
+  <div id="drop" tabindex="0" role="button" aria-label="Choose an mzTab-M file" aria-describedby="drop-hint" aria-disabled="true">
     <strong>Drop an mzTab-M file here</strong> or click to choose one
     <div id="drop-hint" class="note">Accepts TSV (<code>.mztab</code>, <code>.tsv</code>, <code>.txt</code>) or JSON (<code>.json</code>).</div>
   </div>
@@ -95,10 +95,13 @@
   <div class="row">
     <button id="to-json" type="button" disabled>Download as JSON</button>
     <button id="to-tsv" type="button" disabled>Download as TSV</button>
-    <label><input id="lossy" type="checkbox"> Lossy conversion</label>
+    <label><input id="lossy" type="checkbox" disabled> Lossy conversion</label>
   </div>
 
   <p id="summary" aria-live="polite"></p>
+  <div class="row" id="more-row" hidden>
+    <button id="show-all" type="button">Show all findings</button>
+  </div>
   <div class="table" hidden>
     <table aria-describedby="summary">
       <caption class="sr-only">Validation findings</caption>
@@ -119,7 +122,9 @@
   import init, { validate, convert } from "./pkg/mztab_m_wasm.js";
 
   const $ = (id) => document.getElementById(id);
-  let text = "", name = "", obos = [];
+  const INITIAL_LIMIT = 500;
+  const oboDecoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = null, name = "", obos = [], pendingRows = [];
   let docLoadId = 0, oboLoadId = 0;
 
   function where(location) {
@@ -136,45 +141,64 @@
     if (content instanceof Node) td.append(content); else td.textContent = content;
   }
 
-  function clearOutput() {
-    text = "";
-    name = "";
-    $("summary").textContent = "";
-    $("findings").replaceChildren();
-    document.querySelector(".table").hidden = true;
-    $("to-json").disabled = $("to-tsv").disabled = true;
-  }
-
-  function show(nextText = text, nextName = name) {
-    const findings = JSON.parse(validate(nextText, obos, nextName));
-    text = nextText;
-    name = nextName;
-    const body = $("findings");
-    body.replaceChildren();
-    const count = (s) => findings.filter((f) => f.severity === s).length;
-    $("summary").textContent = `${name}: ${count("error")} errors, ` +
-      `${count("warning")} warnings, ${count("info")} infos`;
-    for (const f of findings) {
-      const row = body.insertRow();
+  function renderSlice(items) {
+    const frag = document.createDocumentFragment();
+    for (const f of items) {
+      const row = document.createElement("tr");
       cell(row, f.severity, `sev ${f.severity}`);
       const link = document.createElement("a");
       link.href = f.spec;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.append(Object.assign(document.createElement("code"), { textContent: f.code }));
+      link.append(
+        Object.assign(document.createElement("code"), { textContent: f.code }),
+        Object.assign(document.createElement("span"), {
+          className: "sr-only",
+          textContent: " (opens in a new tab)",
+        })
+      );
       cell(row, link);
       cell(row, where(f.location));
       cell(row, f.detail === null ? f.summary : `${f.summary}: ${f.detail}`);
+      frag.append(row);
+    }
+    $("findings").append(frag);
+  }
+
+  function clearOutput() {
+    bytes = null;
+    name = "";
+    pendingRows = [];
+    $("summary").textContent = "";
+    $("findings").replaceChildren();
+    $("more-row").hidden = true;
+    document.querySelector(".table").hidden = true;
+    $("to-json").disabled = $("to-tsv").disabled = $("lossy").disabled = true;
+  }
+
+  function show(nextBytes = bytes, nextName = name) {
+    const findings = JSON.parse(validate(nextBytes, obos, nextName));
+    bytes = nextBytes;
+    name = nextName;
+    $("findings").replaceChildren();
+    const count = (s) => findings.filter((f) => f.severity === s).length;
+    $("summary").textContent = `${name}: ${count("error")} errors, ` +
+      `${count("warning")} warnings, ${count("info")} infos`;
+    renderSlice(findings.slice(0, INITIAL_LIMIT));
+    pendingRows = findings.slice(INITIAL_LIMIT);
+    $("more-row").hidden = pendingRows.length === 0;
+    if (pendingRows.length > 0) {
+      $("show-all").textContent = `Show all ${findings.length} findings`;
     }
     document.querySelector(".table").hidden = findings.length === 0;
-    $("to-json").disabled = $("to-tsv").disabled = false;
+    $("to-json").disabled = $("to-tsv").disabled = $("lossy").disabled = false;
   }
 
   async function load(file) {
     const id = ++docLoadId;
     $("status").textContent = `Loading ${file.name}…`;
     try {
-      const loaded = await file.text();
+      const loaded = new Uint8Array(await file.arrayBuffer());
       if (id !== docLoadId) return;
       show(loaded, file.name);
       $("status").textContent = `Loaded ${name}.`;
@@ -193,7 +217,7 @@
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-      const loaded = await response.text();
+      const loaded = new Uint8Array(await response.arrayBuffer());
       if (id !== docLoadId) return;
       show(loaded, "example_study_variable_group.mztab");
       $("status").textContent = "Loaded bundled example (example_study_variable_group.mztab).";
@@ -206,7 +230,7 @@
 
   function download(to) {
     try {
-      const out = convert(text, to, name, $("lossy").checked);
+      const out = convert(bytes, to, name, $("lossy").checked);
       const base = name.replace(/(.+)\.[^.]+$/, "$1");
       const mime = to === "json" ? "application/json" : "text/tab-separated-values";
       const url = URL.createObjectURL(new Blob([out], { type: mime }));
@@ -215,6 +239,7 @@
       link.download = `${base}.${to === "json" ? "json" : "mztab"}`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      $("status").textContent = `Downloaded ${link.download}.`;
     } catch (reason) {
       $("status").textContent = `Cannot convert: ${reason}`;
     }
@@ -226,6 +251,7 @@
     $("try-example").disabled = false;
     $("obo").disabled = false;
     const drop = $("drop");
+    drop.removeAttribute("aria-disabled");
     drop.addEventListener("click", () => $("file").click());
     drop.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
@@ -234,12 +260,19 @@
       }
     });
     drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
-    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("dragleave", (e) => {
+      if (!drop.contains(e.relatedTarget)) drop.classList.remove("over");
+    });
     drop.addEventListener("drop", (e) => {
       e.preventDefault(); drop.classList.remove("over");
       if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]);
     });
     $("try-example").addEventListener("click", loadExample);
+    $("show-all").addEventListener("click", () => {
+      renderSlice(pendingRows);
+      pendingRows = [];
+      $("more-row").hidden = true;
+    });
     $("file").addEventListener("change", (e) => {
       const file = e.target.files[0];
       e.target.value = "";
@@ -250,12 +283,14 @@
       const id = ++oboLoadId;
       $("status").textContent = "Loading vocabulary file(s)…";
       try {
-        const loaded = await Promise.all(files.map((f) => f.text()));
+        const loaded = await Promise.all(
+          files.map(async (f) => oboDecoder.decode(await f.arrayBuffer()))
+        );
         if (id !== oboLoadId) return;
         obos = loaded;
         const unit = files.length === 1 ? "file" : "files";
         $("status").textContent = `${files.length} vocabulary ${unit} loaded.`;
-        if (name) show();
+        if (bytes) show();
       } catch (reason) {
         if (id !== oboLoadId) return;
         $("status").textContent = `Could not load vocabulary files: ${reason}`;

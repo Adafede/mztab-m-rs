@@ -23,14 +23,15 @@ pub(super) struct Entry<'a> {
 pub(super) fn parse_ontology(text: &str) -> Ontology<'_> {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let mut ontology = Ontology::default();
+    let mut namespace: Option<&str> = None;
     let mut stanza: Option<(Option<&str>, Entry<'_>)> = None;
     let mut in_header = true;
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            close(&mut ontology, stanza.take());
+            close(&mut ontology, namespace, stanza.take());
             in_header = false;
-            if line == "[Term]" {
+            if target(line) == "[Term]" {
                 stanza = Some((None, Entry::default()));
             }
             continue;
@@ -40,22 +41,32 @@ pub(super) fn parse_ontology(text: &str) -> Ontology<'_> {
         };
         let value = value.trim();
         if in_header {
-            parse_header_tag(&mut ontology, tag, value);
+            parse_header_tag(&mut ontology, &mut namespace, tag, value);
         } else if let Some((id, entry)) = stanza.as_mut() {
             parse_term_tag(id, entry, tag, value);
         }
     }
-    close(&mut ontology, stanza);
+    close(&mut ontology, namespace, stanza);
     ontology
 }
 
-fn parse_header_tag<'a>(ontology: &mut Ontology<'a>, tag: &str, value: &'a str) {
+fn parse_header_tag<'a>(
+    ontology: &mut Ontology<'a>,
+    namespace: &mut Option<&'a str>,
+    tag: &str,
+    value: &'a str,
+) {
     match tag {
-        "data-version" => ontology.data_version = Some(target(value)),
+        "data-version" => {
+            if let Some(version) = non_empty_target(value) {
+                ontology.data_version = Some(version);
+            }
+        }
         "ontology" => {
-            let id = target(value);
-            // OBO Foundry ROBOT builds emit subpaths such as `stato/stato`.
-            ontology.namespace = Some(id.split_once('/').map_or(id, |(head, _)| head));
+            if let Some(id) = non_empty_target(value) {
+                // OBO Foundry ROBOT builds emit subpaths such as `stato/stato`.
+                *namespace = Some(id.split_once('/').map_or(id, |(head, _)| head));
+            }
         }
         _ => {}
     }
@@ -63,8 +74,12 @@ fn parse_header_tag<'a>(ontology: &mut Ontology<'a>, tag: &str, value: &'a str) 
 
 fn parse_term_tag<'a>(id: &mut Option<&'a str>, entry: &mut Entry<'a>, tag: &str, value: &'a str) {
     match tag {
-        "id" => *id = Some(target(value)),
-        "name" => entry.name = value,
+        "id" => {
+            if let Some(term_id) = non_empty_target(value) {
+                *id = Some(term_id);
+            }
+        }
+        "name" => entry.name = target(value),
         "synonym" => {
             if let Some(synonym) = exact_synonym(value) {
                 entry.synonyms.push(synonym);
@@ -76,13 +91,17 @@ fn parse_term_tag<'a>(id: &mut Option<&'a str>, entry: &mut Entry<'a>, tag: &str
                 entry.value_type = Some(kind);
             }
         }
-        "is_a" => entry.parents.push(target(value)),
+        "is_a" => {
+            if let Some(parent) = non_empty_target(value) {
+                entry.parents.push(parent);
+            }
+        }
         "relationship" => {
-            if let Some(parent) = value.strip_prefix("part_of ") {
-                entry.parents.push(target(parent));
-            } else if let Some(kind) = value
-                .strip_prefix("has_value_type ")
-                .and_then(|t| target(t).strip_prefix("xsd:"))
+            if let Some(parent) = strip_rel(value, "part_of").filter(|s| !s.is_empty()) {
+                entry.parents.push(parent);
+            } else if let Some(kind) = strip_rel(value, "has_value_type")
+                .and_then(|t| t.strip_prefix("xsd:"))
+                .filter(|s| !s.is_empty())
             {
                 // PSI-MS since 4.1: `relationship: has_value_type xsd:int`.
                 entry.value_type = Some(kind);
@@ -92,11 +111,13 @@ fn parse_term_tag<'a>(id: &mut Option<&'a str>, entry: &mut Entry<'a>, tag: &str
     }
 }
 
-fn close<'a>(ontology: &mut Ontology<'a>, stanza: Option<(Option<&'a str>, Entry<'a>)>) {
+fn close<'a>(
+    ontology: &mut Ontology<'a>,
+    namespace: Option<&'a str>,
+    stanza: Option<(Option<&'a str>, Entry<'a>)>,
+) {
     if let Some((Some(id), entry)) = stanza {
-        let own = ontology
-            .namespace
-            .is_none_or(|ns| ns.eq_ignore_ascii_case(prefix(id)));
+        let own = namespace.is_none_or(|ns| ns.eq_ignore_ascii_case(prefix(id)));
         if own {
             ontology.covered.insert(prefix(id));
         }
@@ -138,8 +159,27 @@ fn value_type(xref: &str) -> Option<&str> {
     rest.split([' ', '"']).next().filter(|s| !s.is_empty())
 }
 
-/// The identifier in a tag value: before any `!` comment or `{`
-/// qualifiers.
+fn strip_rel<'a>(value: &'a str, rel: &str) -> Option<&'a str> {
+    let rest = value.strip_prefix(rel)?;
+    rest.starts_with([' ', '\t']).then(|| target(rest))
+}
+
+fn non_empty_target(value: &str) -> Option<&str> {
+    let s = target(value);
+    (!s.is_empty()).then_some(s)
+}
+
+/// The value before the first unescaped `!` comment or `{` qualifier block.
 fn target(value: &str) -> &str {
-    value.split(['!', '{']).next().map_or(value, str::trim)
+    let mut escaped = false;
+    for (i, b) in value.bytes().enumerate() {
+        if escaped {
+            escaped = false;
+        } else if b == b'\\' {
+            escaped = true;
+        } else if b == b'!' || b == b'{' {
+            return value.get(..i).unwrap_or(value).trim();
+        }
+    }
+    value.trim()
 }
