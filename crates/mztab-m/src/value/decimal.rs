@@ -79,7 +79,7 @@ impl core::error::Error for NumberError {}
 ///
 /// The lexeme is never reformatted, so `1.50` is written back as `1.50`. This
 /// is what makes `write(read(f)) == f` possible without float-formatting
-/// drift. Equality, ordering and hashing are **lexical**: `1.5 != 1.50`. Use
+/// drift. Equality and hashing are **lexical**: `1.5 != 1.50`. Use
 /// [`Decimal::to_f64`] to compare numerically.
 ///
 /// # Examples
@@ -200,46 +200,47 @@ fn classify(s: &str) -> Result<DecimalKind, NumberError> {
     if s == "NaN" {
         return Ok(DecimalKind::NaN);
     }
-    let bytes = s.as_bytes();
-    let mut i = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
-    let unsigned = s.get(i..).unwrap_or_default();
+    let unsigned = s.strip_prefix(['+', '-']).unwrap_or(s);
     if unsigned == "INF" || unsigned == "Infinity" {
         return Ok(DecimalKind::Infinity);
     }
-    let int_digits = count_digits(bytes, i);
-    i += int_digits;
+    let sign = s.len() - unsigned.len();
+    let mut rest = unsigned.as_bytes();
+    let int_digits = count_digits(rest);
+    rest = rest.get(int_digits..).unwrap_or(&[]);
     let mut frac_digits = 0;
-    if bytes.get(i) == Some(&b'.') {
-        i += 1;
-        frac_digits = count_digits(bytes, i);
-        i += frac_digits;
+    let mut dot = 0;
+    if let Some((&b'.', after)) = rest.split_first() {
+        dot = 1;
+        frac_digits = count_digits(after);
+        rest = after.get(frac_digits..).unwrap_or(&[]);
     }
+    let pos = sign + int_digits + dot + frac_digits;
     if int_digits + frac_digits == 0 {
-        return Err(NumberError { offset: i });
+        return Err(NumberError { offset: pos });
     }
-    if i == bytes.len() {
+    let Some((&exp_char, after_exp)) = rest.split_first() else {
         return Ok(DecimalKind::Decimal);
+    };
+    if !matches!(exp_char, b'e' | b'E') {
+        return Err(NumberError { offset: pos });
     }
-    if !matches!(bytes.get(i), Some(b'e' | b'E')) {
-        return Err(NumberError { offset: i });
-    }
-    i += 1;
-    i += usize::from(matches!(bytes.get(i), Some(b'+' | b'-')));
-    let exp_digits = count_digits(bytes, i);
-    i += exp_digits;
-    if exp_digits == 0 || i != bytes.len() {
-        return Err(NumberError { offset: i });
+    let after_sign = match after_exp.first() {
+        Some(b'+' | b'-') => after_exp.get(1..).unwrap_or(&[]),
+        _ => after_exp,
+    };
+    let exp_sign = after_exp.len() - after_sign.len();
+    let exp_digits = count_digits(after_sign);
+    if exp_digits == 0 || exp_digits != after_sign.len() {
+        return Err(NumberError {
+            offset: pos + 1 + exp_sign + exp_digits,
+        });
     }
     Ok(DecimalKind::Scientific)
 }
 
-fn count_digits(bytes: &[u8], from: usize) -> usize {
-    bytes
-        .get(from..)
-        .unwrap_or_default()
-        .iter()
-        .take_while(|b| b.is_ascii_digit())
-        .count()
+fn count_digits(bytes: &[u8]) -> usize {
+    bytes.iter().take_while(|b| b.is_ascii_digit()).count()
 }
 
 #[cfg(test)]

@@ -71,7 +71,7 @@ pub use read::stream::StreamReader;
 pub use value::NULL;
 pub use value::cell::Cell;
 pub use value::decimal::{Decimal, DecimalKind, NumberError};
-pub use value::text::{Raw, Text, TextError};
+pub use value::text::{PartText, Raw, Text, TextError};
 pub use vocab::VocabError;
 pub use vocab::field::{
     AmbiguityCode, Datatype, PublicationItem, PublicationItemError, PublicationKind,

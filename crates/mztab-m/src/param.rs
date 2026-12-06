@@ -44,8 +44,9 @@ use text::{Accession, ParamText};
 /// - `name` is required. A CV parameter has both `label` and `accession`; a
 ///   user parameter has neither. Having exactly one of them is an error.
 ///
-/// The writer quotes a field only when its text contains a comma or starts or
-/// ends with a space, so every [`Param`] writes and reads back unchanged.
+/// The writer quotes a field when its text contains `,`, `[`, `]`, or `|`, or
+/// starts or ends with a space, so every [`Param`] writes and reads back
+/// unchanged (including inside `|`-separated parameter lists).
 ///
 /// # Examples
 ///

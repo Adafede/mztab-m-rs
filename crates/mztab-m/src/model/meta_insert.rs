@@ -26,11 +26,8 @@ fn put_at<'a, K: Ord + Copy, T>(
     key: K,
     cell: Cell<'a, T>,
 ) -> Result<(), InsertError> {
-    if map.contains_key(key) {
-        return Err(InsertError::Occupied);
-    }
-    map.insert(key, cell);
-    Ok(())
+    map.try_insert(key, cell)
+        .map_err(|()| InsertError::Occupied)
 }
 
 macro_rules! expect_kind {

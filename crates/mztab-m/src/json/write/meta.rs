@@ -6,7 +6,7 @@ use super::emit::{
     JsonWriter, ListChecker, ListItemCheck, check_list_header, check_opt_invalid, check_raw,
 };
 use super::unwritable;
-use crate::id::{ElementId, IndexMap, Ix};
+use crate::id::{ElementId, IndexMap, IndexedKey, Ix};
 use crate::meta::key::MtdKey;
 use crate::meta::subkey::{AssayKey, InstrumentKey, MsRunKey, SampleKey, SoftwareKey};
 use crate::model::List;
@@ -376,7 +376,7 @@ fn write_refs_cell<I: ElementId + fmt::Display>(
     }
 }
 
-fn write_elements<K: ElementId + Ord + Copy, V>(
+fn write_elements<K: IndexedKey + Ord + Copy, V>(
     w: &mut JsonWriter<'_>,
     map: &IndexMap<K, V>,
     active: impl Fn(&V) -> bool,
@@ -696,7 +696,7 @@ fn write_null_padding(w: &mut JsonWriter<'_>, len: &mut u32, index: u32) {
     }
 }
 
-fn write_positioned_params<K: ElementId + Ord + Copy>(
+fn write_positioned_params<K: IndexedKey + Ord + Copy>(
     w: &mut JsonWriter<'_>,
     map: &IndexMap<K, Cell<'_, List<'_, Param<'_>>>>,
 ) {

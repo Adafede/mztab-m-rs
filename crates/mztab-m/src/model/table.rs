@@ -44,6 +44,14 @@ pub struct Header<'a, S> {
     pub columns: Vec<Column<'a, S>>,
 }
 
+impl<S> Default for Header<'_, S> {
+    fn default() -> Self {
+        Self {
+            columns: Vec::new(),
+        }
+    }
+}
+
 /// One column of a header.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Column<'a, S> {
@@ -244,8 +252,8 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     use super::{
-        AbundanceColumn, Column, OptColumn, OptName, OptNameError, OptTarget, SmeColumn, SmfColumn,
-        SmlColumn, SmlId,
+        AbundanceColumn, Column, Header, OptColumn, OptName, OptNameError, OptTarget, SmeColumn,
+        SmfColumn, SmlColumn, SmlId,
     };
     use crate::id::{AssayId, IdConfidenceMeasureId, MsRunId, StudyVariableId};
     use crate::value::text::Raw;
@@ -365,5 +373,6 @@ mod tests {
             "custom_col",
             "unknown column display"
         );
+        assert_eq!(Header::<SmlColumn>::default().columns, []);
     }
 }

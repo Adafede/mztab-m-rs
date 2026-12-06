@@ -310,9 +310,14 @@ fn lookups_combine() {
         stacked.is_descendant("MS:1000130", "MS:1000531"),
         "first hierarchy wins"
     );
+    assert_eq!(
+        stacked.term("MS:1001477").map(|t| t.name),
+        Some("SpectraST"),
+        "uncovered accession in first covering lookup falls through to later lookup"
+    );
     assert!(
-        stacked.term("MS:1001477").is_none(),
-        "uncovered accession in first covering lookup does not fall through"
+        stacked.term("MS:9999999").is_none(),
+        "accession uncovered in all lookups stays None"
     );
 }
 

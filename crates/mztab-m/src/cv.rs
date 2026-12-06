@@ -101,8 +101,8 @@ impl<T: TermLookup + ?Sized> TermLookup for &T {
     }
 }
 
-/// Several lookups, asked in order: the first that covers an accession's
-/// prefix answers for it.
+/// Several lookups, asked in order: covering lookups are queried until one
+/// matches an accession or version.
 ///
 /// ```
 /// use mztab_m::cv::{NoTerms, TermLookup};
@@ -119,20 +119,20 @@ impl<T: TermLookup> TermLookup for [T] {
 
     fn term(&self, accession: &str) -> Option<Term<'_>> {
         self.iter()
-            .find(|t| t.covers(prefix(accession)))
-            .and_then(|t| t.term(accession))
+            .filter(|t| t.covers(prefix(accession)))
+            .find_map(|t| t.term(accession))
     }
 
     fn is_descendant(&self, accession: &str, ancestor: &str) -> bool {
         self.iter()
-            .find(|t| t.covers(prefix(accession)))
-            .is_some_and(|t| t.is_descendant(accession, ancestor))
+            .filter(|t| t.covers(prefix(accession)))
+            .any(|t| t.is_descendant(accession, ancestor))
     }
 
     fn version(&self, prefix: &str) -> Option<&str> {
         self.iter()
-            .find(|t| t.covers(prefix))
-            .and_then(|t| t.version(prefix))
+            .filter(|t| t.covers(prefix))
+            .find_map(|t| t.version(prefix))
     }
 }
 
@@ -167,8 +167,69 @@ pub fn prefix(accession: &str) -> &str {
 
 /// The CV-mapping rules of the specification
 /// (`schema/mzTab_2_1-M_mapping.xml` at [`SPEC_COMMIT`](crate::SPEC_COMMIT)),
-/// with the corrections recorded in DECISIONS D-068.
+/// with the overrides recorded in `DECISIONS.md` (D-068, D-077).
 #[must_use]
 pub const fn rules() -> &'static [Rule] {
     rules::RULES
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::{Term, TermLookup};
+
+    struct StubLookup {
+        covers_ms: bool,
+        has_term: bool,
+        is_desc: bool,
+        ver: Option<&'static str>,
+    }
+
+    impl TermLookup for StubLookup {
+        fn covers(&self, prefix: &str) -> bool {
+            self.covers_ms && prefix == "MS"
+        }
+
+        fn term(&self, accession: &str) -> Option<Term<'_>> {
+            (self.has_term && accession == "MS:1000511").then_some(Term {
+                name: "ms level",
+                obsolete: false,
+                value_type: Some("int"),
+                synonyms: &[],
+            })
+        }
+
+        fn is_descendant(&self, accession: &str, ancestor: &str) -> bool {
+            self.is_desc && accession == "MS:1000511" && ancestor == "MS:1000442"
+        }
+
+        fn version(&self, prefix: &str) -> Option<&str> {
+            (self.covers_ms && prefix == "MS")
+                .then_some(self.ver)
+                .flatten()
+        }
+    }
+
+    #[test]
+    fn slice_lookup_falls_through_overlapping_covering_lookups() {
+        let partial = StubLookup {
+            covers_ms: true,
+            has_term: false,
+            is_desc: false,
+            ver: None,
+        };
+        let full = StubLookup {
+            covers_ms: true,
+            has_term: true,
+            is_desc: true,
+            ver: Some("4.2.17"),
+        };
+        let lookups: [&dyn TermLookup; 2] = [&partial, &full];
+        assert!(lookups.covers("MS"));
+        assert_eq!(lookups.term("MS:1000511").map(|t| t.name), Some("ms level"));
+        assert!(lookups.is_descendant("MS:1000511", "MS:1000442"));
+        assert_eq!(lookups.version("MS"), Some("4.2.17"));
+    }
 }

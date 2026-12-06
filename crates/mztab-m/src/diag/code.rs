@@ -349,14 +349,11 @@ mod tests {
             "ids are unique"
         );
         for code in Code::ALL {
-            let prefix = [
-                (Layer::Syntax, "MZT-S"),
-                (Layer::Structure, "MZT-T"),
-                (Layer::Semantic, "MZT-X"),
-            ]
-            .into_iter()
-            .find_map(|(layer, prefix)| (layer == code.layer()).then_some(prefix));
-            let prefix = prefix.unwrap_or_default();
+            let prefix = match code.layer() {
+                Layer::Syntax => "MZT-S",
+                Layer::Structure => "MZT-T",
+                Layer::Semantic => "MZT-X",
+            };
             assert!(code.id().starts_with(prefix), "{code} matches its layer");
             assert_eq!(code.id().len(), 8, "{code} has three digits");
             assert!(!code.summary().is_empty(), "{code} has a summary");

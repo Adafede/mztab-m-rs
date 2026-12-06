@@ -1,6 +1,6 @@
 //! Direct JSON AST node decoding into typed [`Cell`], [`Param`], and metadata/row values.
 
-use alloc::borrow::Cow;
+use alloc::borrow::{Cow, ToOwned as _};
 use alloc::format;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
@@ -27,7 +27,7 @@ use crate::tsv::typing::{self, RawCell};
 use crate::value::NULL;
 use crate::value::cell::Cell;
 use crate::value::decimal::Decimal;
-use crate::value::text::{Raw, Text};
+use crate::value::text::{PartText, Raw, Text};
 use crate::vocab::field::{AmbiguityCode, PublicationItem, PublicationItemError};
 
 /// Signals a table cell carrying unrepresentable TSV line characters (`\t`, `\n`, trailing `\r`).
@@ -154,10 +154,10 @@ pub(super) fn read_meta_field(
             let id = parse_positive_int(n);
             let val = match kind {
                 RefKind::Instrument => id
-                    .and_then(InstrumentId::from_index)
+                    .and_then(InstrumentId::new)
                     .map(|i| MtdValue::InstrumentRef(Cell::Value(i))),
                 RefKind::Sample => id
-                    .and_then(SampleId::from_index)
+                    .and_then(SampleId::new)
                     .map(|i| MtdValue::SampleRef(Cell::Value(i))),
             };
             if let Some(val) = val {
@@ -1141,7 +1141,7 @@ fn decode_spectra_ref_obj(
     item_at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Cell<'static, SpectraRef<'static>> {
-    if let Some(id) = parse_positive_int(run).and_then(MsRunId::from_index) {
+    if let Some(id) = parse_positive_int(run).and_then(MsRunId::new) {
         return reference.map_or_else(
             || {
                 Cell::Value(SpectraRef {
@@ -1158,10 +1158,10 @@ fn decode_spectra_ref_obj(
                         Detail::None,
                     ));
                 }
-                match Text::new(trimmed) {
+                match PartText::owned(trimmed.to_owned()) {
                     Ok(t) => Cell::Value(SpectraRef {
                         ms_run: id,
-                        reference: Some(t.into_owned()),
+                        reference: Some(t),
                     }),
                     Err(err) => {
                         findings.push(Finding::new(

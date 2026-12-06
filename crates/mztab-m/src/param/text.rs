@@ -49,7 +49,7 @@ impl core::error::Error for ParamTextError {}
 ///
 /// Non-empty, and free of double quotes, tabs and line breaks: exactly the
 /// strings that a parameter can carry through a write and a read unchanged.
-/// Commas and surrounding spaces are allowed; the writer quotes them.
+/// Commas, `[`, `]`, `|`, and surrounding spaces are allowed; the writer quotes them.
 ///
 /// # Examples
 ///
@@ -233,6 +233,9 @@ mod tests {
         assert_eq!(text(" x").to_string(), "\" x\"", "leading space quoted");
         assert_eq!(text("x ").to_string(), "\"x \"", "trailing space quoted");
         assert_eq!(text("x,y").to_string(), "\"x,y\"", "comma quoted");
+        assert_eq!(text("x[y").to_string(), "\"x[y\"", "open bracket quoted");
+        assert_eq!(text("x]y").to_string(), "\"x]y\"", "close bracket quoted");
+        assert_eq!(text("x|y").to_string(), "\"x|y\"", "pipe quoted");
         assert_eq!(text("x y").to_string(), "x y", "inner space bare");
         assert_eq!(
             ParamTextError::Empty.to_string(),

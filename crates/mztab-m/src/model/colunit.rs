@@ -5,7 +5,7 @@ use core::fmt;
 use crate::id::{MsRunId, parse_index};
 use crate::param::Param;
 use crate::param::parse::ParamError;
-use crate::value::text::{Text, TextError};
+use crate::value::text::{PartText, Text, TextError};
 
 /// Why a string is not a `column=[param]` unit mapping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,7 +79,7 @@ impl fmt::Display for ColUnit<'_> {
 pub enum SpectraRefError {
     /// It is neither `ms_run[n]` nor `ms_run[n]:reference` for a positive `n`.
     MsRun,
-    /// The reference after the colon is not a valid [`Text`].
+    /// The reference after the colon is not a valid [`PartText`].
     Reference(TextError),
 }
 
@@ -120,7 +120,7 @@ pub struct SpectraRef<'a> {
     pub ms_run: MsRunId,
     /// The spectrum's native id within the run, or `None` when no
     /// fragmentation spectrum was used.
-    pub reference: Option<Text<'a>>,
+    pub reference: Option<PartText<'a>>,
 }
 
 impl<'a> SpectraRef<'a> {
@@ -134,12 +134,12 @@ impl<'a> SpectraRef<'a> {
         let parse_run = |run: &str| {
             run.strip_prefix("ms_run[")
                 .and_then(parse_index)
-                .and_then(MsRunId::new)
+                .map(MsRunId::from)
                 .ok_or(SpectraRefError::MsRun)
         };
         if let Some((run, reference)) = text.split_once("]:") {
             let ms_run = parse_run(run)?;
-            let reference = Text::new(reference).map_err(SpectraRefError::Reference)?;
+            let reference = PartText::new(reference).map_err(SpectraRefError::Reference)?;
             return Ok(Self {
                 ms_run,
                 reference: Some(reference),
@@ -169,7 +169,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::{ColUnit, ColUnitError, SpectraRef, SpectraRefError};
+    use super::{ColUnit, ColUnitError, PartText, SpectraRef, SpectraRefError};
     use crate::param::parse::{ParamError, ParamErrorKind};
     use crate::value::text::TextError;
     use alloc::string::ToString as _;
@@ -250,10 +250,7 @@ mod tests {
         );
         let ok = SpectraRef::parse("ms_run[12]:scan=3:x").expect("valid fixture");
         assert_eq!(
-            (
-                ok.ms_run.get(),
-                ok.reference.as_ref().map(super::Text::as_str)
-            ),
+            (ok.ms_run.get(), ok.reference.as_ref().map(PartText::as_str)),
             (12, Some("scan=3:x")),
             "parts"
         );
@@ -265,5 +262,11 @@ mod tests {
             "bare"
         );
         assert_eq!(bare.to_string(), "ms_run[4]", "bare display");
+        let null_ref = SpectraRef::parse("ms_run[1]:null").expect("null nativeID allowed");
+        assert_eq!(
+            null_ref.reference.as_ref().map(PartText::as_str),
+            Some("null")
+        );
+        assert_eq!(null_ref.to_string(), "ms_run[1]:null");
     }
 }

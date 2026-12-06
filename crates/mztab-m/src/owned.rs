@@ -19,7 +19,7 @@ use crate::param::text::{Accession, ParamText};
 use crate::read::event::{Event, Parsed};
 use crate::value::cell::Cell;
 use crate::value::decimal::Decimal;
-use crate::value::text::{Raw, Text};
+use crate::value::text::{PartText, Raw, Text};
 use crate::vocab::field::PublicationItem;
 
 /// Converts a value that borrows its input into one that owns its data.
@@ -90,6 +90,14 @@ impl IntoOwned for Text<'_> {
 
     fn into_owned(self) -> Text<'static> {
         Text::from_cow_unchecked(cow(self.into_cow()))
+    }
+}
+
+impl IntoOwned for PartText<'_> {
+    type Owned = PartText<'static>;
+
+    fn into_owned(self) -> PartText<'static> {
+        PartText::from_cow_unchecked(cow(self.into_cow()))
     }
 }
 
@@ -377,7 +385,7 @@ mod tests {
     use crate::model::table::{
         AbundanceColumn, Column, Header, OptColumn, OptName, OptTarget, SmlColumn,
     };
-    use crate::value::text::{Raw, Text};
+    use crate::value::text::{PartText, Raw, Text};
     use alloc::string::String;
     use alloc::vec;
 
@@ -393,6 +401,8 @@ mod tests {
         assert_eq!(accession.clone().into_owned(), accession, "accession");
         let plain = Text::new("x").expect("valid text");
         assert_eq!(plain.clone().into_owned(), plain, "text");
+        let part = PartText::new("null").expect("valid part text");
+        assert_eq!(part.clone().into_owned(), part, "part text");
         let opt = OptName::new("x").expect("valid opt name");
         assert_eq!(opt.clone().into_owned(), opt, "opt name");
         assert_eq!(Raw::new("r").into_owned(), Raw::new("r"), "raw");

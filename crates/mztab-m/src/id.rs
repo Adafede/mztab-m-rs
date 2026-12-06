@@ -29,10 +29,17 @@ use core::num::NonZeroU32;
 
 /// Parses a 1-based mzTab index: ASCII digits only, no sign, no leading zero.
 #[must_use]
-pub(crate) fn parse_index(text: &str) -> Option<u32> {
+pub(crate) fn parse_index(text: &str) -> Option<NonZeroU32> {
     let canonical =
         !text.is_empty() && !text.starts_with('0') && text.bytes().all(|b| b.is_ascii_digit());
     canonical.then(|| text.parse().ok()).flatten()
+}
+
+/// Any 1-based index key inside [`IndexMap`], including [`Ix`].
+#[cfg(feature = "json")]
+pub(crate) trait IndexedKey: Copy {
+    /// The 1-based index `n`.
+    fn index(self) -> u32;
 }
 
 /// An index type for an `element[n]`, used by the reader to parse
@@ -41,16 +48,16 @@ pub(crate) trait ElementId: Copy {
     /// The element name.
     const ELEMENT: &'static str;
 
-    /// The id with index `n`, or `None` for `0`.
-    fn from_index(n: u32) -> Option<Self>;
+    /// The id with 1-based index `n`.
+    fn from_index(n: NonZeroU32) -> Self;
 
     /// The 1-based index `n`.
     #[cfg(feature = "json")]
     fn index(self) -> u32;
 }
 
-macro_rules! ids {
-    ($($(#[$doc:meta])* $name:ident => $element:literal;)+) => {$(
+macro_rules! id_type {
+    ($(#[$doc:meta])* $name:ident => $element:literal) => {
         $(#[$doc])*
         ///
         /// Wraps the 1-based index `n` of the element; `0` is unrepresentable.
@@ -78,22 +85,16 @@ macro_rules! ids {
             }
         }
 
-        impl ElementId for $name {
-            const ELEMENT: &'static str = $element;
-
-            fn from_index(n: u32) -> Option<Self> {
-                Self::new(n)
-            }
-
-            #[cfg(feature = "json")]
-            fn index(self) -> u32 {
-                self.0.get()
-            }
-        }
-
         impl From<NonZeroU32> for $name {
             fn from(n: NonZeroU32) -> Self {
                 Self(n)
+            }
+        }
+
+        #[cfg(feature = "json")]
+        impl IndexedKey for $name {
+            fn index(self) -> u32 {
+                self.0.get()
             }
         }
 
@@ -101,6 +102,25 @@ macro_rules! ids {
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 write!(f, "{}[{}]", $element, self.0)
+            }
+        }
+    };
+}
+
+macro_rules! ids {
+    ($($(#[$doc:meta])* $name:ident => $element:literal;)+) => {$(
+        id_type!($(#[$doc])* $name => $element);
+
+        impl ElementId for $name {
+            const ELEMENT: &'static str = $element;
+
+            fn from_index(n: NonZeroU32) -> Self {
+                Self(n)
+            }
+
+            #[cfg(feature = "json")]
+            fn index(self) -> u32 {
+                self.0.get()
             }
         }
     )+};
@@ -133,9 +153,12 @@ ids! {
     StudyVariableId => "study_variable";
     /// The index of a `study_variable_group[n]`.
     StudyVariableGroupId => "study_variable_group";
+}
+
+id_type! {
     /// An index of a repeated field that is not itself a referable element,
     /// such as the `[m]` in `sample[n]-species[m]` or in `custom[m]`.
-    Ix => "";
+    Ix => ""
 }
 
 /// A map from an index type to values, kept sorted by index.
@@ -265,6 +288,21 @@ impl<K: Ord + Copy, V> IndexMap<K, V> {
         self.entries.iter().map(|(_, v)| v)
     }
 
+    /// Inserts `value` at `key` only if `key` is absent.
+    pub(crate) fn try_insert(&mut self, key: K, value: V) -> Result<(), ()> {
+        if self.entries.last().is_none_or(|(last, _)| *last < key) {
+            self.entries.push((key, value));
+            return Ok(());
+        }
+        match self.entries.binary_search_by(|(k, _)| k.cmp(&key)) {
+            Ok(_) => Err(()),
+            Err(at) => {
+                self.entries.insert(at, (key, value));
+                Ok(())
+            }
+        }
+    }
+
     /// The value at `key`, inserting `V::default()` first if there is none.
     ///
     /// # Examples
@@ -287,6 +325,12 @@ impl<K: Ord + Copy, V> IndexMap<K, V> {
     where
         V: Default,
     {
+        if self.entries.last().is_none_or(|(last, _)| *last < key) {
+            self.entries.push((key, V::default()));
+            let at = self.entries.len() - 1;
+            let (_, value) = &mut self.entries[at];
+            return value;
+        }
         let at = match self.entries.binary_search_by(|(k, _)| k.cmp(&key)) {
             Ok(at) => at,
             Err(at) => {
@@ -296,6 +340,15 @@ impl<K: Ord + Copy, V> IndexMap<K, V> {
         };
         let (_, value) = &mut self.entries[at];
         value
+    }
+}
+
+impl<'a, K: Ord + Copy, V> IntoIterator for &'a IndexMap<K, V> {
+    type Item = (K, &'a V);
+    type IntoIter = core::iter::Map<core::slice::Iter<'a, (K, V)>, fn(&'a (K, V)) -> (K, &'a V)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.entries.iter().map(|(k, v)| (*k, v))
     }
 }
 
@@ -313,11 +366,16 @@ impl<K, V> IntoIterator for IndexMap<K, V> {
 /// the same key.
 impl<K: Ord + Copy, V> FromIterator<(K, V)> for IndexMap<K, V> {
     fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Self {
-        let mut map = Self::new();
-        for (k, v) in iter {
-            map.insert(k, v);
+        let mut raw: Vec<(K, V)> = iter.into_iter().collect();
+        raw.sort_by_key(|(a, _)| *a);
+        let mut entries: Vec<(K, V)> = Vec::with_capacity(raw.len());
+        for (k, v) in raw {
+            match entries.last_mut() {
+                Some((last_k, last_v)) if *last_k == k => *last_v = v,
+                _ => entries.push((k, v)),
+            }
         }
-        map
+        Self { entries }
     }
 }
 
@@ -341,7 +399,7 @@ mod tests {
         assert_eq!(parse_index("0"), None, "zero");
         assert_eq!(parse_index("01"), None, "leading zero");
         assert_eq!(parse_index("4294967296"), None, "overflow");
-        assert_eq!(parse_index("4294967295"), Some(u32::MAX), "max");
+        assert_eq!(parse_index("4294967295"), NonZeroU32::new(u32::MAX), "max");
     }
 
     #[test]
@@ -370,12 +428,8 @@ mod tests {
         );
         let mut map: IndexMap<Ix, u8> = IndexMap::default();
         assert!(map.is_empty(), "empty");
-        for n in [5, 1, 3, 9, 2] {
-            assert_eq!(
-                map.insert(ix(n), u8::try_from(n).unwrap_or_default()),
-                None,
-                "insert {n}"
-            );
+        for n in [5_u8, 1, 3, 9, 2] {
+            assert_eq!(map.insert(ix(u32::from(n)), n), None, "insert {n}");
         }
         assert_eq!(map.insert(ix(3), 30), Some(3), "replace middle");
         assert_eq!(map.insert(ix(9), 90), Some(9), "replace last");
@@ -398,5 +452,18 @@ mod tests {
         map.get_mut(ix(2)).into_iter().for_each(|v| *v = 20);
         assert_eq!(map.get(ix(2)), Some(&20), "get_mut writes");
         assert_eq!(map.iter().next(), Some((ix(1), &10)), "iter");
+        assert_eq!((&map).into_iter().count(), 5, "ref into_iter");
+        let collected: IndexMap<Ix, u8> =
+            [(ix(2), 1), (ix(1), 7), (ix(2), 9)].into_iter().collect();
+        assert_eq!(collected.get(ix(2)), Some(&9), "from_iter keeps last");
+        assert!(collected.into_iter().eq([(ix(1), 7), (ix(2), 9)]));
+        let mut inserted = IndexMap::new();
+        *inserted.get_or_insert_default(ix(3)) = 3;
+        *inserted.get_or_insert_default(ix(1)) = 1;
+        *inserted.get_or_insert_default(ix(1)) = 11;
+        assert_eq!(
+            inserted.into_iter().collect::<Vec<_>>(),
+            [(ix(1), 11), (ix(3), 3)]
+        );
     }
 }

@@ -12,13 +12,12 @@ use crate::meta::subkey::{
 use crate::vocab::VocabError;
 
 fn from_segments(first: Segment<'_>, rest: Option<Segment<'_>>) -> Option<MtdKey> {
-    if let Some(simple) = simple_key(first, rest) {
-        return Some(simple);
+    if let Some(scalar) = scalar_key(first, rest) {
+        return Some(scalar);
     }
     let (name, Some(n)) = first else {
         return None;
     };
-    let n = NonZeroU32::new(n)?;
     if rest.is_none()
         && let Some(scalar) = bare_indexed_key(name, n)
     {
@@ -27,7 +26,7 @@ fn from_segments(first: Segment<'_>, rest: Option<Segment<'_>>) -> Option<MtdKey
     element_key(name, n, rest)
 }
 
-fn simple_key(first: Segment<'_>, rest: Option<Segment<'_>>) -> Option<MtdKey> {
+fn scalar_key(first: Segment<'_>, rest: Option<Segment<'_>>) -> Option<MtdKey> {
     match (first, rest) {
         (("mzTab", None), Some(("version", None))) => Some(MtdKey::Version),
         (("mzTab", None), Some(("ID", None))) => Some(MtdKey::Id),

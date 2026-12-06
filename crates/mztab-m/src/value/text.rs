@@ -1,4 +1,4 @@
-//! [`Raw`] and validated cell [`Text`].
+//! [`Raw`], cell [`Text`], and prefixed [`PartText`].
 
 use alloc::borrow::Cow;
 use alloc::string::String;
@@ -187,17 +187,72 @@ impl<'a> Text<'a> {
     }
 }
 
-fn check_text(text: &str) -> Result<(), TextError> {
+fn check_part(text: &str) -> Result<(), TextError> {
     if text.is_empty() {
         return Err(TextError::Empty);
-    }
-    if text == NULL {
-        return Err(TextError::NullLiteral);
     }
     find_control(text).map_or(Ok(()), |offset| Err(TextError::ControlChar { offset }))
 }
 
+fn check_text(text: &str) -> Result<(), TextError> {
+    if text == NULL {
+        return Err(TextError::NullLiteral);
+    }
+    check_part(text)
+}
+
 impl fmt::Display for Text<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Non-empty, control-character-free text sitting inside a prefixed value
+/// such as `qualifier:accession` ([`PublicationItem`](crate::PublicationItem))
+/// or `ms_run[n]:reference` ([`SpectraRef`](crate::SpectraRef)).
+///
+/// Unlike [`Text`], the literal `"null"` is valid because the enclosing field's
+/// prefix prevents the whole cell from ever reading back as `null`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PartText<'a>(Cow<'a, str>);
+
+impl<'a> PartText<'a> {
+    /// Validates borrowed part text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TextError::Empty`] or [`TextError::ControlChar`].
+    pub fn new(text: &'a str) -> Result<Self, TextError> {
+        check_part(text)?;
+        Ok(Self(Cow::Borrowed(text)))
+    }
+
+    /// Validates owned part text.
+    ///
+    /// # Errors
+    ///
+    /// As [`PartText::new`].
+    pub fn owned(text: String) -> Result<PartText<'static>, TextError> {
+        check_part(&text)?;
+        Ok(PartText(Cow::Owned(text)))
+    }
+
+    /// The text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub(crate) fn into_cow(self) -> Cow<'a, str> {
+        self.0
+    }
+
+    pub(crate) const fn from_cow_unchecked(text: Cow<'a, str>) -> Self {
+        Self(text)
+    }
+}
+
+impl fmt::Display for PartText<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
@@ -208,7 +263,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::{Raw, Text, TextError};
+    use super::{PartText, Raw, Text, TextError};
     use alloc::string::ToString as _;
 
     #[test]
@@ -255,5 +310,16 @@ mod tests {
             "display"
         );
         assert_eq!(Raw::owned("y".into()).to_string(), "y", "raw display");
+        assert_eq!(
+            PartText::new("null").map(|p| p.to_string()),
+            Ok("null".into()),
+            "part allows null"
+        );
+        assert_eq!(
+            PartText::owned("a\tb".into()),
+            Err(TextError::ControlChar { offset: 1 }),
+            "part forbids control"
+        );
+        assert_eq!(PartText::new(""), Err(TextError::Empty), "part empty");
     }
 }

@@ -62,7 +62,7 @@ pub(crate) fn slots<S: Copy>(header: &Header<'_, S>) -> Vec<Slot<S>> {
 fn target_prefix<I: ElementId>(text: &str) -> Option<(I, &str)> {
     let (head, rest) = text.split_once("]_")?;
     let index = head.strip_prefix(I::ELEMENT)?.strip_prefix('[')?;
-    Some((I::from_index(parse_index(index)?)?, rest))
+    Some((I::from_index(parse_index(index)?), rest))
 }
 
 /// Parses `opt_{identifier}_{name}`.

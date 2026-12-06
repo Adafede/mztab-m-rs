@@ -213,7 +213,7 @@ pub(super) fn indexed<I: ElementId>(label: &str, prefix: &str) -> Option<I> {
         .strip_prefix(prefix)?
         .strip_prefix('[')?
         .strip_suffix(']')?;
-    I::from_index(parse_index(inner)?)
+    Some(I::from_index(parse_index(inner)?))
 }
 
 pub(crate) fn reference<'a, I: ElementId>(

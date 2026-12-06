@@ -63,6 +63,8 @@ impl fmt::Display for ProhibitedProfile {
     }
 }
 
+impl core::error::Error for ProhibitedProfile {}
+
 impl Profile {
     /// Every profile, from poorest to richest.
     pub const ALL: [Self; 6] = [
@@ -183,6 +185,8 @@ mod tests {
         );
         assert_eq!(ProhibitedProfile::ME.to_string(), "M+E", "msg");
         assert_eq!(ProhibitedProfile::MSE.to_string(), "M+S+E", "msg");
+        let err: &dyn core::error::Error = &ProhibitedProfile::ME;
+        assert_eq!(err.to_string(), "M+E");
         assert!(Profile::M.is_declarable(), "M");
         assert!(!Profile::MSF.is_declarable(), "M+S+F");
     }

@@ -1,11 +1,12 @@
 //! Sub-key enums for indexed metadata elements (`instrument[n]-*`, `assay[n]-*`, etc.).
 
 use core::fmt;
+use core::num::NonZeroU32;
 
 use crate::id::{Ix, parse_index};
 
 /// One `name` or `name[n]` part of a key, split at `-`.
-pub(super) type Segment<'k> = (&'k str, Option<u32>);
+pub(super) type Segment<'k> = (&'k str, Option<NonZeroU32>);
 
 /// Splits `name[n]` into its name and index. `None` if the brackets or the
 /// index are malformed.
@@ -77,7 +78,7 @@ macro_rules! sub_keys {
     };
     (@parse $rest:ident, $variant:ident($ix:ident), $label:literal) => {
         if let Some(($label, Some(m))) = $rest {
-            return $ix::new(m).map(Self::$variant);
+            return Some(Self::$variant($ix::from(m)));
         }
     };
     (@pat $m:ident, $variant:ident) => { Self::$variant };

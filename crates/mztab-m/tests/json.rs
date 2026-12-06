@@ -1770,8 +1770,8 @@ fn unwritable_metadata_models_are_refused() {
 #[test]
 fn unwritable_table_models_are_refused() {
     use mztab_m::{
-        Cell, Header, MsRunId, OptColumn, OptName, OptTarget, SmfColumn, SmlColumn, SmlId, SmlRow,
-        SpectraRef, Table, Text,
+        Cell, Header, MsRunId, OptColumn, OptName, OptTarget, PartText, SmfColumn, SmlColumn,
+        SmlId, SmlRow, SpectraRef, Table, Text,
     };
 
     let row_pipe = MzTab {
@@ -1838,7 +1838,7 @@ fn unwritable_table_models_are_refused() {
         .expect("row");
     sme_row.spectra_ref = Cell::Value(vec![Cell::Value(SpectraRef {
         ms_run: MsRunId::new(1).expect("nz"),
-        reference: Some(Text::new("a|b").expect("text")),
+        reference: Some(PartText::new("a|b").expect("part text")),
     })]);
     sme_row.id_confidence.clear();
     sme_row.opt.clear();
@@ -2456,12 +2456,36 @@ fn stage1b_sme_cr_and_null_ref() {
         }) && !sme_cr_doc.findings.iter().any(|f| {
             f.code == Code::JsonText
                 && f.location == pointer("/smallMoleculeEvidence/0/spectra_ref")
-        }) && sme_cr_doc.findings.iter().any(|f| {
+        }) && !sme_cr_doc.findings.iter().any(|f| {
             f.code == Code::TextCell
                 && f.location == pointer("/smallMoleculeEvidence/2/spectra_ref/0")
         }),
-        "spectra_ref trailing CR and null reference checks: {:?}",
+        "spectra_ref trailing CR and valid null reference checks: {:?}",
         sme_cr_doc.findings
+    );
+    let sme_null_refs = sme_cr_doc
+        .mztab
+        .sme
+        .as_ref()
+        .expect("sme")
+        .rows
+        .iter()
+        .find(|row| row.sme_id.value().is_some_and(|id| id.0 == 3))
+        .expect("sme_id 3 row")
+        .spectra_ref
+        .value()
+        .expect("refs");
+    assert_eq!(
+        sme_null_refs
+            .first()
+            .expect("first spectra ref")
+            .value()
+            .expect("spectra ref")
+            .reference
+            .as_ref()
+            .map(mztab_m::PartText::as_str),
+        Some("null"),
+        "ms_run[1]:null parses with PartText(\"null\")"
     );
 
     let join_and_cr = json::parse(

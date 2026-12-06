@@ -21,9 +21,10 @@ pub enum Segment {
 /// ```
 /// use mztab_m::{Location, Path};
 ///
-/// let path = Path::new().key("smallMoleculeSummary").index(3).key("chemical_name");
-/// assert_eq!(Location::Json(path.clone()).to_string(), "/smallMoleculeSummary/3/chemical_name");
-/// assert_eq!(Location::Model(path).to_string(), "smallMoleculeSummary[3].chemical_name");
+/// let json_path = Path::new().key("smallMoleculeSummary").index(0).key("chemical_name");
+/// assert_eq!(Location::Json(json_path).to_string(), "/smallMoleculeSummary/0/chemical_name");
+/// let model_path = Path::new().key("smallMoleculeSummary").index(1).key("chemical_name");
+/// assert_eq!(Location::Model(model_path).to_string(), "smallMoleculeSummary[1].chemical_name");
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Path(Vec<Segment>);

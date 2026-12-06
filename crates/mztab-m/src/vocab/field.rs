@@ -4,7 +4,7 @@ use core::fmt;
 use core::str::FromStr;
 
 use super::VocabError;
-use crate::value::text::{Text, TextError};
+use crate::value::text::{PartText, TextError};
 
 /// `SME_ID_REF_ambiguity_code`, required when an SMF row has several
 /// `SME_ID_REFS`.
@@ -169,12 +169,18 @@ impl PublicationKind {
     }
 }
 
+impl fmt::Display for PublicationKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Why a string is not a publication item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PublicationItemError {
     /// The qualifier is not `pubmed`, `doi` or `uri`, or the colon is missing.
     Qualifier,
-    /// The accession after the colon is not a valid [`Text`].
+    /// The accession after the colon is not a valid [`PartText`].
     Accession(TextError),
 }
 
@@ -207,7 +213,7 @@ pub struct PublicationItem<'a> {
     /// The qualifier.
     pub kind: PublicationKind,
     /// The accession, after the first colon.
-    pub accession: Text<'a>,
+    pub accession: PartText<'a>,
 }
 
 impl<'a> PublicationItem<'a> {
@@ -216,7 +222,7 @@ impl<'a> PublicationItem<'a> {
     /// # Errors
     ///
     /// Returns a [`PublicationItemError`] for an unknown qualifier or an
-    /// accession that is not a valid [`Text`].
+    /// accession that is not a valid [`PartText`].
     pub fn parse(text: &'a str) -> Result<Self, PublicationItemError> {
         let (qualifier, accession) = text
             .split_once(':')
@@ -229,7 +235,7 @@ impl<'a> PublicationItem<'a> {
         .into_iter()
         .find(|k| k.as_str() == qualifier)
         .ok_or(PublicationItemError::Qualifier)?;
-        let accession = Text::new(accession).map_err(PublicationItemError::Accession)?;
+        let accession = PartText::new(accession).map_err(PublicationItemError::Accession)?;
         Ok(Self { kind, accession })
     }
 }
@@ -284,10 +290,16 @@ mod tests {
             Ok((PublicationKind::Uri, "https://x.org/a:b")),
             "first colon"
         );
+        assert_eq!(PublicationKind::Doi.to_string(), "doi", "kind display");
         assert_eq!(
             PublicationItem::parse("pubmed:1").map(|i| i.to_string()),
             Ok("pubmed:1".into()),
             "pubmed"
+        );
+        assert_eq!(
+            PublicationItem::parse("uri:null").map(|i| i.to_string()),
+            Ok("uri:null".into()),
+            "null suffix allowed"
         );
         assert_eq!(
             PublicationItem::parse("PMID:1"),

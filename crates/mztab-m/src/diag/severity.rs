@@ -98,6 +98,12 @@ impl Requirement {
     }
 }
 
+impl fmt::Display for Requirement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The validation layer a code belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Layer {
@@ -231,6 +237,7 @@ mod tests {
         assert_eq!(Requirement::Must.as_str(), "MUST");
         assert_eq!(Requirement::Should.as_str(), "SHOULD");
         assert_eq!(Requirement::May.as_str(), "MAY");
+        assert_eq!(Requirement::Must.to_string(), "MUST");
         assert_eq!(Severity::Info.to_string(), "info", "info");
         assert_eq!(Severity::Warning.to_string(), "warning", "warning");
         assert_eq!(Severity::Error.to_string(), "error", "error");

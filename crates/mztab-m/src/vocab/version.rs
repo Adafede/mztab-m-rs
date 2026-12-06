@@ -139,6 +139,9 @@ impl FromStr for Version {
 }
 
 fn number(bytes: &[u8], from: usize) -> Result<(u16, usize), VersionError> {
+    if bytes.get(from) == Some(&b'0') && bytes.get(from + 1).is_some_and(u8::is_ascii_digit) {
+        return Err(VersionError { offset: from });
+    }
     let mut value: u16 = 0;
     let mut at = from;
     while let Some(digit) = bytes.get(at).filter(|b| b.is_ascii_digit()) {
@@ -214,6 +217,9 @@ mod tests {
             ("x.1.0-M", 0),
             ("65536.0.0-M", 4),
             ("2.1.0 -M", 5),
+            ("02.1.0-M", 0),
+            ("2.01.0-M", 2),
+            ("2.1.00-M", 4),
         ];
         for (text, offset) in bad {
             assert_eq!(

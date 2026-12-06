@@ -128,15 +128,30 @@ impl fmt::Display for Finding {
         } else {
             ": "
         };
-        write!(
-            f,
-            "{}[{}] {}: {}{separator}{}",
-            self.severity,
-            self.code.id(),
-            self.location,
-            self.code.summary(),
-            self.detail
-        )
+        let empty_loc = matches!(
+            &self.location,
+            Location::Json(p) | Location::Model(p) if p.segments().is_empty()
+        );
+        if empty_loc {
+            write!(
+                f,
+                "{}[{}]: {}{separator}{}",
+                self.severity,
+                self.code.id(),
+                self.code.summary(),
+                self.detail
+            )
+        } else {
+            write!(
+                f,
+                "{}[{}] {}: {}{separator}{}",
+                self.severity,
+                self.code.id(),
+                self.location,
+                self.code.summary(),
+                self.detail
+            )
+        }
     }
 }
 
@@ -205,12 +220,27 @@ impl Findings {
     }
 }
 
+impl IntoIterator for Findings {
+    type Item = Finding;
+    type IntoIter = alloc::vec::IntoIter<Finding>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
 impl<'a> IntoIterator for &'a Findings {
     type Item = &'a Finding;
     type IntoIter = core::slice::Iter<'a, Finding>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.0.iter()
+    }
+}
+
+impl FromIterator<Finding> for Findings {
+    fn from_iter<I: IntoIterator<Item = Finding>>(iter: I) -> Self {
+        Self(iter.into_iter().collect())
     }
 }
 
@@ -277,6 +307,16 @@ mod tests {
             "error[MZT-S001] line 1, column 2: unknown line prefix",
             "no detail"
         );
+        assert_eq!(
+            Finding::new(
+                Code::JsonShape,
+                Location::Json(crate::diag::location::Path::new()),
+                Detail::None
+            )
+            .to_string(),
+            "error[MZT-S015]: JSON value of the wrong form",
+            "empty json pointer has no dangling space"
+        );
     }
 
     #[test]
@@ -306,5 +346,7 @@ mod tests {
         let all = findings.into_vec();
         assert_eq!(all.get(..2), Some(&[warn.clone(), warn][..]), "into_vec");
         assert_eq!(all.len(), 3, "into_vec len");
+        let rebuilt: Findings = all.into_iter().collect();
+        assert_eq!(rebuilt.into_iter().count(), 3, "owned into_iter");
     }
 }

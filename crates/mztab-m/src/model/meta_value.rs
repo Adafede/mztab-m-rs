@@ -1,5 +1,7 @@
 //! Typed metadata value variants, borrowed views, and [`InsertError`].
 
+use core::fmt;
+
 use super::List;
 use super::colunit::ColUnit;
 use crate::id::{AssayId, InstrumentId, MsRunId, ProtocolId, SampleId, StudyVariableId};
@@ -52,6 +54,17 @@ pub enum InsertError {
     /// The value is not of the key's [`ValueKind`](crate::ValueKind).
     WrongKind,
 }
+
+impl fmt::Display for InsertError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Occupied => "metadata key already has a value",
+            Self::WrongKind => "metadata value does not match the key kind",
+        })
+    }
+}
+
+impl core::error::Error for InsertError {}
 
 /// One `MTD` line: the key and value as written, and their typed form.
 ///
@@ -122,5 +135,25 @@ impl MtdValue<'_> {
             Self::StudyVariableRefs(c) => ValueRef::StudyVariableRefs(c),
             Self::ColUnit(c) => ValueRef::ColUnit(c),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::InsertError;
+    use alloc::string::ToString as _;
+
+    #[test]
+    fn insert_error_implements_display_and_error() {
+        let err: &dyn core::error::Error = &InsertError::Occupied;
+        assert_eq!(err.to_string(), "metadata key already has a value");
+        let wrong: &dyn core::error::Error = &InsertError::WrongKind;
+        assert_eq!(
+            wrong.to_string(),
+            "metadata value does not match the key kind"
+        );
     }
 }

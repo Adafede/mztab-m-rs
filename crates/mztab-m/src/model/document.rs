@@ -1,6 +1,6 @@
 //! Document root [`MzTab`] and [`Stripped`] counts.
 
-use super::layout::SourceLayout;
+use super::layout::{ExtraLine, LineContent, SourceLayout};
 use super::metadata::Metadata;
 use super::rows::{SmeRow, SmfRow, SmlRow};
 use super::table::{Column, SmeColumn, SmfColumn, SmlColumn, Table};
@@ -54,9 +54,11 @@ impl MzTab<'_> {
     }
 
     /// Drops what the reader kept but could not place: unknown metadata
-    /// lines, unknown (or repeated) columns with their cells, and cells
-    /// beyond a row's header. What remains is the document as the
-    /// specification defines it; JSON can carry it (D-071, D-075).
+    /// lines, unknown (or repeated) columns with their cells, cells beyond a
+    /// row's header, and unrecognized layout lines.
+    ///
+    /// JSON serialization still requires abundance columns and empty table
+    /// headers to match the declared metadata IDs (`WriteError::Unwritable`).
     ///
     /// # Examples
     ///
@@ -71,6 +73,9 @@ impl MzTab<'_> {
             ..Stripped::default()
         };
         self.metadata.unknown.clear();
+        self.layout
+            .lines
+            .retain(|line| !matches!(line.content, LineContent::Extra(ExtraLine::Unrecognized(_))));
         macro_rules! strip {
             ($table:expr) => {
                 if let Some(t) = $table {
@@ -121,5 +126,15 @@ mod tests {
         assert_eq!(m.inferred_profile(), Err(ProhibitedProfile::ME), "M+E");
         m.smf = Some(empty());
         assert_eq!(m.inferred_profile(), Ok(Profile::MFE), "M+F+E");
+    }
+
+    #[test]
+    fn strip_unknown_drops_unrecognized_layout_lines() {
+        let mut parsed = crate::parse("BAD\tline\nMTD\tmzTab-version\t2.1.0-M\n");
+        let _ = parsed.mztab.strip_unknown();
+        assert_eq!(
+            crate::to_string(&parsed.mztab).as_deref(),
+            Ok("MTD\tmzTab-version\t2.1.0-M\n")
+        );
     }
 }

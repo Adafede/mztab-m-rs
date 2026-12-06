@@ -15,7 +15,7 @@ use crate::vocab::field::AmbiguityCode;
 ///
 /// Values of columns missing from the header are [`Cell::Null`] and are not
 /// written.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SmlRow<'a> {
     /// `SML_ID`.
     pub sml_id: Cell<'a, SmlId>,
@@ -57,7 +57,7 @@ pub struct SmlRow<'a> {
 ///
 /// Values of columns missing from the header are [`Cell::Null`] and are not
 /// written.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SmfRow<'a> {
     /// `SMF_ID`.
     pub smf_id: Cell<'a, SmfId>,
@@ -93,7 +93,7 @@ pub struct SmfRow<'a> {
 ///
 /// Values of columns missing from the header are [`Cell::Null`] and are not
 /// written.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SmeRow<'a> {
     /// `SME_ID`.
     pub sme_id: Cell<'a, SmeId>,
@@ -137,4 +137,19 @@ pub struct SmeRow<'a> {
     pub unknown: Vec<Raw<'a>>,
     /// Cells beyond the last header column, kept as written.
     pub extra: Vec<Raw<'a>>,
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::{SmeRow, SmfRow, SmlRow};
+
+    #[test]
+    fn rows_default_all_null() {
+        assert!(SmlRow::default().sml_id.is_null());
+        assert!(SmfRow::default().smf_id.is_null());
+        assert!(SmeRow::default().sme_id.is_null());
+    }
 }

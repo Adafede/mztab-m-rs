@@ -1,5 +1,6 @@
 //! Parameter grammar parser and located error types.
 
+use alloc::borrow::Cow;
 use core::fmt;
 
 use super::{Accession, Param, ParamText};
@@ -115,18 +116,22 @@ pub(super) fn parse_param(input: &str) -> Result<Param<'_>, ParamError> {
 fn split_four_fields(inner: &str, total_len: usize) -> Result<[Field<'_>; 4], ParamError> {
     let mut fields: [Field<'_>; 4] = [(None, 0), (None, 0), (None, 0), (None, 0)];
     let mut found = 0;
-    let mut start = 0;
+    let mut rest = inner;
+    let mut base = 0;
     // Every field but the last ends at a comma, so there are at most
     // `inner.len() + 1` fields. The bound makes termination evident rather
     // than a consequence of the offset arithmetic.
     for _ in 0..=inner.len() {
-        let (field, end) = scan_field(inner, start)?;
+        let (field, next) = scan_field(rest, base)?;
         if let Some(slot) = fields.get_mut(found) {
-            *slot = (field, start + 1);
+            *slot = (field, base + 1);
         }
         found += 1;
-        match end {
-            Some(comma) => start = comma + 1,
+        match next {
+            Some((tail, next_base)) => {
+                rest = tail;
+                base = next_base;
+            }
             None => break,
         }
     }
@@ -136,42 +141,48 @@ fn split_four_fields(inner: &str, total_len: usize) -> Result<[Field<'_>; 4], Pa
     Ok(fields)
 }
 
-/// Scans one field of `inner` starting at `start`.
+/// Scans one field at the start of `rest` (located at `base` within `inner`).
 ///
-/// Returns the field text (`None` when empty) and the offset of the comma
-/// that ends it (`None` at the end of `inner`). Offsets in errors are relative
-/// to the whole input, which has one leading `[`.
-fn scan_field(
-    inner: &str,
-    start: usize,
-) -> Result<(Option<ParamText<'_>>, Option<usize>), ParamError> {
-    let rest = inner.get(start..).unwrap_or_default();
-    let lead = rest.len() - rest.trim_start_matches(' ').len();
-    let body_at = start + lead;
-    let body = rest.get(lead..).unwrap_or_default();
-    let (text, after_at) = if let Some(quoted) = body.strip_prefix('"') {
-        let close = quoted
-            .find('"')
+/// Returns the field text (`None` when empty) and, if a comma ends the field,
+/// the slice and `inner` byte offset after that comma. Offsets in errors are
+/// relative to the whole input, which has one leading `[`.
+type ScannedField<'a> = (Option<ParamText<'a>>, Option<(&'a str, usize)>);
+
+fn scan_field(rest: &str, base: usize) -> Result<ScannedField<'_>, ParamError> {
+    let body = rest.trim_start_matches(' ');
+    let body_at = base + (rest.len() - body.len());
+    let next = if let Some(quoted) = body.strip_prefix('"') {
+        let (inside, after_quote) = quoted
+            .split_once('"')
             .ok_or_else(|| err(ParamErrorKind::UnclosedQuote, body_at + 1))?;
-        (quoted.get(..close).unwrap_or_default(), body_at + close + 2)
+        let after_at = body_at + inside.len() + 2;
+        let tail = after_quote.trim_start_matches(' ');
+        let end_at = after_at + (after_quote.len() - tail.len());
+        let next = if tail.is_empty() {
+            None
+        } else if let Some(after_comma) = tail.strip_prefix(',') {
+            Some((after_comma, end_at + 1))
+        } else {
+            return Err(err(ParamErrorKind::StrayQuote, end_at + 1));
+        };
+        let parsed =
+            (!inside.is_empty()).then(|| ParamText::from_cow_unchecked(Cow::Borrowed(inside)));
+        return Ok((parsed, next));
     } else {
-        let len = body.find(',').unwrap_or(body.len());
-        let text = body.get(..len).unwrap_or_default().trim_end_matches(' ');
+        let (prefix, after_comma) = body
+            .split_once(',')
+            .map_or((body, None), |(p, a)| (p, Some(a)));
+        let text = prefix.trim_end_matches(' ');
         if let Some(q) = text.find('"') {
             return Err(err(ParamErrorKind::StrayQuote, body_at + q + 1));
         }
-        (text, body_at + text.len())
+        let next = after_comma.map(|a| (a, body_at + prefix.len() + 1));
+        // `text` has no quote and no control character (checked by caller), so
+        // only emptiness remains.
+        let parsed = (!text.is_empty()).then(|| ParamText::from_cow_unchecked(Cow::Borrowed(text)));
+        (parsed, next)
     };
-    let after = inner.get(after_at..).unwrap_or_default();
-    let end_at = after_at + (after.len() - after.trim_start_matches(' ').len());
-    let end = match inner.as_bytes().get(end_at) {
-        None => None,
-        Some(b',') => Some(end_at),
-        Some(_) => return Err(err(ParamErrorKind::StrayQuote, end_at + 1)),
-    };
-    // `text` has no quote (it ended at one, or we checked) and no control
-    // character (the caller checked), so only emptiness can fail.
-    Ok((ParamText::new(text).ok(), end))
+    Ok(next)
 }
 
 #[cfg(test)]

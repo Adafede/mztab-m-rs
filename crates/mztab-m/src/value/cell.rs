@@ -19,11 +19,12 @@ use super::text::Raw;
 /// assert_eq!(charge, Cell::Value(-2));
 /// assert_eq!(charge.map(i32::abs), Cell::Value(2));
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Cell<'a, T> {
     /// A well-typed value.
     Value(T),
     /// The `null` literal: the property is not available (SPEC §5.7).
+    #[default]
     Null,
     /// The original text, which is not a valid value of type `T`.
     Invalid(Raw<'a>),

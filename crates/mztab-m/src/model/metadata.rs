@@ -277,10 +277,12 @@ impl<'a> Metadata<'a> {
     /// use mztab_m::{Cell, InsertError, Metadata, MtdKey, MtdValue, Text};
     ///
     /// let mut metadata = Metadata::default();
-    /// let title = || MtdValue::Text(Cell::Value(Text::new("A study").unwrap()));
+    /// let text = Text::new("A study")?;
+    /// let title = || MtdValue::Text(Cell::Value(text.clone()));
     /// assert_eq!(metadata.insert(MtdKey::Title, title()), Ok(()));
     /// assert_eq!(metadata.insert(MtdKey::Title, title()), Err(InsertError::Occupied));
     /// assert_eq!(metadata.insert(MtdKey::Version, title()), Err(InsertError::WrongKind));
+    /// # Ok::<(), mztab_m::TextError>(())
     /// ```
     pub fn insert(&mut self, key: MtdKey, value: MtdValue<'a>) -> Result<(), InsertError> {
         super::meta_insert::insert_value(self, key, value)
