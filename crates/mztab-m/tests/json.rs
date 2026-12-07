@@ -2062,6 +2062,7 @@ fn json_writer_skips_inactive_elements_and_pads_custom() {
         .custom
         .insert(Ix::new(3).expect("nz"), Cell::Invalid(Raw::new("bad")));
     let out = json::to_string(&m).expect("writable");
+    assert!(out.contains(r#""assay":[{"id":1"#), "{out}");
     assert!(out.contains(r#""study_variable":null"#), "{out}");
     assert!(out.contains(r#""ms_run":[{"id":1"#), "{out}");
     assert!(
@@ -2091,6 +2092,146 @@ fn json_writer_skips_inactive_elements_and_pads_custom() {
         empty_json.contains(r#""study_variable":null"#),
         "{empty_json}"
     );
+}
+
+#[test]
+fn json_writer_emits_assay_for_each_single_field() {
+    use mztab_m::{Assay, AssayId, Cell, Ix, MsRunId, Param, ProtocolId, SampleId, Text};
+
+    let assay_cases: [(&str, Assay<'_>); 7] = [
+        (
+            "name",
+            Assay {
+                name: Some(Cell::Value(Text::new("a").expect("text"))),
+                ..Assay::default()
+            },
+        ),
+        ("custom", {
+            let mut assay = Assay::default();
+            assay.custom.insert(
+                Ix::new(1).expect("nz"),
+                Cell::Value(vec![Cell::Value(Param::parse("[, , c, ]").expect("param"))]),
+            );
+            assay
+        }),
+        (
+            "external_uri",
+            Assay {
+                external_uri: Some(Cell::Value(Text::new("https://example.org").expect("text"))),
+                ..Assay::default()
+            },
+        ),
+        (
+            "sample_ref",
+            Assay {
+                sample_ref: Some(Cell::Value(SampleId::new(1).expect("nz"))),
+                ..Assay::default()
+            },
+        ),
+        (
+            "ms_run_ref",
+            Assay {
+                ms_run_ref: Some(Cell::Value(vec![Cell::Value(MsRunId::new(1).expect("nz"))])),
+                ..Assay::default()
+            },
+        ),
+        (
+            "protocol_refs",
+            Assay {
+                protocol_refs: Some(Cell::Value(vec![Cell::Value(
+                    ProtocolId::new(1).expect("nz"),
+                )])),
+                ..Assay::default()
+            },
+        ),
+        (
+            "parameters",
+            Assay {
+                parameters: Some(Cell::Value(vec![Cell::Value(
+                    Param::parse("[, , p, ]").expect("param"),
+                )])),
+                ..Assay::default()
+            },
+        ),
+    ];
+
+    for (label, assay) in assay_cases {
+        let mut m = MzTab::default();
+        m.metadata.assay.insert(AssayId::new(1).expect("nz"), assay);
+        let out = json::to_string(&m).expect("writable");
+        assert!(out.contains(r#""assay":[{"id":1"#), "{label}: {out}");
+    }
+}
+
+#[test]
+fn json_writer_emits_study_variable_for_each_single_field() {
+    use mztab_m::{AssayId, Cell, MsRunId, Param, StudyVariable, StudyVariableId, Text};
+
+    let sv_cases: [(&str, StudyVariable<'_>); 7] = [
+        (
+            "name",
+            StudyVariable {
+                name: Some(Cell::Value(Text::new("sv").expect("text"))),
+                ..StudyVariable::default()
+            },
+        ),
+        (
+            "assay_refs",
+            StudyVariable {
+                assay_refs: Some(Cell::Value(vec![Cell::Value(AssayId::new(1).expect("nz"))])),
+                ..StudyVariable::default()
+            },
+        ),
+        (
+            "ms_run_refs",
+            StudyVariable {
+                ms_run_refs: Some(Cell::Value(vec![Cell::Value(MsRunId::new(1).expect("nz"))])),
+                ..StudyVariable::default()
+            },
+        ),
+        (
+            "description",
+            StudyVariable {
+                description: Some(Cell::Value(Text::new("desc").expect("text"))),
+                ..StudyVariable::default()
+            },
+        ),
+        (
+            "average_function",
+            StudyVariable {
+                average_function: Some(Cell::Value(Param::parse("[, , avg, ]").expect("param"))),
+                ..StudyVariable::default()
+            },
+        ),
+        (
+            "variation_function",
+            StudyVariable {
+                variation_function: Some(Cell::Value(Param::parse("[, , var, ]").expect("param"))),
+                ..StudyVariable::default()
+            },
+        ),
+        (
+            "factors",
+            StudyVariable {
+                factors: Some(Cell::Value(vec![Cell::Value(
+                    Param::parse("[, , fac, ]").expect("param"),
+                )])),
+                ..StudyVariable::default()
+            },
+        ),
+    ];
+
+    for (label, sv) in sv_cases {
+        let mut m = MzTab::default();
+        m.metadata
+            .study_variable
+            .insert(StudyVariableId::new(1).expect("nz"), sv);
+        let out = json::to_string(&m).expect("writable");
+        assert!(
+            out.contains(r#""study_variable":[{"id":1"#),
+            "{label}: {out}"
+        );
+    }
 }
 
 #[test]
