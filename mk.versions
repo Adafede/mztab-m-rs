@@ -14,4 +14,4 @@ CARGO_TOOLS_NIGHTLY=(cargo-llvm-cov@0.9.1 cargo-outdated@0.20.0)
 # renovate: github-releases tombi-toml/tombi
 TOMBI_VERSION="1.11.3"
 # renovate: github-releases koalaman/shellcheck
-SHELLCHECK_VERSION="0.11.0"
+SHELLCHECK_VERSION="0.12.0"
