@@ -8,9 +8,9 @@ use super::VocabError;
 /// A file profile: which tables are present (SPEC §5.18).
 ///
 /// The two prohibited combinations, `M+E` and `M+S+E`, are not
-/// representable. `M+S+F` is representable, because a validator must be able
-/// to infer and report it, but it is tolerated rather than declarable (see
-/// [`Profile::is_declarable`] and DECISIONS D-022).
+/// representable. All six remaining combinations (including `M+S+F`, which
+/// is permitted though discouraged per HUPO-PSI/mzTab-M#177) are
+/// representable and declarable in `mzTab-profile`.
 ///
 /// # Examples
 ///
@@ -30,7 +30,7 @@ pub enum Profile {
     MF,
     /// `M+F+E`: metadata, features and evidence.
     MFE,
-    /// `M+S+F`: tolerated by mzTab-M 2.1 for 2.0 files, NOT RECOMMENDED.
+    /// `M+S+F`: metadata, summary and features (permitted, NOT RECOMMENDED).
     MSF,
     /// `M+S+F+E`: all four sections.
     MSFE,
@@ -107,8 +107,10 @@ impl Profile {
         }
     }
 
-    /// Whether a file may declare this profile in `mzTab-profile`. Only
-    /// `M+S+F` may not: it is absent from the field's enumeration.
+    /// Whether a file may declare this profile in `mzTab-profile`.
+    ///
+    /// Since HUPO-PSI/mzTab-M#177 all representable profiles (including
+    /// `M+S+F`, which emits a `DiscouragedProfile` notice) are declarable.
     ///
     /// # Examples
     ///
@@ -116,11 +118,11 @@ impl Profile {
     /// use mztab_m::Profile;
     ///
     /// assert!(Profile::MSFE.is_declarable());
-    /// assert!(!Profile::MSF.is_declarable());
+    /// assert!(Profile::MSF.is_declarable());
     /// ```
     #[must_use]
     pub const fn is_declarable(self) -> bool {
-        !matches!(self, Self::MSF)
+        true
     }
 
     /// The profile as written in the file.
@@ -188,6 +190,6 @@ mod tests {
         let err: &dyn core::error::Error = &ProhibitedProfile::ME;
         assert_eq!(err.to_string(), "M+E");
         assert!(Profile::M.is_declarable(), "M");
-        assert!(!Profile::MSF.is_declarable(), "M+S+F");
+        assert!(Profile::MSF.is_declarable(), "M+S+F");
     }
 }

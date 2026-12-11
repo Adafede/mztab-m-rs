@@ -241,12 +241,13 @@ Abbreviations used for the sources:
 
 ### D-022: Profile `M+S+F` and inference — PROPOSED
 
-- **SPEC §5.18.2:** `M+S+F` is permitted but NOT RECOMMENDED, yet it is absent
-  from the `mzTab-profile` enum.
+- **SPEC §5.18.2 & HUPO-PSI/mzTab-M#177:** `M+S+F` is permitted but NOT
+  RECOMMENDED; upstream #177 (`93a7b98`) added `M+S+F` as the 6th declarable
+  value in `mzTab-profile` (validated with `Info-2073` / `Warn-2056`).
 - **SPEC:** `M+E` and `M+S+E` are prohibited.
-- **Proposal:** the inferred profile can be `M+S+F` (WARN), and is reported as
-  INFO, as SPEC requires. Declaring `M+S+F` = ERROR, since it is not in the
-  enum.
+- **Proposal:** `M+S+F` may be either inferred (`ProfileInferred` INFO) or
+  declared; both emit `DiscouragedProfile` (`MZT-T014`) without a
+  `ProfileValue` ERROR.
 
 ## jmzTab-m deviations
 

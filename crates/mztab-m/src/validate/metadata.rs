@@ -101,18 +101,14 @@ fn profile(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '_>) {
             }
         }
         (Some(declared), Ok(profile)) => {
-            if !declared.is_declarable() {
-                report.add(
-                    Code::ProfileValue,
-                    Site::Value(MtdKey::Profile),
-                    Detail::None,
-                );
+            if declared == Profile::MSF {
                 report.add(
                     Code::DiscouragedProfile,
                     Site::Document,
                     Detail::Profile(declared),
                 );
-            } else if declared != profile {
+            }
+            if declared != profile {
                 report.add(
                     Code::ProfileMismatch,
                     Site::Value(MtdKey::Profile),

@@ -2,7 +2,7 @@ info[MZT-S009] line 1, column 1: byte order mark at start of input
 error[MZT-S006] line 1, column 22, cell 3: invalid mzTab-version: not an mzTab-M version `major.minor.patch-M` (unexpected input at byte 3)
 error[MZT-S001] line 2, column 1, cell 1: unknown line prefix: prefixes are case-sensitive; did you mean `MTD`?
 error[MZT-S001] line 3, column 1, cell 1: unknown line prefix
-error[MZT-T001] line 4, column 19, cell 3: invalid mzTab-profile: expected `M`, `M+S`, `M+F`, `M+F+E` or `M+S+F+E`
+error[MZT-T001] line 4, column 19, cell 3: invalid mzTab-profile: expected `M`, `M+S`, `M+F`, `M+F+E`, `M+S+F` or `M+S+F+E`
 error[MZT-S011] line 5, column 10, cell 3: metadata line must have exactly a key and a value
 error[MZT-S011] line 6, column 4, cell 2: metadata line must have exactly a key and a value
 error[MZT-S011] line 7, column 19, cell 4: metadata line must have exactly a key and a value

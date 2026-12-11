@@ -967,15 +967,15 @@ fn metadata_gap_and_profile_edge_cases() {
         "ProfileField points at actual first element id 2: {f_pf:?}"
     );
 
-    // 6. Programmatic Profile::MSF emits ProfileValue + DiscouragedProfile.
+    // 6. Declaring Profile::MSF emits DiscouragedProfile without ProfileValue error (#177).
     let mut msf_doc = parse(BASE).mztab;
     msf_doc.sme = None;
     msf_doc.metadata.profile = Some(Cell::Value(Profile::MSF));
     let f_msf = validate::structure(&msf_doc, &Config::default());
     assert!(
-        f_msf.iter().any(|f| f.code == Code::ProfileValue)
+        !f_msf.iter().any(|f| f.code == Code::ProfileValue)
             && f_msf.iter().any(|f| f.code == Code::DiscouragedProfile),
-        "programmatic M+S+F declaration emits ProfileValue + DiscouragedProfile: {f_msf:?}"
+        "M+S+F declaration emits DiscouragedProfile without ProfileValue error: {f_msf:?}"
     );
 
     // 7. IndexGap reports ALL top-level gaps and nested [1-n] gaps.

@@ -23,7 +23,7 @@ pub(crate) fn mtd_value<'a>(cx: &mut Cx<'_>, kind: ValueKind, raw: RawCell<'a>) 
                 (
                     Code::ProfileValue,
                     0,
-                    Detail::Expected("`M`, `M+S`, `M+F`, `M+F+E` or `M+S+F+E`"),
+                    Detail::Expected("`M`, `M+S`, `M+F`, `M+F+E`, `M+S+F` or `M+S+F+E`"),
                 )
             }))
         }
