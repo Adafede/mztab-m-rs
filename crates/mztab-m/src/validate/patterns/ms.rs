@@ -1,6 +1,6 @@
 //! Mass spectrometry adduct and nativeID format predicates.
 
-use super::{digits, is_positive_digits};
+use super::{digits, is_positive_digits, signed_digits};
 
 /// Whether `text` matches `^\[\d*M([+-][\w\d]+)*\]\d*[+-]$` (the SML and
 /// SME pattern of the JSON Schema, used for SMF too; DECISIONS D-016).
@@ -29,12 +29,13 @@ pub(in crate::validate) fn is_adduct(text: &str) -> bool {
 #[derive(Clone, Copy)]
 enum NativeValue {
     IdRef,
+    Long,
     NonNegativeInt,
     PositiveInt,
 }
 
 /// The keys of the native spectrum id of each `id_format` term in spec
-/// table 1, and their expected XML Schema value type.
+/// table 1 and PSI-MS 4.2.23, and their expected XML Schema value type.
 const NATIVE_IDS: &[(&str, &[(&str, NativeValue)])] = &[
     (
         "MS:1000768",
@@ -68,13 +69,81 @@ const NATIVE_IDS: &[(&str, &[(&str, NativeValue)])] = &[
     ("MS:1000775", &[("file", NativeValue::IdRef)]),
     ("MS:1000776", &[("scan", NativeValue::NonNegativeInt)]),
     ("MS:1000777", &[("spectrum", NativeValue::NonNegativeInt)]),
+    (
+        "MS:1000823",
+        &[
+            ("declaration", NativeValue::NonNegativeInt),
+            ("collection", NativeValue::NonNegativeInt),
+            ("scan", NativeValue::NonNegativeInt),
+        ],
+    ),
+    (
+        "MS:1000929",
+        &[
+            ("source", NativeValue::IdRef),
+            ("start", NativeValue::NonNegativeInt),
+            ("end", NativeValue::NonNegativeInt),
+        ],
+    ),
+    (
+        "MS:1001186",
+        &[
+            ("frame", NativeValue::NonNegativeInt),
+            ("scan", NativeValue::NonNegativeInt),
+        ],
+    ),
+    (
+        "MS:1001480",
+        &[
+            ("jobRun", NativeValue::NonNegativeInt),
+            ("spotLabel", NativeValue::IdRef),
+            ("spectrum", NativeValue::NonNegativeInt),
+        ],
+    ),
+    ("MS:1001508", &[("scanId", NativeValue::NonNegativeInt)]),
+    ("MS:1001526", &[("databasekey", NativeValue::Long)]),
+    ("MS:1001528", &[("query", NativeValue::NonNegativeInt)]),
+    ("MS:1001531", &[("databasekey", NativeValue::Long)]),
+    ("MS:1001532", &[("databasekey", NativeValue::IdRef)]),
+    ("MS:1001559", &[("file", NativeValue::IdRef)]),
+    (
+        "MS:1002532",
+        &[
+            ("frame", NativeValue::NonNegativeInt),
+            ("scan", NativeValue::NonNegativeInt),
+            ("frameType", NativeValue::NonNegativeInt),
+        ],
+    ),
+    (
+        "MS:1002818",
+        &[
+            ("frame", NativeValue::NonNegativeInt),
+            ("scan", NativeValue::NonNegativeInt),
+        ],
+    ),
+    ("MS:1002898", &[("scan", NativeValue::NonNegativeInt)]),
+    ("MS:1003283", &[("frame", NativeValue::NonNegativeInt)]),
 ];
 
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
 /// Whether `reference` has the form spec table 1 gives for the `id_format`
-/// term `accession`: space-separated `key=value` pairs, in order. `None`
-/// for a term the table does not constrain (such as `MS:1001530`, any
-/// string).
+/// term `accession`: space-separated `key=value` pairs, in order, or UUID /
+/// forbidden-reference rules for special formats. `None` for a term without a
+/// constrained syntax (such as `MS:1001530` or `MS:1001562`).
 pub(in crate::validate) fn native_id_ok(accession: &str, reference: &str) -> Option<bool> {
+    if accession == "MS:1000824" {
+        return Some(false);
+    }
+    if accession == "MS:1002303" {
+        return Some(is_uuid(reference));
+    }
     let (_, keys) = NATIVE_IDS.iter().find(|(a, _)| *a == accession)?;
     let mut parts = reference.split(' ');
     let matched = keys.iter().all(|(key, kind)| {
@@ -83,6 +152,7 @@ pub(in crate::validate) fn native_id_ok(accession: &str, reference: &str) -> Opt
                 k == *key
                     && match kind {
                         NativeValue::IdRef => !v.is_empty(),
+                        NativeValue::Long => signed_digits(v),
                         NativeValue::NonNegativeInt => digits(v),
                         NativeValue::PositiveInt => is_positive_digits(v),
                     }
@@ -144,5 +214,43 @@ mod tests {
             native_id_ok("MS:1000769", "function=0 process=0 scan=0"),
             Some(false)
         );
+        assert_eq!(native_id_ok("MS:1000824", "scan=1"), Some(false));
+        assert_eq!(
+            native_id_ok("MS:1002303", "123e4567-e89b-12d3-a456-426614174000"),
+            Some(true)
+        );
+        assert_eq!(native_id_ok("MS:1002303", "not-a-uuid"), Some(false));
+        assert_eq!(
+            native_id_ok("MS:1002303", "123e45670e89b12d3a456426614174000123"),
+            Some(false)
+        );
+        assert_eq!(
+            native_id_ok("MS:1002303", "123g4567-e89b-12d3-a456-426614174000"),
+            Some(false)
+        );
+        assert_eq!(native_id_ok("MS:1001508", "scanId=42"), Some(true));
+        assert_eq!(native_id_ok("MS:1002818", "frame=1 scan=2"), Some(true));
+        assert_eq!(native_id_ok("MS:1003283", "frame=1"), Some(true));
+        assert_eq!(
+            native_id_ok("MS:1000823", "declaration=0 collection=0 scan=1"),
+            Some(true)
+        );
+        assert_eq!(
+            native_id_ok("MS:1000929", "source=run1 start=1 end=10"),
+            Some(true)
+        );
+        assert_eq!(
+            native_id_ok("MS:1001480", "jobRun=1 spotLabel=A1 spectrum=2"),
+            Some(true)
+        );
+        assert_eq!(
+            native_id_ok("MS:1002532", "frame=1 scan=2 frameType=0"),
+            Some(true)
+        );
+        assert_eq!(native_id_ok("MS:1001526", "databasekey=-42"), Some(true));
+        assert_eq!(native_id_ok("MS:1001526", "databasekey=abc"), Some(false));
+        assert_eq!(native_id_ok("MS:1001532", "databasekey=k1"), Some(true));
+        assert_eq!(native_id_ok("MS:1001528", "query=5"), Some(true));
+        assert_eq!(native_id_ok("MS:1002898", "scan=7"), Some(true));
     }
 }
