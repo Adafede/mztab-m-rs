@@ -1,0 +1,9 @@
+name	input	format	layer	severities	findings	errors	codes
+full-tsv	crates/mztab-m/tests/golden/full.canonical.mztab		semantic		0	0	
+full-json	crates/mztab-m/tests/golden/full.json	json	semantic		0	0	
+broken-syntax	crates/mztab-m/tests/fixtures/broken.mztab		syntax		39	33	MZT-S001 MZT-S002 MZT-S003 MZT-S004 MZT-S005 MZT-S006 MZT-S007 MZT-S008 MZT-S009 MZT-S010 MZT-S011 MZT-S012 MZT-S013
+broken-structure	crates/mztab-m/tests/fixtures/broken.mztab	tsv	structure		108	94	MZT-S001 MZT-S002 MZT-S003 MZT-S004 MZT-S005 MZT-S006 MZT-S007 MZT-S008 MZT-S009 MZT-S010 MZT-S011 MZT-S012 MZT-S013 MZT-T001 MZT-T002 MZT-T003 MZT-T004 MZT-T005 MZT-T006 MZT-T007 MZT-T008 MZT-T009 MZT-T011 MZT-T017 MZT-T022 MZT-T024 MZT-T025 MZT-T026 MZT-T027 MZT-T029
+broken-semantic	crates/mztab-m/tests/fixtures/broken.mztab		semantic		108	94	MZT-S001 MZT-S002 MZT-S003 MZT-S004 MZT-S005 MZT-S006 MZT-S007 MZT-S008 MZT-S009 MZT-S010 MZT-S011 MZT-S012 MZT-S013 MZT-T001 MZT-T002 MZT-T003 MZT-T004 MZT-T005 MZT-T006 MZT-T007 MZT-T008 MZT-T009 MZT-T011 MZT-T017 MZT-T022 MZT-T024 MZT-T025 MZT-T026 MZT-T027 MZT-T029
+broken-overrides	crates/mztab-m/tests/fixtures/broken.mztab		semantic	MZT-T009=off MZT-S006=warning	97	82	MZT-S001 MZT-S002 MZT-S003 MZT-S004 MZT-S005 MZT-S006 MZT-S007 MZT-S008 MZT-S009 MZT-S010 MZT-S011 MZT-S012 MZT-S013 MZT-T001 MZT-T002 MZT-T003 MZT-T004 MZT-T005 MZT-T006 MZT-T007 MZT-T008 MZT-T011 MZT-T017 MZT-T022 MZT-T024 MZT-T025 MZT-T026 MZT-T027 MZT-T029
+spec-example-tsv	third_party/mzTab-M/examples/2.0/manual_null_MTBLS263.mztab		structure		2637	804	MZT-S004 MZT-S005 MZT-S012 MZT-S013 MZT-T002 MZT-T004 MZT-T005 MZT-T011 MZT-T025
+spec-example-json	third_party/mzTab-M/examples/2.0/progenesis_2.4.6505.48857_MTBLS263.json		semantic		4	1	MZT-T009 MZT-T010 MZT-T011 MZT-T021
