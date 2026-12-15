@@ -19,6 +19,13 @@
         "wasm-bindgen-cli"
       ],
       "enabled": false
+    },
+    {
+      "description": "Bump cargo-nextest in mk.versions and its schema URL in .tombi.toml together",
+      "matchPackageNames": [
+        "cargo-nextest"
+      ],
+      "groupName": "cargo-nextest"
     }
   ],
   "customManagers": [
@@ -67,6 +74,18 @@
       "matchStrings": [
         "tool: (?<depName>cargo-(binstall|deny))@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
+      "datasourceTemplate": "crate"
+    },
+    {
+      "description": "nextest's JSON schema in .tombi.toml, pinned to the cargo-nextest version in mk.versions",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.tombi\\.toml$/"
+      ],
+      "matchStrings": [
+        "nextest-rs/nextest/cargo-nextest-(?<currentValue>\\d+\\.\\d+\\.\\d+)/"
+      ],
+      "depNameTemplate": "cargo-nextest",
       "datasourceTemplate": "crate"
     }
   ]

@@ -7,3 +7,16 @@ exclude = ["third_party/**"]
 [format.rules]
 indent-style = "space"
 indent-width = 2
+
+# The catalog maps these two files to schemas on hosts that offline and
+# sandboxed runs cannot reach. nextest's schema is pinned to the tool's
+# version in mk.versions (Renovate bumps both together); bacon publishes
+# its schema only on dystroy.org, so bacon.toml is formatted but not
+# schema-linted (docs/DEBT.md).
+[[schemas]]
+path = "https://raw.githubusercontent.com/nextest-rs/nextest/cargo-nextest-0.9.151/nextest-runner/jsonschemas/repo-config.json"
+include = [".config/nextest.toml"]
+
+[[overrides]]
+files.include = ["bacon.toml"]
+lint.enabled = false

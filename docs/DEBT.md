@@ -36,6 +36,7 @@ markers. `bindings/r/src/rust/deny.toml` mirrors `deny.toml` with two documented
 | `benches/src/lib.rs` `synthetic_chemistry_and_stats_are_consistent` | `clippy::too_many_lines` | one row walk checks abundances, statistics and m/z together | Test code; stays |
 | `benches/benches/heap.rs` `row` | `clippy::cast_precision_loss` | a ratio for display | Stays |
 | `benches/benches/throughput.rs` (missing corpus) | `clippy::expect_used` | benchmark setup: missing corpus file means submodule is uninitialized | Stays |
+| `.tombi.toml` `[[overrides]]` for `bacon.toml` | tombi schema lint disabled (formatting still checked) | bacon publishes its JSON schema only on dystroy.org, which offline and sandboxed runs cannot reach, and neither the bacon crate nor its repository carries a copy | When a version-pinned copy of the schema is reachable from a host the gates can use |
 | `mk.local` `task_miri` | `miri` gate override (`mztab-m --lib` and `mztab-m-obo`) | Workspace forbids `unsafe_code`; `mztab-m-cli` spawns subprocesses unsupported by Miri and the 35 MB corpus / 2,000-case proptests exceed nightly time budgets under Miri | If Miri becomes fast enough for the corpus and proptests and `mztab-m-cli` is scoped via `MIRI_PACKAGES` |
 | `mk.local` `task_outdated` | `outdated` gate override (`--ignore criterion`) | `criterion` is pinned to `0.5` because `0.8` builds `alloca`'s C object, which fails to link with Xcode clang 21 (DECISIONS D-073) | When `criterion` drops `alloca` or Xcode clang links it |
 
