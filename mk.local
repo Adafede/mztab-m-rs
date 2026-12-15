@@ -110,9 +110,25 @@ task_site-serve() {
     python3 -m http.server --bind 127.0.0.1 "$port" --directory target/site
 }
 
+# R builds the package from a tarball outside the repository, where
+# rust-toolchain.toml is not seen, so pin the same toolchain explicitly.
+# R CMD check switches a non-UTF-8 locale to en_US.UTF-8, which minimal
+# containers lack; C.UTF-8 is there.
+r_env() {
+    if [ -z "${RUSTUP_TOOLCHAIN:-}" ] && command -v rustup >/dev/null; then
+        RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+        export RUSTUP_TOOLCHAIN
+    fi
+    case "$(locale charmap 2>/dev/null)" in
+        UTF-8) ;;
+        *) export LC_ALL=C.UTF-8 ;;
+    esac
+}
+
 build_r_tarball() {
     command -v R >/dev/null || die "R is required for R bindings"
     command -v Rscript >/dev/null || die "Rscript is required for R bindings"
+    r_env
     local root="$PWD"
     local rstage="$PWD/target/rstage/mztabm"
     local rtar="$PWD/target/rtar"

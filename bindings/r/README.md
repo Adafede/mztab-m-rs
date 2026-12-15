@@ -27,4 +27,7 @@ and `vocabulary_size()` complete it.
 Install from the repository with `R CMD INSTALL bindings/r` or from R with
 `devtools::install("bindings/r")` (needs a Rust toolchain, 1.100 or later;
 `bootstrap.R` automatically stages the workspace crates when building a
-self-contained source tarball).
+self-contained source tarball). A tarball is built outside the repository,
+where `rust-toolchain.toml` does not apply: with rustup, set
+`RUSTUP_TOOLCHAIN` if your default toolchain is older (`./mk bindings r`
+and `./mk local:r-check` do this for you).

@@ -24,6 +24,9 @@ $(STATLIB): FORCE
 	fi; \
 	unset CC CFLAGS CXX CXXFLAGS CPPFLAGS LDFLAGS AR RANLIB; \
 	cargo build --lib --release --locked --manifest-path=./rust/Cargo.toml --target-dir "$(TARGET_DIR)"
+	# Rust's standard library ships with debug info, which would otherwise
+	# triple the installed size; R's Makeconf names the platform's strip.
+	if [ -n "$(STRIP_STATIC_LIB)" ]; then $(STRIP_STATIC_LIB) "$(STATLIB)"; fi
 
 FORCE:
 
