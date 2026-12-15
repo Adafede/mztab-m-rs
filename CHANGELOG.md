@@ -27,3 +27,8 @@ once `1.0.0` is reached (pre-`1.0` early development).
   targets (`fuzz/`).
 - Generated validation findings reference (`docs/findings.md`) from `Code::ALL`,
   mdBook documentation site, and automated GitHub Pages deployment.
+
+### Changed
+
+- Python binding: no `extension-module` feature, `build.rs` or
+  `pyo3-build-config`; maturin handles linking (D-087).

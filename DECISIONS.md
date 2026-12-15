@@ -1122,3 +1122,22 @@ place in `validate/` to change if you decide otherwise.
   validation rejects `0` with `MZT-T041` (`Code::RankZero`, `Structure` layer,
   error).
 - **Corpus check:** zero corpus files emit `rank = 0`.
+
+## Purity pass (after M9)
+
+### D-087: No `extension-module` feature and no build script for the Python binding — PROPOSED
+
+- **Source:** the PyO3 0.30 guide ("Building and distribution"). Since PyO3
+  0.26 the `PYO3_BUILD_EXTENSION_MODULE` environment variable does what the
+  `extension-module` feature did. maturin 1.9.4 and later sets the variable
+  and passes the macOS `-undefined dynamic_lookup` linker arguments itself.
+- **Choice:**
+  - `bindings/python` depends on `pyo3` with `default-features = false` and
+    only `abi3-py39` and `macros`;
+  - `build.rs` and the `pyo3-build-config` build dependency are removed;
+  - maturin stays pinned at `>= 1.16` (`pyproject.toml`) and `==1.16.0`
+    (`./mk bindings`).
+- **Consequence:** a wheel built by anything other than maturin (or
+  setuptools-rust 1.12 or later) must set `PYO3_BUILD_EXTENSION_MODULE=1`,
+  plus the macOS linker arguments, itself. The repository builds wheels only
+  with maturin.

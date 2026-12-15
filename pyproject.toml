@@ -35,7 +35,6 @@ cache-keys = [
   { file = "Cargo.toml" },
   { file = "bindings/python/Cargo.toml" },
   { file = "bindings/python/Cargo.lock" },
-  { file = "bindings/python/build.rs" },
   { file = "bindings/python/src/**/*.rs" },
   { file = "bindings/python/python/**/*.py" },
   { file = "bindings/python/python/**/*.pyi" },

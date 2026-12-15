@@ -39,7 +39,6 @@ version = "0.1.0"
 dependencies = [
  "mztab-m-api",
  "pyo3",
- "pyo3-build-config",
 ]
 
 [[package]]
