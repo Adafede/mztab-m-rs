@@ -73,5 +73,7 @@ jobs:
         run: |
           if [ -n "$(git status --porcelain -- crates/mztab-m/tests/oracle/)" ]; then
             git status --short -- crates/mztab-m/tests/oracle/
+            # Show what drifted in the log; the artifact holds the full outputs.
+            git --no-pager diff --no-color -- crates/mztab-m/tests/oracle/ | head -n 400
             exit 1
           fi
