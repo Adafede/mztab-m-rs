@@ -1168,3 +1168,22 @@ place in `validate/` to change if you decide otherwise.
 
   The three must agree, and the expected values come from the Rust suite.
 - **Compatibility:** additive. No existing public item changes.
+
+### D-089: The reader hashes a line only when it is not canonical — PROPOSED
+
+- **Context:** to decide whether to keep a line verbatim, the reader
+  renders each typed line through `write::sink::Compare` and compares the
+  result with the source. It also used to FNV-1a hash every rendered byte.
+  The fingerprint is stored only for lines kept verbatim (that is, lines
+  that do not match), and most lines match.
+- **Choice:** `Compare` tracks only the matched length while the output
+  matches. At the first mismatch it hashes the matched prefix, which equals
+  what was written, and then every later write. `Compare::fingerprint()`
+  computes the same value lazily when rendering failed before any
+  mismatch.
+- **Invariant:** the fingerprint is byte-for-byte the FNV-1a of everything
+  written, as before. Stored `Verbatim::fingerprint` values, and the
+  writer's check in `write/layout.rs`, are unchanged.
+- **Evidence:** callgrind instructions for `parse_bytes` fell 4.7 % on the
+  13.6 MB corpus file and 3.2 % on the 1.17 MB one. The audit is
+  `docs/agents/audit-2026-12-15.md`.

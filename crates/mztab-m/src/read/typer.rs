@@ -131,7 +131,7 @@ impl Typer {
         };
         (rendered.is_err() || !compare.matched()).then(|| Verbatim {
             text: Raw::new(text),
-            fingerprint: compare.fingerprint.finish(),
+            fingerprint: compare.fingerprint(),
         })
     }
 

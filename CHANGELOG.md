@@ -38,3 +38,6 @@ once `1.0.0` is reached (pre-`1.0` early development).
 
 - Python binding: no `extension-module` feature, `build.rs` or
   `pyo3-build-config`; maturin handles linking (D-087).
+- Reader: a line that renders back to its source is no longer hashed;
+  the FNV-1a fingerprint is computed only for lines kept verbatim
+  (D-089).

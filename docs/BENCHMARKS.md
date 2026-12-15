@@ -65,6 +65,47 @@ Notes:
 - **`memchr` remains deferred (`DECISIONS.md` D-073).** Scanning is faster than `lines_std` on `small` and `large` (`1.8–2.5×`) and tied or slightly behind on `medium` and `synthetic`; parsing typed cells still dominates wall-clock time (`49–102 MiB/s`).
 - **Not measured: lex-only.** The reader has no public lexing stage; `lines_std` stands in for it.
 
+## Deferred line fingerprint (2026-12-15, D-089)
+
+The reader no longer FNV-hashes a line that renders back to its source.
+Measured in a Linux x86_64 cloud container on a shared host, not on the
+M1 Pro above, so compare the change and not the absolute rates with the
+tables above.
+
+- **Method:** Criterion 0.5 with a shared target directory. The baseline
+  was the parent commit and the candidate was this change:
+  `cargo bench -p mztab-m-bench --bench throughput --locked -- --save-baseline base` (then `--baseline base`) with
+  `--sample-size 10 --warm-up-time 1 --measurement-time 3` and filter
+  `'^(small|medium|large|synthetic)/(parse|parse_owned|stream_64k)$'`.
+- **Instructions:** callgrind on a release driver calling `parse_bytes`.
+  This is stable under host noise.
+
+| Stage | Input | Criterion change in time (95 % CI) | Verdict |
+|---|---|---|---|
+| `parse` | small | −7.2 % [−11.8 %, −2.0 %] | improved (p = 0.02) |
+| `parse_owned` | small | −6.6 % [−11.8 %, −1.6 %] | improved (p = 0.03) |
+| `stream_64k` | small | −3.7 % [−9.1 %, +4.1 %] | no change detected |
+| `parse` | medium | −7.7 % [−12.8 %, −2.3 %] | improved (p = 0.02) |
+| `parse_owned` | medium | −4.9 % [−8.9 %, −0.8 %] | within noise threshold |
+| `stream_64k` | medium | −8.7 % [−13.7 %, −3.6 %] | improved (p = 0.01) |
+| `parse` | large | −0.2 % [−3.3 %, +3.2 %] | no change detected |
+| `parse_owned` | large | −0.1 % [−6.0 %, +6.3 %] | no change detected |
+| `stream_64k` | large | −3.3 % [−6.4 %, +0.4 %] | no change detected |
+| `parse` | synthetic | −3.2 % [−6.3 %, +0.2 %] | no change detected |
+| `parse_owned` | synthetic | −2.0 % [−5.7 %, +1.5 %] | no change detected |
+| `stream_64k` | synthetic | −0.0 % [−2.8 %, +2.2 %] | no change detected |
+
+Callgrind instructions for one `parse_bytes`:
+
+| Input | Before | After | Change |
+|---|---|---|---|
+| medium | 121,166,352 | 117,247,534 | −3.2 % |
+| large | 857,683,456 | 817,046,441 | −4.7 % |
+
+No stage regressed. An in-repo SWAR tab scanner was measured as an
+alternative to `str::split('\t')` and rejected: it was 2.4× faster on
+medium but 3 % slower on large (`docs/agents/audit-2026-12-15.md`, §4).
+
 ## Memory (`dhat`, 2026-12-03 `ab43b5e` and 2026-11-18/28 stream)
 
 Peak heap during the stage, net of what existed before it, and the number of allocations. The input text itself is not counted. `medium` and `large` were re-measured at `ab43b5e` (adding direct `json_write` and `json_parse`); the 1 GB streaming row keeps the `2026-11-18` full run (`0.87 MB` / `195,019,834` blocks) and `e9217d3` lazy-generator peak (`436,354 B`).

@@ -30,31 +30,68 @@ impl fmt::Write for Fingerprint {
     }
 }
 
-/// Compares what is written with a source line, fingerprinting it as well.
+/// Compares what is written with a source line and fingerprints it.
+///
+/// The fingerprint is only needed for a line that does not match (it is
+/// stored with the verbatim text), so hashing is deferred: while the output
+/// still matches, only the matched length is tracked. At the first
+/// mismatch the matched prefix, which equals what was written, is hashed
+/// and every later write is hashed as it comes.
 #[derive(Debug)]
 pub(crate) struct Compare<'s> {
-    rest: Option<&'s str>,
-    pub(crate) fingerprint: Fingerprint,
+    source: &'s str,
+    /// How much of `source` the output has matched so far.
+    matched: usize,
+    /// Set at the first mismatch: the fingerprint of everything written.
+    diverged: Option<Fingerprint>,
 }
 
 impl<'s> Compare<'s> {
     pub(crate) const fn new(source: &'s str) -> Self {
         Self {
-            rest: Some(source),
-            fingerprint: Fingerprint::new(),
+            source,
+            matched: 0,
+            diverged: None,
         }
     }
 
     /// Whether everything written so far equals the whole source line.
-    pub(crate) fn matched(&self) -> bool {
-        self.rest.is_some_and(str::is_empty)
+    pub(crate) const fn matched(&self) -> bool {
+        self.diverged.is_none() && self.matched == self.source.len()
     }
+
+    /// The fingerprint of everything written.
+    pub(crate) fn fingerprint(&self) -> u64 {
+        self.diverged.as_ref().map_or_else(
+            || hash(self.source.get(..self.matched).unwrap_or_default()),
+            Fingerprint::finish,
+        )
+    }
+}
+
+/// The fingerprint of `text` alone.
+fn hash(text: &str) -> u64 {
+    let mut fingerprint = Fingerprint::new();
+    // Hashing into a `Fingerprint` cannot fail.
+    let _ = fmt::Write::write_str(&mut fingerprint, text).ok();
+    fingerprint.finish()
 }
 
 impl fmt::Write for Compare<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.rest = self.rest.and_then(|rest| rest.strip_prefix(s));
-        self.fingerprint.write_str(s)
+        if let Some(fingerprint) = &mut self.diverged {
+            return fingerprint.write_str(s);
+        }
+        let rest = self.source.get(self.matched..).unwrap_or_default();
+        if rest.starts_with(s) {
+            self.matched += s.len();
+            return Ok(());
+        }
+        let mut fingerprint = Fingerprint::new();
+        fingerprint.write_str(self.source.get(..self.matched).unwrap_or_default())?;
+        fingerprint.write_str(s)?;
+        self.diverged = Some(fingerprint);
+        Ok(())
     }
 }
 
