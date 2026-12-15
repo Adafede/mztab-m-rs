@@ -41,3 +41,13 @@ once `1.0.0` is reached (pre-`1.0` early development).
 - Reader: a line that renders back to its source is no longer hashed;
   the FNV-1a fingerprint is computed only for lines kept verbatim
   (D-089).
+
+### Fixed
+
+- `./mk tombi` no longer depends on nexte.st or dystroy.org: nextest's
+  schema is pinned to the cargo-nextest release, and `bacon.toml` is not
+  schema-linted.
+- R package: `./mk` builds and checks it with the pinned toolchain and,
+  where needed, a UTF-8 locale. The installed library is stripped of the
+  Rust standard library's debug info (8.1 MB to about 3 MB). `R CMD check`
+  reports `Status: OK`.

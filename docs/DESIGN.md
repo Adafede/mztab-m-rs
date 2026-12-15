@@ -62,6 +62,22 @@ Layer 0: Domain Core (no_std + alloc, zero external dependencies, zero I/O)
 | `bindings/r` | `extendr` native bindings exposing `mztab-m-api` to R (outside workspace) | `validate`, `convert`, `canonical`, `inspect`, `codes`, `spec_commit`, `spec_version`, `vocabulary_size` |
 | `fuzz/` | `cargo-fuzz` targets (outside workspace) | — |
 
+### External dependencies
+
+The published libraries (`mztab-m`, `mztab-m-obo`, `mztab-m-api`) and the
+CLI have no external runtime dependencies. Every external crate sits at an
+edge, and each one stays because nothing safe replaces it:
+
+| Where | Crates | Why it stays |
+|---|---|---|
+| `mztab-m` tests (native) | `proptest` | Round-trip and totality properties with regex strategies and shrinking. A home-made generator would lose shrinking. |
+| Tests on `wasm32` | `wasm-bindgen-test` | Runs the core's tests on `wasm32-unknown-unknown` (D-052). |
+| `benches/` | `criterion` 0.5, `dhat`, `memchr` | The measurement method behind `docs/BENCHMARKS.md` (D-073). `memchr` is only the line-scan baseline. |
+| `mztab-m-wasm` | `wasm-bindgen` | The only way to export to JavaScript without `unsafe`. Demo only. |
+| `bindings/python` | `pyo3` (`abi3-py39`, `macros`) | The CPython API without `unsafe`. maturin handles linking (D-087). |
+| `bindings/r` | `extendr-api` | R's C API without `unsafe`. Its `paste` advisory is in `docs/DEBT.md`. |
+| `fuzz/` | `libfuzzer-sys` | Required by `cargo fuzz`. |
+
 ### Internal DAG of `mztab-m`
 
 Modules inside `crates/mztab-m/src/` are organized into four strict acyclic
