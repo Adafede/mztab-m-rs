@@ -1,7 +1,3 @@
-> Provenance: drafted by an AI coding agent during development, with the
-> maintainer's decisions quoted where they were made. Entries are
-> addressed to the maintainer ("you").
-
 # DECISIONS
 
 A running log of spec ambiguities, conflicts between the schema and the prose,
@@ -1166,7 +1162,7 @@ place in `validate/` to change if you decide otherwise.
   - R (`bindings/r/tests/testthat/test-parity.R`, skipped outside the
     repository).
 
-  The three must agree, and the expected values come from the Rust suite.
+  The three must agree.
 - **Compatibility:** additive. No existing public item changes.
 
 ### D-089: The reader hashes a line only when it is not canonical — PROPOSED
@@ -1185,5 +1181,4 @@ place in `validate/` to change if you decide otherwise.
   written, as before. Stored `Verbatim::fingerprint` values, and the
   writer's check in `write/layout.rs`, are unchanged.
 - **Evidence:** callgrind instructions for `parse_bytes` fell 4.7 % on the
-  13.6 MB corpus file and 3.2 % on the 1.17 MB one. The audit is
-  `docs/agents/audit-2026-12-15.md`.
+  13.6 MB corpus file and 3.2 % on the 1.17 MB one (`docs/BENCHMARKS.md`).

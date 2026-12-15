@@ -105,8 +105,7 @@ for private vulnerability reports.
 | [`DECISIONS.md`](DECISIONS.md) | Recorded spec ambiguities and jmzTab-m deviations. |
 
 Most code and documents were written with AI coding agents directed by the
-maintainer; agent-authored internal docs carry a provenance header
-([AGENTS.md](AGENTS.md)).
+maintainer ([AGENTS.md](AGENTS.md)).
 
 </details>
 

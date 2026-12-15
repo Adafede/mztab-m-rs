@@ -1,5 +1,3 @@
-> Provenance: written by an AI coding agent (Claude Code), 2026-12-15.
-
 # Cross-binding parity cases
 
 `cases.tsv` is one list of validation cases read by three test suites:

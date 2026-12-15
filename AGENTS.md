@@ -75,10 +75,5 @@ Golden files are rewritten with `BLESS=1`; see the README in each
 ## Agent-only material
 
 [docs/agents/sandbox.md](docs/agents/sandbox.md) documents running the tools in
-sandboxed agent sessions. Historical architectural decisions live in
-[docs/decisions/](docs/decisions/), and unresolved human/domain questions live in
+sandboxed agent sessions. Unresolved human and domain questions live in
 [QUESTIONS.md](QUESTIONS.md).
-
-Every AI-written document that stays in the repository starts with a
-one-line `> Provenance:` note. Add one to anything new you write outside
-code.

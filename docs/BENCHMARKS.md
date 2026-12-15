@@ -104,7 +104,8 @@ Callgrind instructions for one `parse_bytes`:
 
 No stage regressed. An in-repo SWAR tab scanner was measured as an
 alternative to `str::split('\t')` and rejected: it was 2.4× faster on
-medium but 3 % slower on large (`docs/agents/audit-2026-12-15.md`, §4).
+medium (long cells) but 3 % slower on large (short numeric cells), so it
+was no consistent win for the code it would add.
 
 ## Memory (`dhat`, 2026-12-03 `ab43b5e` and 2026-11-18/28 stream)
 

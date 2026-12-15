@@ -1,6 +1,3 @@
-> Provenance: notes written by AI coding agents from their own sandboxed
-> sessions (macOS, Claude Code). Checked by a fresh agent on 2026-11-21.
-
 # Running the tools in a sandboxed session
 
 Outside a sandbox, `./mk setup` and the commands in [AGENTS.md](../../AGENTS.md)

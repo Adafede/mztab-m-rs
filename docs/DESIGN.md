@@ -1,8 +1,7 @@
 # Design
 
 How `mztab-m-rs` is structured and why. The decisions behind each point are in
-[DECISIONS.md](../DECISIONS.md) (referred to as D-nnn) and
-[docs/decisions/](decisions/).
+[DECISIONS.md](../DECISIONS.md) (referred to as D-nnn).
 
 ## Constraints
 
