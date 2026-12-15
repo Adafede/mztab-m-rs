@@ -5,7 +5,8 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 
 use mztab_m::{Code, Severity};
 use mztab_m_api::{
-    Error, Fact, Format, Layer, Settings, check, convert, facts, facts_json, read, read_borrowed,
+    Error, Fact, Format, Layer, Settings, canonical, check, convert, facts, facts_json, inspect,
+    read, read_borrowed,
 };
 
 const BASE: &str = include_str!("../../mztab-m/tests/golden/full.canonical.mztab");
@@ -371,4 +372,81 @@ fn prohibited_profile_reported_in_facts_and_lossy_clean_write() {
             .expect("lossy write of clean document");
     assert_eq!(written, BASE);
     assert_eq!(stripped, mztab_m::Stripped::default());
+}
+
+#[test]
+fn optional_formats_resolve() {
+    assert_eq!(
+        Format::resolve(Some("json"), "a.mztab", b"MTD"),
+        Ok(Format::Json),
+        "a given format wins over the name and the text"
+    );
+    assert_eq!(
+        Format::resolve(None, "a.json", b"MTD"),
+        Ok(Format::Json),
+        "sniffed from the name"
+    );
+    assert_eq!(
+        Format::resolve(None, "", BASE.as_bytes()),
+        Ok(Format::Tsv),
+        "sniffed from the text"
+    );
+    assert_eq!(
+        Format::resolve(Some("xml"), "", b""),
+        Err(Error::Format("xml".to_owned())),
+        "an unknown format"
+    );
+}
+
+#[test]
+fn settings_parse_layer_and_overrides() -> Result<(), Error> {
+    let settings = Settings::parse("structure", [("MZT-T009", "warning"), ("MZT-X002", "off")])?;
+    assert_eq!(settings.layer, Layer::Structure, "layer");
+    assert_eq!(
+        "MZT-T009"
+            .parse::<Code>()
+            .map(|code| settings.config.severity_of(code)),
+        Ok(Some(Severity::Warning)),
+        "override"
+    );
+    assert_eq!(
+        settings.config.severity_of(Code::CvUnused),
+        None,
+        "disabled"
+    );
+    assert_eq!(
+        Settings::parse("all", []),
+        Err(Error::Layer("all".to_owned())),
+        "unknown layer"
+    );
+    assert_eq!(
+        Settings::parse("syntax", [("MZT-T009", "loud")]),
+        Err(Error::Severity("loud".to_owned())),
+        "bad level"
+    );
+    assert_eq!(
+        Settings::default().named_layer("syntax").map(|s| s.layer),
+        Ok(Layer::Syntax),
+        "named layer"
+    );
+    Ok(())
+}
+
+#[test]
+fn canonical_and_inspect_take_bytes() {
+    assert_eq!(
+        canonical(BASE.as_bytes(), Format::Tsv).as_deref(),
+        Ok(BASE),
+        "canonical TSV is a fixed point"
+    );
+    assert_eq!(
+        canonical(BASE_JSON.as_bytes(), Format::Json),
+        convert(BASE_JSON.as_bytes(), Format::Json, Format::Json, false),
+        "canonical is convert to the same format"
+    );
+    assert_eq!(
+        inspect(BASE.as_bytes(), Format::Tsv),
+        facts(&read_borrowed(BASE.as_bytes(), Format::Tsv)),
+        "inspect is facts of the read document"
+    );
 }

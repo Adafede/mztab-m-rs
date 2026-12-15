@@ -40,6 +40,26 @@ impl Format {
             Self::Tsv
         }
     }
+
+    /// The format named by `given` (`tsv` or `json`), or, without one, the
+    /// format [sniffed](Self::sniff) from `name` and `bytes`: the one rule
+    /// every front end applies to an optional format argument.
+    ///
+    /// ```
+    /// use mztab_m_api::Format;
+    ///
+    /// assert_eq!(Format::resolve(Some("tsv"), "a.json", b"{}")?, Format::Tsv);
+    /// assert_eq!(Format::resolve(None, "", b"{}")?, Format::Json);
+    /// assert!(Format::resolve(Some("xml"), "", b"").is_err());
+    /// # Ok::<(), mztab_m_api::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Format`] if `given` is neither `tsv` nor `json`.
+    pub fn resolve(given: Option<&str>, name: &str, bytes: &[u8]) -> Result<Self, Error> {
+        given.map_or_else(|| Ok(Self::sniff(name, bytes)), str::parse)
+    }
 }
 
 impl FromStr for Format {

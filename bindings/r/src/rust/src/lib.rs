@@ -8,7 +8,7 @@
 )]
 
 use extendr_api::prelude::*;
-use mztab_m_api::{Fact, Format, Layer, Settings};
+use mztab_m_api::{Fact, Format, Settings};
 
 /// A result; the R wrapper turns its error into an R error.
 type Result<T> = std::result::Result<T, Error>;
@@ -42,10 +42,11 @@ fn extract_bytes(text: &Robj) -> Result<&[u8]> {
 
 /// The format: `"tsv"`, `"json"`, or `NULL` to detect it from the bytes.
 fn format(given: Nullable<&str>, bytes: &[u8]) -> Result<Format> {
-    match given {
-        Nullable::Null => Ok(Format::sniff("", bytes)),
-        Nullable::NotNull(s) => s.parse::<Format>().map_err(api_err),
-    }
+    let given = match given {
+        Nullable::Null => None,
+        Nullable::NotNull(s) => Some(s),
+    };
+    Format::resolve(given, "", bytes).map_err(api_err)
 }
 
 #[expect(
@@ -115,15 +116,12 @@ fn validate(
 ) -> Result<List> {
     let bytes = extract_bytes(text)?;
     let format = self::format(format, bytes)?;
-    let parsed_layer = layer
-        .parse::<Layer>()
-        .map_err(|_| Error::Other(mztab_m_api::Error::Layer(layer.to_owned()).to_string()))?;
+    let mut settings = Settings::default().named_layer(layer).map_err(api_err)?;
     if severity_codes.len() != severity_levels.len() {
         return Err(Error::Other(
             "`severity_codes` and `severity_levels` must have the same length".to_owned(),
         ));
     }
-    let mut settings = Settings::default().layer(parsed_layer);
     for (code, level) in severity_codes.iter().zip(severity_levels.iter()) {
         if code.is_na() || level.is_na() || code.as_ref().is_empty() {
             return Err(Error::Other(
@@ -188,7 +186,7 @@ fn mztabm_canonical(text: Robj, format: Nullable<&str>) -> List {
 fn canonical(text: &Robj, format: Nullable<&str>) -> Result<String> {
     let bytes = extract_bytes(text)?;
     let format = self::format(format, bytes)?;
-    mztab_m_api::convert(bytes, format, format, false).map_err(api_err)
+    mztab_m_api::canonical(bytes, format).map_err(api_err)
 }
 
 /// A summary of `text`, as a named list.
@@ -200,8 +198,7 @@ fn mztabm_inspect(text: Robj, format: Nullable<&str>) -> List {
 fn inspect(text: &Robj, format: Nullable<&str>) -> Result<List> {
     let bytes = extract_bytes(text)?;
     let format = self::format(format, bytes)?;
-    let parsed = mztab_m_api::read_borrowed(bytes, format);
-    let facts = mztab_m_api::facts(&parsed);
+    let facts = mztab_m_api::inspect(bytes, format);
     let names: Vec<&str> = facts.iter().map(|(k, _)| *k).collect();
     let values: Vec<Robj> = facts
         .into_iter()

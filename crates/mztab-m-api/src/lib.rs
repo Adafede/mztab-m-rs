@@ -15,7 +15,8 @@ pub use mztab_m::{
 
 pub use format::{Error, Format};
 pub use ops::{
-    check, convert, read, read_borrowed, validate, validate_json, vocabulary_size, write,
+    canonical, check, convert, inspect, read, read_borrowed, validate, validate_json,
+    vocabulary_size, write,
 };
 pub use report::{CodeRecord, Fact, Record, codes, facts, facts_json, findings_json};
 pub use settings::Settings;

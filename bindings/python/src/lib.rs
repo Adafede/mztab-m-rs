@@ -2,7 +2,7 @@
 //! `mztab-m-api`. Everything is plain data on the Python side: findings are
 //! dicts, documents are strings.
 
-use mztab_m_api::{Error, Fact, Format, Layer, SPEC_COMMIT, SPEC_VERSION, Settings};
+use mztab_m_api::{Error, Fact, Format, Record, SPEC_COMMIT, SPEC_VERSION, Settings};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyBytes, PyDict, PyMapping, PyString};
@@ -28,10 +28,40 @@ fn bytes(text: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
 
 /// The format: given (`"tsv"` or `"json"`), or detected from the text.
 fn format(given: Option<&str>, bytes: &[u8]) -> PyResult<Format> {
-    given.map_or_else(
-        || Ok(Format::sniff("", bytes)),
-        |f| f.parse::<Format>().map_err(|e| error(&e)),
-    )
+    Format::resolve(given, "", bytes).map_err(|e| error(&e))
+}
+
+/// The `str` items of `vocabularies`: a sequence of OBO texts, but not a
+/// `str` or `bytes` itself, which would otherwise iterate as characters.
+fn obo_texts(given: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<String>> {
+    let Some(v) = given else {
+        return Ok(Vec::new());
+    };
+    if v.is_instance_of::<PyString>()
+        || v.is_instance_of::<PyBytes>()
+        || v.is_instance_of::<PyByteArray>()
+    {
+        return Err(PyTypeError::new_err(
+            "`vocabularies` must be a sequence of OBO strings, not str or bytes",
+        ));
+    }
+    v.extract()
+}
+
+/// A finding as the dict documented on [`validate`].
+fn finding<'py>(py: Python<'py>, r: &Record) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("code", r.code)?;
+    d.set_item("severity", r.severity)?;
+    d.set_item("layer", r.layer)?;
+    d.set_item("line", r.line)?;
+    d.set_item("column", r.column)?;
+    d.set_item("cell", r.cell)?;
+    d.set_item("location", &r.location)?;
+    d.set_item("summary", r.summary)?;
+    d.set_item("detail", r.detail.as_deref())?;
+    d.set_item("spec", &r.spec)?;
+    Ok(d)
 }
 
 /// Validates a document and returns its findings, as dicts with `code`,
@@ -54,49 +84,19 @@ fn validate<'py>(
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
     let bytes = bytes(text)?;
     let format = self::format(format, &bytes)?;
-    let parsed_layer = layer
-        .parse::<Layer>()
-        .map_err(|_| error(&Error::Layer(layer.to_owned())))?;
-    let mut settings = Settings::default().layer(parsed_layer);
-    if let Some(map) = severities {
-        for item in map.items()?.iter() {
-            let (code, level) = item.extract::<(String, String)>()?;
-            settings = settings.set_code(&code, &level).map_err(|e| error(&e))?;
-        }
-    }
-    let obos: Vec<String> = match vocabularies {
+    let overrides: Vec<(String, String)> = match severities {
+        Some(map) => map.items()?.extract()?,
         None => Vec::new(),
-        Some(v) => {
-            if v.is_instance_of::<PyString>()
-                || v.is_instance_of::<PyBytes>()
-                || v.is_instance_of::<PyByteArray>()
-            {
-                return Err(PyTypeError::new_err(
-                    "`vocabularies` must be a sequence of OBO strings, not str or bytes",
-                ));
-            }
-            v.extract::<Vec<String>>()?
-        }
     };
+    let settings = Settings::parse(
+        layer,
+        overrides.iter().map(|(c, l)| (c.as_str(), l.as_str())),
+    )
+    .map_err(|e| error(&e))?;
+    let obos = obo_texts(vocabularies)?;
     let obo: Vec<&str> = obos.iter().map(String::as_str).collect();
     let records = py.detach(|| mztab_m_api::check(&bytes, format, &obo, &settings));
-    records
-        .iter()
-        .map(|r| {
-            let d = PyDict::new(py);
-            d.set_item("code", r.code)?;
-            d.set_item("severity", r.severity)?;
-            d.set_item("layer", r.layer)?;
-            d.set_item("line", r.line)?;
-            d.set_item("column", r.column)?;
-            d.set_item("cell", r.cell)?;
-            d.set_item("location", &r.location)?;
-            d.set_item("summary", r.summary)?;
-            d.set_item("detail", r.detail.as_deref())?;
-            d.set_item("spec", &r.spec)?;
-            Ok(d)
-        })
-        .collect()
+    records.iter().map(|r| finding(py, r)).collect()
 }
 
 /// Converts a document to `"tsv"` or `"json"`. With `lossy`, what the
@@ -123,7 +123,7 @@ fn convert(
 fn canonical(py: Python<'_>, text: &Bound<'_, PyAny>, format: Option<&str>) -> PyResult<String> {
     let bytes = bytes(text)?;
     let format = self::format(format, &bytes)?;
-    py.detach(|| mztab_m_api::convert(&bytes, format, format, false))
+    py.detach(|| mztab_m_api::canonical(&bytes, format))
         .map_err(|e| error(&e))
 }
 
@@ -138,10 +138,7 @@ fn inspect<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let bytes = bytes(text)?;
     let format = self::format(format, &bytes)?;
-    let facts = py.detach(|| {
-        let parsed = mztab_m_api::read_borrowed(&bytes, format);
-        mztab_m_api::facts(&parsed)
-    });
+    let facts = py.detach(|| mztab_m_api::inspect(&bytes, format));
     let d = PyDict::new(py);
     for (key, fact) in facts {
         match fact {

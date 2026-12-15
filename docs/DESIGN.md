@@ -55,7 +55,7 @@ Layer 0: Domain Core (no_std + alloc, zero external dependencies, zero I/O)
 |---|---|---|
 | `mztab-m` | Pure mzTab-M domain model, lossless TSV/JSON codecs, and three-layer validator | Curated flat re-exports at crate root + `cv`, `validate`, `json` submodules; internal helpers `pub(crate)` |
 | `mztab-m-obo` | Zero-copy OBO 1.4 text parser implementing `mztab_m::cv::TermLookup` | `Ontology` struct + `TermLookup` impl |
-| `mztab-m-api` | Stateless application operations shared by CLI, WASM, and bindings (internal crate published as dependency of `mztab-m-cli`; D-076) | `read`, `check`, `validate`, `validate_json`, `write`, `convert`, `facts`, `facts_json`, `codes`, `findings_json`, `vocabulary_size`, `Format`, `Layer`, `Settings`, `Record`, `CodeRecord`, `Fact`, `Error`, plus re-exports (`Findings`, `Parsed`, `SPEC_COMMIT`, `SPEC_VERSION`, `Severity`, `Stripped`) |
+| `mztab-m-api` | Stateless application operations shared by CLI, WASM, and bindings (internal crate published as dependency of `mztab-m-cli`; D-076) | `read`, `check`, `validate`, `validate_json`, `write`, `convert`, `canonical`, `inspect`, `facts`, `facts_json`, `codes`, `findings_json`, `vocabulary_size`, `Format`, `Layer`, `Settings`, `Record`, `CodeRecord`, `Fact`, `Error`, plus re-exports (`Findings`, `Parsed`, `SPEC_COMMIT`, `SPEC_VERSION`, `Severity`, `Stripped`) |
 | `mztab-m-cli` | CLI parsing (`Command`, `Action`), `Io` abstraction, and `std` process entrypoint | `run`, `Io`, exit codes (`OK`, `FINDINGS`, `USAGE`, `FAILED`) |
 | `mztab-m-wasm` | `wasm-bindgen` entrypoints for the browser validator demo (not published) | `validate`, `convert` |
 | `benches/` | Criterion throughput and `dhat` heap benchmarks (not published) | — |

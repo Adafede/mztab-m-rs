@@ -1141,3 +1141,30 @@ place in `validate/` to change if you decide otherwise.
   setuptools-rust 1.12 or later) must set `PYO3_BUILD_EXTENSION_MODULE=1`,
   plus the macOS linker arguments, itself. The repository builds wheels only
   with maturin.
+
+### D-088: Adapter logic lives once, in `mztab-m-api`; one parity list for all front ends — PROPOSED
+
+- **Problem:** the CLI, the WASM demo and the Python and R bindings each
+  repeated the same steps:
+  - resolve an optional format argument against sniffing;
+  - parse a layer name into `Error::Layer`;
+  - fold `CODE=LEVEL` overrides into `Settings`;
+  - spell `canonical` as `convert(x, f, f, false)`;
+  - spell `inspect` as `facts(&read_borrowed(..))`.
+- **Choice:** `mztab-m-api` gains:
+  - `Format::resolve(given, name, bytes)`;
+  - `Settings::parse(layer, overrides)` and `Settings::named_layer`;
+  - `canonical(bytes, format)` and `inspect(bytes, format)`.
+
+  The adapters now only marshal host types. The host-side argument checks
+  (types, `NA`, lengths) stay in each binding, because they are
+  host-specific.
+- **Parity:** `bindings/parity/cases.tsv` lists validation cases with the
+  expected finding count, error count and distinct codes. It is read by:
+  - the Rust facade (`crates/mztab-m-api/tests/parity.rs`);
+  - Python (`bindings/python/tests/test_parity.py`);
+  - R (`bindings/r/tests/testthat/test-parity.R`, skipped outside the
+    repository).
+
+  The three must agree, and the expected values come from the Rust suite.
+- **Compatibility:** additive. No existing public item changes.

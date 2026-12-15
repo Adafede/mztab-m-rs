@@ -26,6 +26,46 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Settings that run up to the layer named `layer` and apply each
+    /// `(CODE, LEVEL)` override in order: what a binding builds from its
+    /// `layer` and `severities` arguments.
+    ///
+    /// ```
+    /// use mztab_m::Code;
+    /// use mztab_m_api::{Layer, Settings};
+    ///
+    /// let settings = Settings::parse("syntax", [("MZT-X002", "off")])?;
+    /// assert_eq!(settings.layer, Layer::Syntax);
+    /// assert_eq!(settings.config.severity_of(Code::CvUnused), None);
+    /// # Ok::<(), mztab_m_api::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Layer`] if `layer` names no layer; otherwise the first
+    /// error of [`set_code`](Self::set_code).
+    pub fn parse<'a>(
+        layer: &str,
+        overrides: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, Error> {
+        overrides.into_iter().try_fold(
+            Self::default().named_layer(layer)?,
+            |settings, (id, level)| settings.set_code(id, level),
+        )
+    }
+
+    /// With the layer named `name` (`syntax`, `structure` or `semantic`) as
+    /// the last layer.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Layer`] if `name` names no layer.
+    pub fn named_layer(self, name: &str) -> Result<Self, Error> {
+        name.parse::<Layer>()
+            .map(|layer| self.layer(layer))
+            .map_err(|_| Error::Layer(name.to_owned()))
+    }
+
     /// With `layer` as the last layer.
     #[must_use]
     pub const fn layer(mut self, layer: Layer) -> Self {

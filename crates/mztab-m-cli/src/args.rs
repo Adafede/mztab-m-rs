@@ -1,6 +1,6 @@
 //! Subcommand argument parsing into a typed [`Command`].
 
-use mztab_m_api::{Error, Format, Layer, Settings, Severity};
+use mztab_m_api::{Error, Format, Settings, Severity};
 
 use super::Failure;
 
@@ -147,11 +147,7 @@ impl Raw {
             "--lossy" => self.lossy = true,
             "--layer" => {
                 let layer = flag_value(arg, args)?;
-                self.settings.layer = usage(
-                    layer
-                        .parse::<Layer>()
-                        .map_err(|_| Error::Layer(layer.to_owned())),
-                )?;
+                self.settings = usage(core::mem::take(&mut self.settings).named_layer(layer))?;
             }
             "--cv" => self.cv.push(flag_value(arg, args)?.to_owned()),
             "--fail-on" => {

@@ -8,8 +8,8 @@ use mztab_m::validate;
 use mztab_m::{Findings, IntoOwned as _, MzTab, Parsed, Stripped, json};
 use mztab_m_obo::Ontology;
 
-use super::report::records;
-use super::{Error, Format, Layer, Record, Settings, findings_json};
+use super::report::{facts, records};
+use super::{Error, Fact, Format, Layer, Record, Settings, findings_json};
 
 /// Reads a document. Never fails: problems are findings.
 #[must_use]
@@ -97,6 +97,22 @@ pub fn convert(bytes: &[u8], from: Format, to: Format, lossy: bool) -> Result<St
         parsed.mztab.strip_unknown();
     }
     write_canonical(&parsed.mztab, to)
+}
+
+/// The canonical text of `bytes` in their own format `format`.
+///
+/// # Errors
+///
+/// [`Error::Write`] if the document cannot be written in `format`.
+pub fn canonical(bytes: &[u8], format: Format) -> Result<String, Error> {
+    convert(bytes, format, format, false)
+}
+
+/// Reads `bytes` and returns what `inspect` reports about them (see
+/// [`facts`]).
+#[must_use]
+pub fn inspect(bytes: &[u8], format: Format) -> Vec<(&'static str, Fact)> {
+    facts(&read_borrowed(bytes, format))
 }
 
 /// Parses an OBO 1.4 text and returns the number of unique terms it defines.

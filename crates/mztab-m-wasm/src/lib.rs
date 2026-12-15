@@ -6,10 +6,10 @@
 use mztab_m_api::{Format, Settings};
 use wasm_bindgen::prelude::wasm_bindgen;
 
-/// JSON if `name` ends in `.json` or the bytes start with `{` (or UTF-8 BOM + `{`),
-/// TSV otherwise.
+/// JSON if `name` ends in `.json` or the bytes start with `{` (after a
+/// UTF-8 BOM and white space), TSV otherwise.
 fn format(name: Option<&str>, input: &[u8]) -> Format {
-    Format::sniff(name.unwrap_or(""), input)
+    Format::sniff(name.unwrap_or_default(), input)
 }
 
 /// Validates an mzTab-M document and returns findings as a JSON array.

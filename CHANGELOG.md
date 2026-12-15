@@ -10,6 +10,9 @@ once `1.0.0` is reached (pre-`1.0` early development).
 
 ### Added
 
+- `mztab-m-api`: `Format::resolve`, `Settings::parse`, `Settings::named_layer`,
+  `canonical` and `inspect`, so every front end shares one implementation
+  (D-088).
 - Pure `#![no_std]` + `alloc`, zero-dependency core crate (`mztab-m`) supporting
   whole-document and streaming TSV reading (`parse`, `parse_bytes`, `StreamReader`),
   byte-exact round-trip writing (`write`, `to_string`), three-layer validation
