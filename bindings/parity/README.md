@@ -15,7 +15,7 @@ Columns (tab-separated, one header row):
 | Column | Meaning |
 |---|---|
 | `name` | Case name, reported on failure |
-| `input` | Path from the repository root |
+| `input` | Path from the repository root, to a tracked file (the Bindings workflow checks out without submodules, so not under `third_party/`) |
 | `format` | `tsv`, `json`, or empty to detect it |
 | `layer` | `syntax`, `structure` or `semantic` |
 | `severities` | Space-separated `CODE=LEVEL` overrides, or empty |
