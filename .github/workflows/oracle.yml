@@ -57,7 +57,10 @@ jobs:
             name="${file#third_party/mzTab-M/examples/}"
             name="${name#crates/mztab-m/tests/fixtures/}"
             # The CLI exits 1 when it reports warnings or errors: that is data.
+            # It ends messages with "\r\n" and separates its banner with "\n\r":
+            # drop line-final CRs, turn the rest into newlines (LF-only outputs).
             { java -jar "$jar" -c "$file" -l Info 2>&1 || true; } \
+              | sed -e 's/\r$//' | tr '\r' '\n' \
               | sed -e '/build-date:/d' -e "s|$PWD/||g" > "$out/${name//\//__}.txt"
           done < <(find third_party/mzTab-M/examples crates/mztab-m/tests/fixtures \
             -type f \( -iname '*.mztab' \) | sort)

@@ -6,7 +6,8 @@ The files `*.txt` here are the output of the jmzTab-m validator
 fixture. File names are the corpus paths with `/` replaced by `__`.
 
 They are produced by `.github/workflows/oracle.yml` (normalized to strip
-volatile `build-date:` and local workspace path prefixes; DECISIONS D-030).
+volatile `build-date:` and local workspace path prefixes, and to LF line
+endings: the CLI writes `\r\n` and `\n\r`; DECISIONS D-030).
 To adopt a CI run: download its `jmztab-m-oracle` artifact, copy the files
 here, and commit.
 
