@@ -44,6 +44,14 @@ once `1.0.0` is reached (pre-`1.0` early development).
 
 ### Fixed
 
+- README no longer claims the library "passes on every example file in the
+  specification": the corpus test now also writes `docs/corpus.md`, a
+  per-file count of `error`/`warning`/`info` findings on the pinned examples,
+  and the README links it and notes that some default severities were
+  calibrated against those examples.
+- `tests/oracle/expected-disagreements.tsv` header no longer says the spec
+  settles each row in our favour; many cited DECISIONS.md entries are still
+  PROPOSED or OPEN.
 - `./mk tombi` no longer depends on nexte.st or dystroy.org: nextest's
   schema is pinned to the cargo-nextest release, and `bacon.toml` is not
   schema-linted.

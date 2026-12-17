@@ -8,6 +8,7 @@
   - [Internal Shared API (`mztab-m-api`)](library-api.md)
 - [Python & R Bindings](bindings.md)
 - [Validation Findings Reference](findings.md)
+- [Specification Example Corpus](corpus.md)
 - [Spec Decisions](decisions.md)
 - [Design](design.md)
 - [Benchmarks](benchmarks.md)
