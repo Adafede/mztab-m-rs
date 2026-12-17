@@ -1,4 +1,7 @@
-# Disagreements with jmzTab-m that the spec settles in our favour.
+# Disagreements with jmzTab-m, each tied to the DECISIONS.md entry that explains
+# our reading. Many of those entries are still PROPOSED or OPEN (awaiting
+# maintainer or community review), so a row records a documented choice, not a
+# settled ruling that the spec favours us.
 #
 # Columns (tab-separated):
 #   file       corpus path with / as __, or fixture filename
