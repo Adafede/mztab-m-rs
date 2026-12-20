@@ -21,7 +21,7 @@ Nothing has been released yet. Fixes go to `main` only.
 Please do not report security vulnerabilities in public GitHub issues.
 
 1. Open a private report through
-   [GitHub Security Advisories](https://github.com/Adafede/mztab-m-rs/security/advisories/new).
+   [GitHub Security Advisories](https://github.com/zamboni-lab/mztab-m-rs/security/advisories/new).
 2. Include a minimal input that reproduces the problem, the crate version or
    commit, and what you expected to happen versus what happened.
 

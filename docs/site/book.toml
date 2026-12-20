@@ -9,6 +9,6 @@ command = "python3 ../../scripts/mdbook-links.py"
 after = ["links"]
 
 [output.html]
-git-repository-url = "https://github.com/Adafede/mztab-m-rs"
+git-repository-url = "https://github.com/zamboni-lab/mztab-m-rs"
 default-theme = "light"
 preferred-dark-theme = "navy"

@@ -7,7 +7,7 @@ import posixpath
 import re
 import sys
 
-REPO_BASE = "https://github.com/Adafede/mztab-m-rs"
+REPO_BASE = "https://github.com/zamboni-lab/mztab-m-rs"
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Map normalized repo-root paths to (book_page, default_fragment).

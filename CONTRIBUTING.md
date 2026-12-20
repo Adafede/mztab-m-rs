@@ -31,7 +31,7 @@ ones.
 ## Setup
 
 ```sh
-git clone --recurse-submodules https://github.com/Adafede/mztab-m-rs
+git clone --recurse-submodules https://github.com/zamboni-lab/mztab-m-rs
 cd mztab-m-rs
 ./mk setup        # installs the pinned toolchain and tools from mk.versions and mk.local
 ```

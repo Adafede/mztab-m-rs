@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="doc-clip-dark">
+      <path d="M 136,84 H 688 L 888,284 V 940 H 136 Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#doc-clip-dark)">
+    <rect x="136" y="84" width="752" height="214" fill="#8BA4C2"/>
+    <rect x="136" y="84" width="376" height="214" fill="#3F5777"/>
+    <rect x="136" y="298" width="752" height="214" fill="#38BDF8"/>
+    <rect x="136" y="298" width="376" height="214" fill="#0284C7"/>
+    <rect x="136" y="512" width="752" height="214" fill="#FBBF24"/>
+    <rect x="136" y="512" width="376" height="214" fill="#D97706"/>
+    <rect x="136" y="726" width="752" height="214" fill="#F97316"/>
+    <rect x="136" y="726" width="376" height="214" fill="#EA580C"/>
+    <line x1="512" y1="84" x2="512" y2="940" stroke="#132238" stroke-width="14" stroke-opacity="0.28"/>
+    <line x1="136" y1="298" x2="888" y2="298" stroke="#132238" stroke-width="20"/>
+    <line x1="136" y1="512" x2="888" y2="512" stroke="#132238" stroke-width="20"/>
+    <line x1="136" y1="726" x2="888" y2="726" stroke="#132238" stroke-width="20"/>
+    <polygon points="688,284 888,284 888,326 708,306" fill="#132238" fill-opacity="0.22"/>
+    <rect x="196" y="154" width="214" height="30" rx="6" fill="#EDF2F7" fill-opacity="0.90"/>
+  <rect x="196" y="208" width="144" height="30" rx="6" fill="#EDF2F7" fill-opacity="0.62"/>
+  <rect x="556" y="154" width="90" height="30" rx="6" fill="#132238" fill-opacity="0.28"/>
+  <rect x="556" y="208" width="90" height="30" rx="6" fill="#132238" fill-opacity="0.18"/>
+    <polygon points="688,84 688,284 888,284" fill="#E4EDF6"/>
+    <polygon points="688,84 688,284 750,284" fill="#5E7490"/>
+    <polyline points="688,84 688,284 888,284" fill="none" stroke="#132238" stroke-width="22" stroke-linejoin="round"/>
+  </g>
+  <path d="M 136,84 H 688 L 888,284 V 940 H 136 Z" fill="none" stroke="#8BA4C2" stroke-width="26" stroke-linejoin="round"/>
+  <polygon points="262,332 390,332 526,574 662,332 790,332 790,874 678,874 678,536 526,790 374,536 374,874 262,874" fill="#0B1320" fill-opacity="0.88"/>
+  <polygon points="248,316 376,316 512,558 512,774 360,520 360,858 248,858" fill="#EDF2F7"/>
+  <polygon points="512,558 648,316 776,316 776,858 664,858 664,520 512,774" fill="#94A3B8"/>
+  <line x1="512" y1="558" x2="512" y2="774" stroke="#132238" stroke-width="10" stroke-linejoin="round"/>
+  <polygon points="248,316 376,316 512,558 648,316 776,316 776,858 664,858 664,520 512,774 360,520 360,858 248,858" fill="none" stroke="#132238" stroke-width="26" stroke-linejoin="round"/>
+</svg>

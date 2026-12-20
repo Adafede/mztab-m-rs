@@ -2,9 +2,9 @@
 
 [OBO 1.4](https://owlcollab.github.io/oboformat/doc/GO.format.obo-1_4.html)
 vocabularies (such as `psi-ms.obo`) as a
-[`TermLookup`](https://adafede.github.io/mztab-m-rs/api/mztab_m/cv/trait.TermLookup.html)
+[`TermLookup`](https://zamboni-lab.github.io/mztab-m-rs/api/mztab_m/cv/trait.TermLookup.html)
 for semantic validation with
-[`mztab-m`](https://github.com/Adafede/mztab-m-rs/tree/main/crates/mztab-m).
+[`mztab-m`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/mztab-m).
 
 - `#![no_std]` + `alloc`, no dependencies besides `mztab-m`, no `unsafe`.
 - Pure: parses caller-supplied text; never downloads anything.

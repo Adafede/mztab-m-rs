@@ -1,5 +1,13 @@
-[![CI Quality Gate](https://github.com/Adafede/mztab-m-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/Adafede/mztab-m-rs/actions/workflows/ci.yml)
-[![Docs & Demo](https://github.com/Adafede/mztab-m-rs/actions/workflows/pages.yml/badge.svg)](https://adafede.github.io/mztab-m-rs/)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mztab-m-rs-lockup-dark-transparent.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/mztab-m-rs-lockup-light-transparent.svg">
+    <img alt="mztab-m-rs" src="docs/assets/mztab-m-rs-lockup-light-transparent.svg" height="96">
+  </picture>
+</p>
+
+[![CI Quality Gate](https://github.com/zamboni-lab/mztab-m-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/zamboni-lab/mztab-m-rs/actions/workflows/ci.yml)
+[![Docs & Demo](https://github.com/zamboni-lab/mztab-m-rs/actions/workflows/pages.yml/badge.svg)](https://zamboni-lab.github.io/mztab-m-rs/)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-APACHE)
 
 # mztab-m-rs
@@ -8,10 +16,10 @@ Read, write, validate, format, and convert
 [mzTab-M](https://github.com/HUPO-PSI/mzTab-M) metabolomics files in pure,
 `no_std` Rust, on the command line, in Python/R, or in WebAssembly.
 
-**[Documentation](https://adafede.github.io/mztab-m-rs/)** ·
-**[Live Browser Demo](https://adafede.github.io/mztab-m-rs/demo/)** ·
-**[Findings Reference](https://adafede.github.io/mztab-m-rs/findings.html)** ·
-**[Rust API Docs](https://adafede.github.io/mztab-m-rs/api/mztab_m/)**
+**[Documentation](https://zamboni-lab.github.io/mztab-m-rs/)** ·
+**[Live Browser Demo](https://zamboni-lab.github.io/mztab-m-rs/demo/)** ·
+**[Findings Reference](https://zamboni-lab.github.io/mztab-m-rs/findings.html)** ·
+**[Rust API Docs](https://zamboni-lab.github.io/mztab-m-rs/api/mztab_m/)**
 
 > **Early development — feedback welcome.**
 > `mztab-m-rs` reads, streams and validates every TSV example file in the
@@ -29,7 +37,7 @@ Read, write, validate, format, and convert
 Requires Rust (the pinned toolchain installs via `rust-toolchain.toml` under `rustup`):
 
 ```sh
-git clone --recurse-submodules https://github.com/Adafede/mztab-m-rs
+git clone --recurse-submodules https://github.com/zamboni-lab/mztab-m-rs
 cd mztab-m-rs
 cargo install --path crates/mztab-m-cli --locked
 mztab-m validate third_party/mzTab-M/examples/2.1/example_study_variable_group.mztab
@@ -46,7 +54,7 @@ warning[MZT-X001] line 110, column 17, cell 3: CV label is not declared: `MIRIAM
 0 errors, 11 warnings, 2 infos
 ```
 
-The **[Live Browser Demo](https://adafede.github.io/mztab-m-rs/demo/)** runs
+The **[Live Browser Demo](https://zamboni-lab.github.io/mztab-m-rs/demo/)** runs
 client-side in WebAssembly without uploading files.
 
 ## Commands
@@ -87,7 +95,7 @@ dependency-free core for lossless parsing and validation:
 
 ## Contributing and help
 
-Open an issue on the [issue tracker](https://github.com/Adafede/mztab-m-rs/issues)
+Open an issue on the [issue tracker](https://github.com/zamboni-lab/mztab-m-rs/issues)
 for bugs, real-world files read differently from jmzTab-m, or feedback on
 [DECISIONS.md](DECISIONS.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for local
 checks (`./mk ci`, `./mk site`, `./mk bindings`) and [SECURITY.md](SECURITY.md)

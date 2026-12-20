@@ -15,7 +15,7 @@ exclude = ["bindings/python", "bindings/r/src/rust", "fuzz"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.0"
-repository = "https://github.com/Adafede/mztab-m-rs"
+repository = "https://github.com/zamboni-lab/mztab-m-rs"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]

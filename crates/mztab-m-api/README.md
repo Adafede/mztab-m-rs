@@ -9,8 +9,8 @@ share, as plain functions over text: detect the format, read, validate up
 to a layer with severities and vocabularies, write canonically (optionally
 dropping what the specification does not define), list findings as flat
 records, and summarise a document. Built on
-[`mztab-m`](https://github.com/Adafede/mztab-m-rs/tree/main/crates/mztab-m) and
-[`mztab-m-obo`](https://github.com/Adafede/mztab-m-rs/tree/main/crates/mztab-m-obo);
+[`mztab-m`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/mztab-m) and
+[`mztab-m-obo`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/mztab-m-obo);
 `no_std` + `alloc`.
 
 ## Quickstart

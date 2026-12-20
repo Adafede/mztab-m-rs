@@ -12,8 +12,8 @@ authors:
 license:
   - Apache-2.0
   - MIT
-repository-code: "https://github.com/Adafede/mztab-m-rs"
-url: "https://adafede.github.io/mztab-m-rs/"
+repository-code: "https://github.com/zamboni-lab/mztab-m-rs"
+url: "https://zamboni-lab.github.io/mztab-m-rs/"
 keywords:
   - mztab
   - mztab-m

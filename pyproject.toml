@@ -13,7 +13,7 @@ classifiers = [
 dynamic = ["version"]
 
 [project.urls]
-Repository = "https://github.com/Adafede/mztab-m-rs"
+Repository = "https://github.com/zamboni-lab/mztab-m-rs"
 
 [dependency-groups]
 dev = [
