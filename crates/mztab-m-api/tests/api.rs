@@ -504,3 +504,24 @@ fn reusable_vocabularies_match_one_shot_and_honor_synonyms() {
         "structure layer skips semantic checks"
     );
 }
+
+#[test]
+fn batch_findings_json_formats_empty_and_escaped_entries() {
+    let empty: &[(&str, &mztab_m_api::Findings)] = &[];
+    assert_eq!(mztab_m_api::batch_findings_json(empty), "[]");
+
+    let ok = mztab_m_api::Findings::new();
+    let bad_parsed = read_borrowed(b"MTD\tmzTab-version\t2.1\n", Format::Tsv);
+    let bad = mztab_m_api::validate_with(
+        &bad_parsed,
+        &Settings::default(),
+        &mztab_m_api::Vocabularies::empty(),
+    );
+    let json = mztab_m_api::batch_findings_json(&[("a\"b.mztab", &ok), ("bad.mztab", &bad)]);
+    assert!(
+        json.starts_with(
+            r#"[{"file":"a\"b.mztab","findings":[]},{"file":"bad.mztab","findings":["#
+        )
+    );
+    assert!(json.ends_with("]}]"));
+}

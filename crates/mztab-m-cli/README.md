@@ -7,6 +7,7 @@ The `mztab-m` command: validate, format, convert and inspect
 
 ```sh
 mztab-m validate --cv psi-ms.obo study.mztab
+mztab-m validate --cv psi-ms.obo study1.mztab study2.mztab
 mztab-m validate --format json --fail-on warning study.mztab
 mztab-m fmt --check study.mztab
 mztab-m convert --to json -o study.json study.mztab

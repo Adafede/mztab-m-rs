@@ -181,6 +181,24 @@ pub fn findings_json(findings: &Findings) -> String {
     out
 }
 
+/// Formats per-file findings as `[{"file":...,"findings":[...]},...]`.
+#[must_use]
+pub fn batch_findings_json(entries: &[(&str, &Findings)]) -> String {
+    let mut out = String::from("[");
+    for (i, (file, findings)) in entries.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"file\":");
+        let _ = json::write_string(&mut out, file).ok();
+        out.push_str(",\"findings\":");
+        let _ = json::write_findings(findings, &mut out).ok();
+        out.push('}');
+    }
+    out.push(']');
+    out
+}
+
 /// Formats `inspect` facts as a compact JSON object.
 #[must_use]
 pub fn facts_json(parsed: &Parsed<'_>) -> String {

@@ -14,6 +14,7 @@ const MS: &str = "data-version: 4.1.0\n\n[Term]\nid: MS:1001834\nname: LC-MS lab
 struct Fake {
     files: BTreeMap<String, String>,
     raw_files: BTreeMap<String, Vec<u8>>,
+    reads: BTreeMap<String, usize>,
     written: BTreeMap<String, String>,
     out: String,
     err: String,
@@ -23,6 +24,7 @@ struct Fake {
 
 impl Io for Fake {
     fn read(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        *self.reads.entry(path.to_owned()).or_default() += 1;
         if let Some(bytes) = self.raw_files.get(path) {
             return Ok(bytes.clone());
         }
@@ -361,7 +363,7 @@ fn usage_and_io_errors() {
     let usage: &[&[&str]] = &[
         &["bogus"],
         &["validate"],
-        &["validate", "a", "b"],
+        &["fmt", "a", "b"],
         &["validate", "--format"],
         &["validate", "--format", "xml", "a"],
         &["validate", "--input", "xml", "a"],
@@ -472,7 +474,7 @@ fn cli_handles_double_dash_subcommand_help_version_and_bad_cv_utf8() {
         "double-dash allows leading hyphen path"
     );
     assert_eq!(
-        exec(&mut io, &["validate", "--", "-dash.mztab", "extra"]),
+        exec(&mut io, &["fmt", "--", "-dash.mztab", "extra"]),
         USAGE,
         "unexpected arg after double-dash"
     );
@@ -534,4 +536,90 @@ fn cli_handles_double_dash_subcommand_help_version_and_bad_cv_utf8() {
         );
         assert!(io.err.contains("broken output"), "{}", io.err);
     }
+}
+
+#[test]
+fn batch_validate_shares_vocabularies_and_formats_output() {
+    // Clean batch -> OK, per-file stderr summaries, OBO read once.
+    let mut io = fake();
+    assert_eq!(
+        exec(
+            &mut io,
+            &[
+                "validate",
+                "--cv",
+                "ms.obo",
+                "--fail-on",
+                "never",
+                "base.mztab",
+                "base.json",
+            ]
+        ),
+        OK
+    );
+    assert_eq!(io.reads.get("ms.obo").copied(), Some(1), "OBO read once");
+    assert!(io.out.contains("base.mztab: "), "{}", io.out);
+    assert!(io.out.contains("base.json: "), "{}", io.out);
+    assert!(io.err.contains("base.mztab: "), "{}", io.err);
+    assert!(io.err.contains("base.json: "), "{}", io.err);
+
+    // Mixed clean/failing batch in human format -> FINDINGS.
+    let mut io = fake();
+    assert_eq!(
+        exec(&mut io, &["validate", "base.mztab", "bad.mztab"]),
+        FINDINGS
+    );
+    assert!(io.out.contains("bad.mztab: error[MZT-S006]"), "{}", io.out);
+    assert!(
+        io.err
+            .contains("base.mztab: 0 errors, 0 warnings, 0 infos\n"),
+        "{}",
+        io.err
+    );
+    assert!(io.err.contains("bad.mztab: 1 errors, "), "{}", io.err);
+
+    // Clean batch in JSON format -> OK, array of {file, findings}.
+    let mut io = fake();
+    assert_eq!(
+        exec(
+            &mut io,
+            &["validate", "--format", "json", "base.mztab", "base.json"]
+        ),
+        OK
+    );
+    assert_eq!(
+        io.out,
+        "[{\"file\":\"base.mztab\",\"findings\":[]},{\"file\":\"base.json\",\"findings\":[]}]\n"
+    );
+    assert!(io.err.is_empty(), "no summary with JSON");
+
+    // Failing batch in JSON format -> FINDINGS.
+    let mut io = fake();
+    assert_eq!(
+        exec(
+            &mut io,
+            &["validate", "--format", "json", "base.mztab", "bad.mztab"]
+        ),
+        FINDINGS
+    );
+    assert!(
+        io.out.starts_with("[{\"file\":\"base.mztab\",\"findings\":[]},{\"file\":\"bad.mztab\",\"findings\":[{\"code\":\"MZT-S006\""),
+        "{}",
+        io.out
+    );
+
+    // Multi-file after `--`, duplicate stdin rejected, unreadable second file fails.
+    let mut io = fake();
+    io.files.insert("-dash.mztab".into(), BASE.into());
+    assert_eq!(
+        exec(&mut io, &["validate", "--", "-dash.mztab", "base.mztab"]),
+        OK
+    );
+    let mut io = fake();
+    assert_eq!(exec(&mut io, &["validate", "-", "-"]), USAGE);
+    let mut io = fake();
+    assert_eq!(
+        exec(&mut io, &["validate", "base.mztab", "missing.mztab"]),
+        FAILED
+    );
 }

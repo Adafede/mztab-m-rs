@@ -48,7 +48,7 @@ const HELP: &str = "\
 mztab-m: validate, format, convert and inspect mzTab-M files (TSV or JSON)
 
 Usage:
-  mztab-m validate [options] FILE
+  mztab-m validate [options] FILE...
   mztab-m fmt [--check] [-o OUT] [--input tsv|json] FILE
   mztab-m convert --to tsv|json [--lossy] [-o OUT] [--input tsv|json] FILE
   mztab-m inspect [--format human|json] [--input tsv|json] FILE
@@ -62,10 +62,12 @@ Common options:
 
 validate options:
   --format human|json    findings on stdout with summary count on stderr
-                         (human, default), or a JSON array on stdout
+                         (human, default), or JSON on stdout (array for one
+                         FILE, `[{\"file\":...,\"findings\":[...]}]` for multiple)
   --layer syntax|structure|semantic
                          the last layer to run (default: semantic)
-  --cv FILE.obo          OBO vocabulary file for semantic checks (repeatable)
+  --cv FILE.obo          OBO vocabulary file for semantic checks (repeatable,
+                         parsed once across multiple FILEs)
   --fail-on error|warning|info|never
                          exit 1 if a finding is at least this severe
                          (default: error)

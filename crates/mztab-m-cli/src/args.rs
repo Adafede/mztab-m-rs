@@ -50,7 +50,7 @@ impl Kind {
 }
 
 pub(crate) struct Source {
-    pub(crate) file: String,
+    pub(crate) files: Vec<String>,
     pub(crate) input: Option<Format>,
 }
 
@@ -85,7 +85,7 @@ pub(crate) struct Command {
 }
 
 struct Raw {
-    file: Option<String>,
+    files: Vec<String>,
     output: Option<String>,
     input: Option<Format>,
     to: Option<Format>,
@@ -100,7 +100,7 @@ struct Raw {
 impl Default for Raw {
     fn default() -> Self {
         Self {
-            file: None,
+            files: Vec::new(),
             output: None,
             input: None,
             to: None,
@@ -127,8 +127,18 @@ fn usage<T>(res: Result<T, Error>) -> Result<T, Failure> {
 }
 
 impl Raw {
+    fn push_file(&mut self, kind: Kind, path: &str) -> Result<(), Failure> {
+        if matches!(kind, Kind::Validate) || self.files.is_empty() {
+            self.files.push(path.to_owned());
+            Ok(())
+        } else {
+            Err(Failure::Usage(format!("unexpected `{path}`")))
+        }
+    }
+
     fn apply<'a>(
         &mut self,
+        kind: Kind,
         arg: &'a str,
         args: &mut impl Iterator<Item = &'a str>,
     ) -> Result<(), Failure> {
@@ -166,24 +176,25 @@ impl Raw {
                 let setting = flag_value(arg, args)?;
                 self.settings = usage(core::mem::take(&mut self.settings).set(setting))?;
             }
-            path if self.file.is_none() => self.file = Some(path.to_owned()),
-            extra => return Err(Failure::Usage(format!("unexpected `{extra}`"))),
+            path => self.push_file(kind, path)?,
         }
         Ok(())
     }
 
     fn finish(self, kind: Kind) -> Result<Command, Failure> {
         let name = kind.as_str();
-        let file = self
-            .file
-            .ok_or_else(|| Failure::Usage(format!("`{name}` needs a FILE")))?;
-        if self.cv.iter().filter(|p| *p == "-").count() + usize::from(file == "-") > 1 {
+        if self.files.is_empty() {
+            return Err(Failure::Usage(format!("`{name}` needs a FILE")));
+        }
+        let stdin_count = self.cv.iter().filter(|p| *p == "-").count()
+            + self.files.iter().filter(|p| *p == "-").count();
+        if stdin_count > 1 {
             return Err(Failure::Usage(
                 "standard input `-` can only be read once".into(),
             ));
         }
         let source = Source {
-            file,
+            files: self.files,
             input: self.input,
         };
         let action = match kind {
@@ -231,7 +242,9 @@ impl Command {
         let allowed = kind.allowed_flags();
         let mut end_of_options = false;
         while let Some(arg) = args.next() {
-            if !end_of_options {
+            if end_of_options {
+                raw.push_file(kind, arg)?;
+            } else {
                 if arg == "--" {
                     end_of_options = true;
                     continue;
@@ -245,11 +258,7 @@ impl Command {
                         kind.as_str()
                     )));
                 }
-                raw.apply(arg, &mut args)?;
-            } else if raw.file.is_none() {
-                raw.file = Some(arg.to_owned());
-            } else {
-                return Err(Failure::Usage(format!("unexpected `{arg}`")));
+                raw.apply(kind, arg, &mut args)?;
             }
         }
         raw.finish(kind).map(Some)
