@@ -3,12 +3,14 @@
 
 extern crate alloc;
 
+mod owned;
 mod parse;
 
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use mztab_m::cv::{Term, TermLookup};
+pub use owned::OwnedOntology;
 
 pub(crate) const EXTERNAL_PARENT: u32 = u32::MAX;
 
@@ -64,6 +66,12 @@ impl<'a> Ontology<'a> {
         parse::parse_ontology(text)
     }
 
+    /// Converts this borrowed ontology into a `'static` [`OwnedOntology`].
+    #[must_use]
+    pub fn to_owned_ontology(&self) -> OwnedOntology {
+        OwnedOntology::from_borrowed(self)
+    }
+
     /// Also covers `prefix`: answers for that vocabulary's terms from this
     /// file (for a file that is the whole of more than one namespace).
     ///
@@ -115,6 +123,51 @@ impl<'a> Ontology<'a> {
     }
 }
 
+pub(crate) fn dfs_descendant<'a, I>(
+    start_idx: usize,
+    ancestor: &str,
+    parents_at: impl Fn(usize) -> I,
+) -> bool
+where
+    I: Iterator<Item = (&'a str, u32)>,
+{
+    let mut has_any = false;
+    let mut has_internal = false;
+    for (parent_id, parent_idx) in parents_at(start_idx) {
+        has_any = true;
+        if parent_id == ancestor {
+            return true;
+        }
+        if parent_idx != EXTERNAL_PARENT {
+            has_internal = true;
+        }
+    }
+    if !has_any || !has_internal {
+        return false;
+    }
+    let mut seen = BTreeSet::new();
+    seen.insert(u32::try_from(start_idx).unwrap_or(u32::MAX));
+    let mut stack: Vec<u32> = Vec::new();
+    for (_, idx) in parents_at(start_idx) {
+        if idx != EXTERNAL_PARENT && seen.insert(idx) {
+            stack.push(idx);
+        }
+    }
+    while let Some(idx) = stack.pop() {
+        if let Ok(i) = usize::try_from(idx) {
+            for (parent_id, parent_idx) in parents_at(i) {
+                if parent_id == ancestor {
+                    return true;
+                }
+                if parent_idx != EXTERNAL_PARENT && seen.insert(parent_idx) {
+                    stack.push(parent_idx);
+                }
+            }
+        }
+    }
+    false
+}
+
 impl TermLookup for Ontology<'_> {
     fn covers(&self, prefix: &str) -> bool {
         self.covered.contains(prefix)
@@ -139,40 +192,16 @@ impl TermLookup for Ontology<'_> {
         if accession == ancestor {
             return false;
         }
-        let Some((start_idx, start_rec)) = self.find(accession) else {
+        let Some((start_idx, _)) = self.find(accession) else {
             return false;
         };
-        let direct = self.parents_of(start_rec);
-        if direct.is_empty() {
-            return false;
-        }
-        if direct.iter().any(|&(id, _)| id == ancestor) {
-            return true;
-        }
-        if !direct.iter().any(|&(_, idx)| idx != EXTERNAL_PARENT) {
-            return false;
-        }
-        let mut seen = BTreeSet::new();
-        seen.insert(u32::try_from(start_idx).unwrap_or(u32::MAX));
-        let mut stack: Vec<u32> = Vec::new();
-        for &(_, idx) in direct {
-            if idx != EXTERNAL_PARENT && seen.insert(idx) {
-                stack.push(idx);
-            }
-        }
-        while let Some(idx) = stack.pop() {
-            if let Some((_, rec)) = usize::try_from(idx).ok().and_then(|i| self.terms.get(i)) {
-                for &(parent_id, parent_idx) in self.parents_of(rec) {
-                    if parent_id == ancestor {
-                        return true;
-                    }
-                    if parent_idx != EXTERNAL_PARENT && seen.insert(parent_idx) {
-                        stack.push(parent_idx);
-                    }
-                }
-            }
-        }
-        false
+        dfs_descendant(start_idx, ancestor, |idx| {
+            let parents = self
+                .terms
+                .get(idx)
+                .map_or(&[][..], |(_, rec)| self.parents_of(rec));
+            parents.iter().copied()
+        })
     }
 
     fn version(&self, prefix: &str) -> Option<&str> {

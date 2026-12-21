@@ -85,6 +85,7 @@ pub(super) fn term_checks<'a, 't>(
     let known = |n: &str| {
         n.eq_ignore_ascii_case(found.name)
             || found.synonyms.iter().any(|s| n.eq_ignore_ascii_case(s))
+            || (found.synonyms.is_empty() && terms.has_synonym(accession, n))
     };
     if name.is_some_and(|n| !known(n)) {
         report.add(

@@ -58,6 +58,15 @@ pub trait TermLookup {
     /// Whether `accession` is a strict descendant of `ancestor`.
     fn is_descendant(&self, accession: &str, ancestor: &str) -> bool;
 
+    /// Whether `name` matches an `EXACT` synonym of `accession` (ASCII case-insensitive).
+    ///
+    /// Defaults to scanning [`Self::term`]'s `synonyms`; owned lookups that cannot
+    /// expose a borrowed `&[&str]` slice override this directly.
+    fn has_synonym(&self, accession: &str, name: &str) -> bool {
+        self.term(accession)
+            .is_some_and(|t| t.synonyms.iter().any(|s| name.eq_ignore_ascii_case(s)))
+    }
+
     /// The version of the vocabulary with this prefix, if known.
     fn version(&self, _prefix: &str) -> Option<&str> {
         None
@@ -96,6 +105,10 @@ impl<T: TermLookup + ?Sized> TermLookup for &T {
         (**self).is_descendant(accession, ancestor)
     }
 
+    fn has_synonym(&self, accession: &str, name: &str) -> bool {
+        (**self).has_synonym(accession, name)
+    }
+
     fn version(&self, prefix: &str) -> Option<&str> {
         (**self).version(prefix)
     }
@@ -129,6 +142,12 @@ impl<T: TermLookup> TermLookup for [T] {
             .any(|t| t.is_descendant(accession, ancestor))
     }
 
+    fn has_synonym(&self, accession: &str, name: &str) -> bool {
+        self.iter()
+            .filter(|t| t.covers(prefix(accession)))
+            .any(|t| t.has_synonym(accession, name))
+    }
+
     fn version(&self, prefix: &str) -> Option<&str> {
         self.iter()
             .filter(|t| t.covers(prefix))
@@ -149,6 +168,10 @@ impl<T: TermLookup, const N: usize> TermLookup for [T; N] {
 
     fn is_descendant(&self, accession: &str, ancestor: &str) -> bool {
         self.as_slice().is_descendant(accession, ancestor)
+    }
+
+    fn has_synonym(&self, accession: &str, name: &str) -> bool {
+        self.as_slice().has_synonym(accession, name)
     }
 
     fn version(&self, prefix: &str) -> Option<&str> {
@@ -187,6 +210,8 @@ mod tests {
         ver: Option<&'static str>,
     }
 
+    const MS_LEVEL_SYNONYMS: &[&str] = &["MSn level"];
+
     impl TermLookup for StubLookup {
         fn covers(&self, prefix: &str) -> bool {
             self.covers_ms && prefix == "MS"
@@ -197,7 +222,7 @@ mod tests {
                 name: "ms level",
                 obsolete: false,
                 value_type: Some("int"),
-                synonyms: &[],
+                synonyms: MS_LEVEL_SYNONYMS,
             })
         }
 
@@ -230,6 +255,11 @@ mod tests {
         assert!(lookups.covers("MS"));
         assert_eq!(lookups.term("MS:1000511").map(|t| t.name), Some("ms level"));
         assert!(lookups.is_descendant("MS:1000511", "MS:1000442"));
+        assert!(lookups.has_synonym("MS:1000511", "msn level"));
+        assert!(!lookups.has_synonym("MS:1000511", "other"));
+        let full_ref: &dyn TermLookup = &full;
+        assert!(full_ref.has_synonym("MS:1000511", "MSN LEVEL"));
+        assert!(lookups.as_slice().has_synonym("MS:1000511", "MSn level"));
         assert_eq!(lookups.version("MS"), Some("4.2.17"));
     }
 }

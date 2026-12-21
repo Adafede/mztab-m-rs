@@ -172,6 +172,20 @@ class Inspect(unittest.TestCase):
         for name in mztab_m.__all__:
             self.assertIn(name, ns, f"missing runtime export {name}")
 
+    def test_reusable_vocabularies(self):
+        obo = 'ontology: ms\n\n[Term]\nid: MS:1\nname: x\nsynonym: "alt" EXACT []\n'
+        vocab = mztab_m.Vocabularies([obo])
+        self.assertEqual(len(vocab), 1)
+        self.assertEqual(vocab.term_count, 1)
+        ok_doc = "MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[MS, MS:1, alt, ]\n"
+        bad_doc = "MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[MS, MS:999, nope, ]\n"
+        self.assertFalse(any(f["code"] == "MZT-X005" for f in vocab.validate(ok_doc)))
+        self.assertEqual(
+            vocab.validate(bad_doc),
+            mztab_m.validate(bad_doc, vocabularies=vocab),
+        )
+        self.assertTrue(any(f["code"] == "MZT-X004" for f in vocab.validate(bad_doc)))
+
 
 if __name__ == "__main__":
     unittest.main()

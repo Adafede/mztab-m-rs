@@ -42,10 +42,24 @@ class InspectResult(TypedDict):
 
 Text = Union[str, bytes, bytearray]
 
+class Vocabularies:
+    def __init__(self, vocabularies: Sequence[str]) -> None: ...
+    def __len__(self) -> int: ...
+    @property
+    def term_count(self) -> int: ...
+    def validate(
+        self,
+        text: Text,
+        *,
+        layer: str = "semantic",
+        severities: Optional[Mapping[str, str]] = None,
+        format: Optional[str] = None,
+    ) -> list[Finding]: ...
+
 def validate(
     text: Text,
     *,
-    vocabularies: Optional[Sequence[str]] = None,
+    vocabularies: Optional[Union[Vocabularies, Sequence[str]]] = None,
     layer: str = "semantic",
     severities: Optional[Mapping[str, str]] = None,
     format: Optional[str] = None,

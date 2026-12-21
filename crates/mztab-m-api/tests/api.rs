@@ -450,3 +450,57 @@ fn canonical_and_inspect_take_bytes() {
         "inspect is facts of the read document"
     );
 }
+
+#[test]
+fn reusable_vocabularies_match_one_shot_and_honor_synonyms() {
+    use mztab_m::cv::TermLookup as _;
+    use mztab_m_api::{Vocabularies, check_with, validate_json_with, validate_with};
+
+    let ms = "ontology: ms\ndata-version: 4.2.17\n\n\
+              [Term]\nid: MS:1000133\nname: collision-induced dissociation\nsynonym: \"CID\" EXACT []\n";
+    let uo = "ontology: uo\n\n[Term]\nid: UO:0000010\nname: second\n";
+    let vocab = Vocabularies::parse(&[ms, uo]);
+    assert_eq!(vocab.len(), 2);
+    assert!(!vocab.is_empty());
+    assert_eq!(vocab.term_count(), 2);
+    assert!(Vocabularies::empty().is_empty());
+    assert!(vocab.covers("MS") && vocab.covers("UO"));
+    assert!(vocab.has_synonym("MS:1000133", "cid"));
+    assert_eq!(vocab.version("MS"), Some("4.2.17"));
+    assert_eq!(
+        vocab.term("MS:1000133").map(|t| t.name),
+        Some("collision-induced dissociation")
+    );
+    assert!(!vocab.is_descendant("MS:1000133", "MS:1000133"));
+
+    let doc = b"MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[MS, MS:1000133, CID, ]\nMTD\tcustom[2]\t[MS, MS:1000133, wrong, ]\n";
+    let parsed = read_borrowed(doc, Format::Tsv);
+    let settings = Settings::default();
+    assert_eq!(
+        validate_with(&parsed, &settings, &vocab),
+        mztab_m_api::validate(&parsed, &settings, &[ms, uo])
+    );
+    assert_eq!(
+        check_with(doc, Format::Tsv, &vocab, &settings),
+        check(doc, Format::Tsv, &[ms, uo], &settings)
+    );
+    assert_eq!(
+        validate_json_with(doc, Format::Tsv, &vocab, &settings),
+        mztab_m_api::validate_json(doc, Format::Tsv, &[ms, uo], &settings)
+    );
+    let findings = validate_with(&parsed, &settings, &vocab);
+    assert_eq!(
+        findings.iter().filter(|f| f.code == Code::TermName).count(),
+        1,
+        "exact synonym CID passes, wrong name triggers MZT-X005: {findings:?}"
+    );
+    let structure_only = Settings::default()
+        .named_layer("structure")
+        .expect("structure layer");
+    assert!(
+        validate_with(&parsed, &structure_only, &vocab)
+            .iter()
+            .all(|f| f.code.layer() != Layer::Semantic),
+        "structure layer skips semantic checks"
+    );
+}

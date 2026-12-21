@@ -14,6 +14,7 @@ from typing import Optional, TypedDict
 from ._native import (
     SPEC_COMMIT,
     SPEC_VERSION,
+    Vocabularies,
     __version__,
     canonical,
     codes,
@@ -76,6 +77,7 @@ __all__ = [
     "CodeInfo",
     "Finding",
     "InspectResult",
+    "Vocabularies",
     "canonical",
     "codes",
     "convert",

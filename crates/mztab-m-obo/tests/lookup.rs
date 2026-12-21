@@ -349,3 +349,49 @@ fn arena_eq_external_value_type_synonym_and_diamond_dfs() {
     assert!(cyc.is_descendant("C:1", "C:3"));
     assert!(!cyc.is_descendant("C:1", "C:4"));
 }
+
+#[test]
+fn owned_ontology_matches_borrowed_behavior() {
+    use mztab_m_obo::OwnedOntology;
+
+    let text = "ontology: ms\ndata-version: releases/4.2.17\n\n\
+                [Term]\nid: MS:1\nname: root\n\
+                [Term]\nid: MS:2\nname: left\nis_a: MS:1\nsynonym: \"L-syn\" EXACT []\n\
+                [Term]\nid: MS:3\nname: right\nis_a: MS:1\nxref: value-type:xsd\\:int\n\
+                [Term]\nid: MS:4\nname: leaf\nis_a: MS:2\nis_a: MS:3\nis_a: EXT:1\nis_obsolete: true\n";
+    let borrowed = Ontology::parse(text);
+    let owned = OwnedOntology::parse(text);
+    assert_eq!(owned, borrowed.to_owned_ontology());
+    assert_eq!(owned.len(), 4);
+    assert!(!owned.is_empty());
+    assert_eq!(owned.data_version(), Some("releases/4.2.17"));
+    assert!(owned.covers("MS"));
+    assert!(!owned.covers("EXT"));
+    assert_eq!(owned.version("MS"), Some("releases/4.2.17"));
+    assert_eq!(owned.version("EXT"), None);
+    let covered = owned.cover("EXT");
+    assert!(covered.covers("EXT"));
+    assert!(covered.term("MS:4").is_some_and(|t| t.obsolete));
+    assert_eq!(covered.term("MS:3").and_then(|t| t.value_type), Some("int"));
+    assert!(covered.has_synonym("MS:2", "l-syn"));
+    assert!(!covered.has_synonym("MS:2", "nope"));
+    assert!(!covered.has_synonym("MS:999", "l-syn"));
+    assert!(covered.is_descendant("MS:4", "MS:1"));
+    assert!(covered.is_descendant("MS:4", "EXT:1"));
+    assert!(!covered.is_descendant("MS:4", "MS:4"));
+    assert!(!covered.is_descendant("MS:999", "MS:1"));
+
+    let rev = OwnedOntology::parse(
+        "ontology: ms\ndata-version: releases/4.2.17\n\n\
+         [Term]\nid: MS:4\nname: leaf\nis_a: MS:2\nis_a: MS:3\nis_a: EXT:1\nis_obsolete: true\n\
+         [Term]\nid: MS:3\nname: right\nis_a: MS:1\nxref: value-type:xsd\\:int\n\
+         [Term]\nid: MS:2\nname: left\nis_a: MS:1\nsynonym: \"L-syn\" EXACT []\n\
+         [Term]\nid: MS:1\nname: root\n",
+    );
+    assert_eq!(OwnedOntology::parse(text), rev);
+    assert_eq!(
+        OwnedOntology::parse(text).cover("A").cover("B"),
+        OwnedOntology::parse(text).cover("B").cover("A")
+    );
+    assert!(OwnedOntology::default().is_empty());
+}

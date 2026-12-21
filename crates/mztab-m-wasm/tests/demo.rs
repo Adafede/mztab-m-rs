@@ -110,3 +110,17 @@ fn validates_zero_charge_and_bare_spectra_ref() {
         "bare spectra_ref and signed charge round-trip"
     );
 }
+
+#[test]
+fn reusable_vocabularies_validate() {
+    let vocab = mztab_m_wasm::Vocabularies::new(vec![
+        "ontology: ms\n\n[Term]\nid: MS:1\nname: x\nsynonym: \"alt\" EXACT []\n".to_owned(),
+    ]);
+    assert_eq!(vocab.len(), 1);
+    assert!(!vocab.is_empty());
+    assert_eq!(vocab.term_count(), 1);
+    let ok = b"MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[MS, MS:1, alt, ]\n";
+    let bad = b"MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[MS, MS:999, nope, ]\n";
+    assert!(!vocab.validate(ok, None).contains("MZT-X005"));
+    assert!(vocab.validate(bad, None).contains("MZT-X004"));
+}

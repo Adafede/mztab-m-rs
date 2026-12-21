@@ -64,14 +64,26 @@ fn finding<'py>(py: Python<'py>, r: &Record) -> PyResult<Bound<'py, PyDict>> {
     Ok(d)
 }
 
+fn parse_settings(layer: &str, severities: Option<&Bound<'_, PyMapping>>) -> PyResult<Settings> {
+    let overrides: Vec<(String, String)> = match severities {
+        Some(map) => map.items()?.extract()?,
+        None => Vec::new(),
+    };
+    Settings::parse(
+        layer,
+        overrides.iter().map(|(c, l)| (c.as_str(), l.as_str())),
+    )
+    .map_err(|e| error(&e))
+}
+
 /// Validates a document and returns its findings, as dicts with `code`,
 /// `severity`, `layer`, `line`, `column`, `cell`, `location`, `summary`,
 /// `detail` and `spec`.
 ///
-/// `vocabularies` are OBO texts (such as the contents of `psi-ms.obo`) for
-/// the semantic layer; `layer` is the last layer to run (`"syntax"`,
-/// `"structure"` or `"semantic"`); `severities` maps codes to `"error"`,
-/// `"warning"`, `"info"` or `"off"`.
+/// `vocabularies` are OBO texts (such as the contents of `psi-ms.obo`) or a
+/// reusable [`Vocabularies`] object for the semantic layer; `layer` is the last
+/// layer to run (`"syntax"`, `"structure"` or `"semantic"`); `severities` maps
+/// codes to `"error"`, `"warning"`, `"info"` or `"off"`.
 #[pyfunction]
 #[pyo3(signature = (text, *, vocabularies = None, layer = "semantic", severities = None, format = None))]
 fn validate<'py>(
@@ -84,19 +96,66 @@ fn validate<'py>(
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
     let bytes = bytes(text)?;
     let format = self::format(format, &bytes)?;
-    let overrides: Vec<(String, String)> = match severities {
-        Some(map) => map.items()?.extract()?,
-        None => Vec::new(),
+    let settings = parse_settings(layer, severities)?;
+    let records = match vocabularies {
+        Some(v) => {
+            if let Ok(pre) = v.extract::<PyRef<'_, Vocabularies>>() {
+                let vocab = std::sync::Arc::clone(&pre.inner);
+                py.detach(|| mztab_m_api::check_with(&bytes, format, &vocab, &settings))
+            } else {
+                let obos = obo_texts(Some(v))?;
+                let obo: Vec<&str> = obos.iter().map(String::as_str).collect();
+                py.detach(|| mztab_m_api::check(&bytes, format, &obo, &settings))
+            }
+        }
+        None => py.detach(|| mztab_m_api::check(&bytes, format, &[], &settings)),
     };
-    let settings = Settings::parse(
-        layer,
-        overrides.iter().map(|(c, l)| (c.as_str(), l.as_str())),
-    )
-    .map_err(|e| error(&e))?;
-    let obos = obo_texts(vocabularies)?;
-    let obo: Vec<&str> = obos.iter().map(String::as_str).collect();
-    let records = py.detach(|| mztab_m_api::check(&bytes, format, &obo, &settings));
     records.iter().map(|r| finding(py, r)).collect()
+}
+
+/// Pre-parsed OBO 1.4 vocabularies reusable across multiple `validate` calls.
+#[pyclass(frozen)]
+struct Vocabularies {
+    inner: std::sync::Arc<mztab_m_api::Vocabularies>,
+}
+
+#[pymethods]
+impl Vocabularies {
+    #[new]
+    fn new(py: Python<'_>, vocabularies: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let obos = obo_texts(Some(vocabularies))?;
+        let inner = py.detach(|| {
+            let refs: Vec<&str> = obos.iter().map(String::as_str).collect();
+            std::sync::Arc::new(mztab_m_api::Vocabularies::parse(&refs))
+        });
+        Ok(Self { inner })
+    }
+
+    fn __len__(&self) -> usize {
+        self.inner.len()
+    }
+
+    #[getter]
+    fn term_count(&self) -> usize {
+        self.inner.term_count()
+    }
+
+    #[pyo3(signature = (text, *, layer = "semantic", severities = None, format = None))]
+    fn validate<'py>(
+        &self,
+        py: Python<'py>,
+        text: &Bound<'py, PyAny>,
+        layer: &str,
+        severities: Option<&Bound<'py, PyMapping>>,
+        format: Option<&str>,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let bytes = bytes(text)?;
+        let format = self::format(format, &bytes)?;
+        let settings = parse_settings(layer, severities)?;
+        let vocab = std::sync::Arc::clone(&self.inner);
+        let records = py.detach(|| mztab_m_api::check_with(&bytes, format, &vocab, &settings));
+        records.iter().map(|r| finding(py, r)).collect()
+    }
 }
 
 /// Converts a document to `"tsv"` or `"json"`. With `lossy`, what the
@@ -178,6 +237,7 @@ fn vocabulary_size(py: Python<'_>, text: &str) -> usize {
 #[pymodule]
 #[pyo3(name = "_native")]
 fn native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<Vocabularies>()?;
     m.add_function(wrap_pyfunction!(validate, m)?)?;
     m.add_function(wrap_pyfunction!(convert, m)?)?;
     m.add_function(wrap_pyfunction!(canonical, m)?)?;

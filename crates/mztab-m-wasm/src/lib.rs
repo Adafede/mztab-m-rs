@@ -44,3 +44,60 @@ pub fn convert(
         .and_then(|to| mztab_m_api::convert(input, from, to, lossy))
         .map_err(|e| e.to_string())
 }
+
+/// Pre-parsed OBO 1.4 vocabularies reusable across multiple `validate` calls.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct Vocabularies(mztab_m_api::Vocabularies);
+
+#[wasm_bindgen]
+impl Vocabularies {
+    /// Parses OBO 1.4 vocabulary texts once for repeated validation.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes JS string arrays by value"
+    )]
+    pub fn new(obos: Vec<String>) -> Self {
+        let refs: Vec<&str> = obos.iter().map(String::as_str).collect();
+        Self(mztab_m_api::Vocabularies::parse(&refs))
+    }
+
+    /// Number of vocabularies held.
+    #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "`#[wasm_bindgen]` rejects `const fn`"
+    )]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether no vocabularies are held.
+    #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "`#[wasm_bindgen]` rejects `const fn`"
+    )]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Total number of unique terms across all held vocabularies.
+    #[must_use]
+    pub fn term_count(&self) -> usize {
+        self.0.term_count()
+    }
+
+    /// Validates `input` against these pre-parsed vocabularies, returning JSON findings.
+    #[must_use]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes Option<String> by value"
+    )]
+    pub fn validate(&self, input: &[u8], name: Option<String>) -> String {
+        let format = Format::sniff(name.as_deref().unwrap_or_default(), input);
+        mztab_m_api::validate_json_with(input, format, &self.0, &Settings::default())
+    }
+}
