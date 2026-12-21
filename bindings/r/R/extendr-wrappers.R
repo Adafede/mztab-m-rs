@@ -19,4 +19,10 @@ mztabm_inspect <- function(text, format) unwrap(.Call(wrap__mztabm_inspect, text
 mztabm_codes <- function() .Call(wrap__mztabm_codes)
 mztabm_spec_commit <- function() .Call(wrap__mztabm_spec_commit)
 mztabm_spec_version <- function() .Call(wrap__mztabm_spec_version)
+mztabm_vocabularies <- function(vocabularies) {
+  unwrap(.Call(wrap__mztabm_vocabularies, vocabularies))
+}
+mztabm_vocabularies_len <- function(vocabularies) {
+  unwrap(.Call(wrap__mztabm_vocabularies_len, vocabularies))
+}
 mztabm_vocabulary_size <- function(text) unwrap(.Call(wrap__mztabm_vocabulary_size, text))

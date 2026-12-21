@@ -247,3 +247,34 @@ test_that("charge zero, signed charge, and bare ms_run spectra_ref behave consis
   expect_false("MZT-T038" %in% validate(valid_doc)$code)
   expect_equal(convert(convert(valid_doc, "json"), "tsv"), valid_doc)
 })
+
+test_that("reusable vocabularies match one-shot validation and honor exact synonyms", {
+  empty <- vocabularies()
+  expect_s3_class(empty, "mztabm_vocabularies")
+  expect_equal(length(empty), 0L)
+  expect_equal(vocabulary_size(empty), 0L)
+
+  obo <- 'ontology: ms\n\n[Term]\nid: MS:1\nname: x\nsynonym: "alt" EXACT []\n'
+  vocab <- vocabularies(obo)
+  expect_s3_class(vocab, "mztabm_vocabularies")
+  expect_equal(length(vocab), 1L)
+  expect_equal(vocabulary_size(vocab), 1L)
+  expect_output(expect_identical(print(vocab), vocab), "<mztabm_vocabularies: 1 vocabularies, 1 terms>")
+
+  ok_doc <- "MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[MS, MS:1, alt, ]\n"
+  bad_doc <- "MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[MS, MS:999, nope, ]\n"
+  expect_false("MZT-X005" %in% validate(ok_doc, vocabularies = vocab)$code)
+  expect_identical(
+    validate(bad_doc, vocabularies = vocab),
+    validate(bad_doc, vocabularies = obo)
+  )
+  expect_true("MZT-X004" %in% validate(bad_doc, vocabularies = vocab)$code)
+
+  two <- vocabularies(c(obo, "ontology: uo\n\n[Term]\nid: UO:1\nname: u\n"))
+  expect_equal(length(two), 2L)
+  expect_equal(vocabulary_size(two), 2L)
+
+  expect_error(vocabularies(NA_character_), "without NA")
+  expect_error(vocabularies(123), "character vector")
+  expect_error(validate(ok_doc, vocabularies = list()), "mztabm_vocabularies")
+})

@@ -8,7 +8,7 @@
 )]
 
 use extendr_api::prelude::*;
-use mztab_m_api::{Fact, Format, Settings};
+use mztab_m_api::{Fact, Format, Settings, Vocabularies};
 
 /// A result; the R wrapper turns its error into an R error.
 type Result<T> = std::result::Result<T, Error>;
@@ -38,6 +38,22 @@ fn extract_bytes(text: &Robj) -> Result<&[u8]> {
     Err(Error::Other(
         "`text` must be one non-NA character string or a raw vector".to_owned(),
     ))
+}
+
+fn extract_strings<'a>(strings: &'a Strings, name: &str) -> Result<Vec<&'a str>> {
+    let mut out = Vec::with_capacity(strings.len());
+    for entry in strings.iter() {
+        if entry.is_na() {
+            return Err(Error::Other(format!("`{name}` must not contain NA")));
+        }
+        out.push(entry.as_ref());
+    }
+    Ok(out)
+}
+
+fn vocab_ref(robj: &Robj) -> Result<&ExternalPtr<Vocabularies>> {
+    <&ExternalPtr<Vocabularies>>::try_from(robj)
+        .map_err(|_| Error::Other("expected an `mztabm_vocabularies` object".to_owned()))
 }
 
 /// The format: `"tsv"`, `"json"`, or `NULL` to detect it from the bytes.
@@ -96,11 +112,28 @@ fn integers(values: impl Iterator<Item = Option<u32>>) -> Robj {
     }
 }
 
+/// Parses OBO 1.4 vocabulary texts into a reusable external pointer.
+#[extendr]
+fn mztabm_vocabularies(vocabularies: Strings) -> List {
+    outcome(build_vocabularies(&vocabularies))
+}
+
+fn build_vocabularies(vocabularies: &Strings) -> Result<ExternalPtr<Vocabularies>> {
+    let obo = extract_strings(vocabularies, "vocabularies")?;
+    Ok(ExternalPtr::new(Vocabularies::parse(&obo)))
+}
+
+/// Number of OBO documents held by an `mztabm_vocabularies` object.
+#[extendr]
+fn mztabm_vocabularies_len(vocabularies: Robj) -> List {
+    outcome(vocab_ref(&vocabularies).and_then(|v| count_robj(v.try_addr()?.len())))
+}
+
 /// Findings of `text`, as named columns.
 #[extendr]
 fn mztabm_validate(
     text: Robj,
-    vocabularies: Strings,
+    vocabularies: Robj,
     layer: &str,
     severity_codes: Strings,
     severity_levels: Strings,
@@ -118,7 +151,7 @@ fn mztabm_validate(
 
 fn validate(
     text: &Robj,
-    vocabularies: &Strings,
+    vocabularies: &Robj,
     layer: &str,
     severity_codes: &Strings,
     severity_levels: &Strings,
@@ -142,16 +175,16 @@ fn validate(
             .set_code(code.as_ref(), level.as_ref())
             .map_err(api_err)?;
     }
-    let mut obo = Vec::with_capacity(vocabularies.len());
-    for entry in vocabularies.iter() {
-        if entry.is_na() {
-            return Err(Error::Other(
-                "`vocabularies` must not contain NA".to_owned(),
-            ));
-        }
-        obo.push(entry.as_ref());
-    }
-    let records = mztab_m_api::check(bytes, format, &obo, &settings);
+    let records = if let Ok(vocab) = <&ExternalPtr<Vocabularies>>::try_from(vocabularies) {
+        mztab_m_api::check_with(bytes, format, vocab.try_addr()?, &settings)
+    } else if let Ok(strings) = Strings::try_from(vocabularies.clone()) {
+        let obo = extract_strings(&strings, "vocabularies")?;
+        mztab_m_api::check(bytes, format, &obo, &settings)
+    } else {
+        return Err(Error::Other(
+            "`vocabularies` must be a character vector without NA or an `mztabm_vocabularies` object".to_owned(),
+        ));
+    };
     let column = |f: fn(&mztab_m_api::Record) -> Option<&str>| text_column(&records, f);
     Ok(list!(
         code = column(|r| Some(r.code)),
@@ -249,16 +282,20 @@ fn mztabm_spec_version() -> &'static str {
     mztab_m_api::SPEC_VERSION
 }
 
-/// Number of unique terms parsed from OBO 1.4 `text`.
+/// Number of unique terms parsed from OBO 1.4 `text` or held in `mztabm_vocabularies`.
 #[extendr]
 fn mztabm_vocabulary_size(text: Robj) -> List {
     outcome(vocabulary_size(&text))
 }
 
 fn vocabulary_size(text: &Robj) -> Result<Robj> {
+    if let Ok(vocab) = <&ExternalPtr<Vocabularies>>::try_from(text) {
+        return count_robj(vocab.try_addr()?.term_count());
+    }
     let Some(s) = text.as_str() else {
         return Err(Error::Other(
-            "`text` must be one non-NA character string".to_owned(),
+            "`text` must be one non-NA character string or an `mztabm_vocabularies` object"
+                .to_owned(),
         ));
     };
     count_robj(mztab_m_api::vocabulary_size(s))
@@ -273,5 +310,7 @@ extendr_module! {
     fn mztabm_codes;
     fn mztabm_spec_commit;
     fn mztabm_spec_version;
+    fn mztabm_vocabularies;
+    fn mztabm_vocabularies_len;
     fn mztabm_vocabulary_size;
 }

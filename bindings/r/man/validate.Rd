@@ -15,8 +15,8 @@ validate(
 \arguments{
 \item{text}{The document (TSV or JSON) as one string or a raw vector.}
 
-\item{vocabularies}{OBO texts (such as the contents of \code{psi-ms.obo}) for
-the semantic layer.}
+\item{vocabularies}{OBO texts (such as the contents of \code{psi-ms.obo}) or a
+pre-parsed object from \code{\link{vocabularies}} for the semantic layer.}
 
 \item{layer}{The last layer to run: \code{"syntax"}, \code{"structure"} or
 \code{"semantic"}.}

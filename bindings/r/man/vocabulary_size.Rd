@@ -7,11 +7,13 @@
 vocabulary_size(text)
 }
 \arguments{
-\item{text}{OBO 1.4 text as one non-NA string.}
+\item{text}{OBO 1.4 text as one non-NA string, or a pre-parsed
+\code{\link{vocabularies}} object.}
 }
 \value{
-The number of unique terms parsed from \code{text}.
+The number of unique terms parsed from \code{text} or held in the
+\code{\link{vocabularies}} object.
 }
 \description{
-Count terms in an OBO 1.4 vocabulary
+Count terms in an OBO 1.4 vocabulary or \code{\link{vocabularies}} object
 }

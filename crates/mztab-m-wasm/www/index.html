@@ -119,12 +119,12 @@
 </main>
 
 <script type="module">
-  import init, { validate, convert } from "./pkg/mztab_m_wasm.js";
+  import init, { Vocabularies, convert } from "./pkg/mztab_m_wasm.js";
 
   const $ = (id) => document.getElementById(id);
   const INITIAL_LIMIT = 500;
   const oboDecoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = null, name = "", obos = [], pendingRows = [];
+  let bytes = null, name = "", vocab = null, pendingRows = [];
   let docLoadId = 0, oboLoadId = 0;
 
   function where(location) {
@@ -177,7 +177,7 @@
   }
 
   function show(nextBytes = bytes, nextName = name) {
-    const findings = JSON.parse(validate(nextBytes, obos, nextName));
+    const findings = JSON.parse(vocab.validate(nextBytes, nextName));
     bytes = nextBytes;
     name = nextName;
     $("findings").replaceChildren();
@@ -247,6 +247,7 @@
 
   try {
     await init();
+    vocab = new Vocabularies([]);
     $("status").textContent = "Ready.";
     $("try-example").disabled = false;
     $("obo").disabled = false;
@@ -287,9 +288,11 @@
           files.map(async (f) => oboDecoder.decode(await f.arrayBuffer()))
         );
         if (id !== oboLoadId) return;
-        obos = loaded;
+        const nextVocab = new Vocabularies(loaded);
+        if (vocab) vocab.free();
+        vocab = nextVocab;
         const unit = files.length === 1 ? "file" : "files";
-        $("status").textContent = `${files.length} vocabulary ${unit} loaded.`;
+        $("status").textContent = `${files.length} vocabulary ${unit} loaded (${vocab.term_count()} terms).`;
         if (bytes) show();
       } catch (reason) {
         if (id !== oboLoadId) return;

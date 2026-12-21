@@ -27,8 +27,8 @@ check_format <- function(format) {
 #' Validate an mzTab-M document
 #'
 #' @param text The document (TSV or JSON) as one string or a raw vector.
-#' @param vocabularies OBO texts (such as the contents of `psi-ms.obo`) for
-#'   the semantic layer.
+#' @param vocabularies OBO texts (such as the contents of `psi-ms.obo`) or a
+#'   pre-parsed object from [vocabularies()] for the semantic layer.
 #' @param layer The last layer to run: `"syntax"`, `"structure"` or
 #'   `"semantic"`.
 #' @param severities Named character vector: code to `"error"`,
@@ -39,10 +39,12 @@ check_format <- function(format) {
 #' @export
 validate <- function(text, vocabularies = character(), layer = "semantic",
                      severities = character(), format = NULL) {
-  if (!is.character(vocabularies) || anyNA(vocabularies)) {
-    stop("`vocabularies` must be a character vector without NA", call. = FALSE)
+  if (!inherits(vocabularies, "mztabm_vocabularies")) {
+    if (!is.character(vocabularies) || anyNA(vocabularies)) {
+      stop("`vocabularies` must be a character vector without NA or an `mztabm_vocabularies` object", call. = FALSE)
+    }
+    vocabularies <- enc2utf8(vocabularies)
   }
-  vocabularies <- enc2utf8(vocabularies)
   layer <- check_scalar_string(layer, "layer")
   if (!is.character(severities) || anyNA(severities)) {
     stop("`severities` must be a named character vector without NA", call. = FALSE)
@@ -119,11 +121,44 @@ spec_commit <- function() mztabm_spec_commit()
 #' @export
 spec_version <- function() mztabm_spec_version()
 
-#' Count terms in an OBO 1.4 vocabulary
+#' Pre-parse OBO 1.4 vocabularies for repeated validation
 #'
-#' @param text OBO 1.4 text as one non-NA string.
-#' @return The number of unique terms parsed from `text`.
+#' @param text OBO 1.4 texts (such as the contents of `psi-ms.obo`) as a
+#'   character vector without `NA`.
+#' @return An `mztabm_vocabularies` object reusable in [validate()] and
+#'   [vocabulary_size()].
+#' @export
+vocabularies <- function(text = character()) {
+  if (!is.character(text) || anyNA(text)) {
+    stop("`text` must be a character vector without NA", call. = FALSE)
+  }
+  structure(mztabm_vocabularies(enc2utf8(text)), class = "mztabm_vocabularies")
+}
+
+#' @export
+length.mztabm_vocabularies <- function(x) {
+  mztabm_vocabularies_len(x)
+}
+
+#' @export
+print.mztabm_vocabularies <- function(x, ...) {
+  cat(sprintf(
+    "<mztabm_vocabularies: %s vocabularies, %s terms>\n",
+    length(x), vocabulary_size(x)
+  ))
+  invisible(x)
+}
+
+#' Count terms in an OBO 1.4 vocabulary or [vocabularies()] object
+#'
+#' @param text OBO 1.4 text as one non-NA string, or a pre-parsed
+#'   [vocabularies()] object.
+#' @return The number of unique terms parsed from `text` or held in the
+#'   [vocabularies()] object.
 #' @export
 vocabulary_size <- function(text) {
+  if (inherits(text, "mztabm_vocabularies")) {
+    return(mztabm_vocabulary_size(text))
+  }
   mztabm_vocabulary_size(check_scalar_string(text, "text"))
 }
