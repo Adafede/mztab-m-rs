@@ -10,8 +10,8 @@ use core::num::NonZeroU32;
 use super::number::{parse_positive_int, plain_int};
 use super::param::read_param;
 use super::{
-    LazyPath, ReadCx, has_bad_tsv_chars, items, push_shape, single_item_is_unwritable, type_into,
-    unknown_keys,
+    LazyPath, ReadCx, has_bad_tsv_chars, items, push_shape, single_item_is_unwritable,
+    type_borrowed, type_cow, type_into, unknown_keys,
 };
 use crate::diag::code::Code;
 use crate::diag::finding::{Detail, Finding};
@@ -24,7 +24,6 @@ use crate::model::List;
 use crate::model::colunit::ColUnit;
 use crate::model::meta_value::{InsertError, MtdValue};
 use crate::model::metadata::Metadata;
-use crate::owned::IntoOwned as _;
 use crate::param::Param;
 use crate::tsv::mtd::mtd_value;
 use crate::tsv::splitter::Splitter;
@@ -38,7 +37,7 @@ pub(super) fn insert_mtd_string(
     key: MtdKey,
     text: &str,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'_>,
     cx: &mut ReadCx,
 ) {
     if has_bad_tsv_chars(text, true) {
@@ -49,12 +48,29 @@ pub(super) fn insert_mtd_string(
     insert_mtd(key, val, at, meta, cx);
 }
 
-/// Inserts a decoded metadata value, reporting duplicate keys at `at`.
-pub(super) fn insert_mtd(
+fn insert_mtd_borrowed<'a>(
     key: MtdKey,
-    val: MtdValue<'static>,
+    text: &'a str,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
+    cx: &mut ReadCx,
+) {
+    if has_bad_tsv_chars(text, true) {
+        cx.report(Code::JsonText, at, Detail::None);
+        return;
+    }
+    let val = type_borrowed(text, LazyPath::Exact(at), &mut cx.findings, |tcx, raw| {
+        mtd_value(tcx, key.kind(), raw)
+    });
+    insert_mtd(key, val, at, meta, cx);
+}
+
+/// Inserts a decoded metadata value, reporting duplicate keys at `at`.
+pub(super) fn insert_mtd<'a>(
+    key: MtdKey,
+    val: MtdValue<'a>,
+    at: &Path,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
     if meta.insert(key, val) == Err(InsertError::Occupied) {
@@ -63,17 +79,18 @@ pub(super) fn insert_mtd(
 }
 
 /// Decodes a JSON metadata value directly into `meta` at `key`.
-pub(super) fn read_meta_field(
-    node: &Value<'_>,
+pub(super) fn read_meta_field<'a>(
+    node: &Value<'a>,
     shape: Shape,
     key: MtdKey,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
     match (node, shape) {
         (Value::Null, _) => {}
-        (Value::String(s), _) => insert_mtd_string(key, s, at, meta, cx),
+        (Value::String(Cow::Borrowed(s)), _) => insert_mtd_borrowed(key, s, at, meta, cx),
+        (Value::String(Cow::Owned(s)), _) => insert_mtd_string(key, s, at, meta, cx),
         (Value::Number(n), Shape::Ref(kind)) => {
             let val = match kind {
                 RefKind::Instrument => parse_positive_int(n)
@@ -125,16 +142,16 @@ const fn expected_shape(shape: Shape) -> &'static str {
     }
 }
 
-enum ParamItem<'a> {
+enum ParamItem<'n, 'a> {
     Null,
-    Obj(Param<'static>),
-    Str(&'a str),
+    Obj(Param<'a>),
+    Str(&'n Cow<'a, str>),
 }
 
-fn collect_meta_params<'a>(
-    raw_items: &[(u32, &'a Value<'a>, Path)],
+fn collect_meta_params<'n, 'a>(
+    raw_items: &[(u32, &'n Value<'a>, Path)],
     cx: &mut ReadCx,
-) -> Option<(Vec<ParamItem<'a>>, bool)> {
+) -> Option<(Vec<ParamItem<'n, 'a>>, bool)> {
     let single = raw_items.len() == 1;
     let last = raw_items.len() - 1;
     let mut splitter = Splitter::new(true);
@@ -157,7 +174,7 @@ fn collect_meta_params<'a>(
                 if s.bytes().any(|b| splitter.step(b)) || !splitter.at_rest() {
                     needs_tsv_join = true;
                 }
-                collected.push(ParamItem::Str(s.as_ref()));
+                collected.push(ParamItem::Str(s));
             }
             Value::Object(_) => {
                 if let Some(p) = read_param(item, LazyPath::Exact(here), &mut cx.findings) {
@@ -175,7 +192,7 @@ fn collect_meta_params<'a>(
     (!aborted).then_some((collected, needs_tsv_join))
 }
 
-fn join_meta_params(collected: Vec<ParamItem<'_>>) -> String {
+fn join_meta_params(collected: Vec<ParamItem<'_, '_>>) -> String {
     let mut joined = String::new();
     for (i, item) in collected.into_iter().enumerate() {
         if i > 0 {
@@ -183,7 +200,7 @@ fn join_meta_params(collected: Vec<ParamItem<'_>>) -> String {
         }
         match item {
             ParamItem::Null => joined.push_str(NULL),
-            ParamItem::Str(s) => joined.push_str(s),
+            ParamItem::Str(s) => joined.push_str(s.as_ref()),
             ParamItem::Obj(p) => {
                 let _ = write!(joined, "{p}").ok();
             }
@@ -192,11 +209,11 @@ fn join_meta_params(collected: Vec<ParamItem<'_>>) -> String {
     joined
 }
 
-fn read_meta_params(
-    node: &Value<'_>,
+fn read_meta_params<'a>(
+    node: &Value<'a>,
     key: MtdKey,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
     let raw_items = items(node, at, cx);
@@ -218,17 +235,19 @@ fn read_meta_params(
         .map(|(item, (_, _, here))| match item {
             ParamItem::Null => Cell::Null,
             ParamItem::Obj(p) => Cell::Value(p),
-            ParamItem::Str(s) => cx.type_cell(s, here, typing::param),
+            ParamItem::Str(s) => {
+                type_cow!(s, LazyPath::Exact(here), &mut cx.findings, typing::param)
+            }
         })
         .collect();
     insert_mtd(key, MtdValue::ParamList(Cell::Value(out)), at, meta, cx);
 }
 
-enum RefItem<'a> {
+enum RefItem<'n, 'a> {
     Null,
     Id(NonZeroU32),
     BadNum(String),
-    Str(&'a str),
+    Str(&'n Cow<'a, str>),
 }
 
 enum MetaScanItem {
@@ -292,12 +311,12 @@ fn scan_meta_array<'n, 'a>(
     !aborted
 }
 
-fn read_meta_refs(
-    node: &Value<'_>,
+fn read_meta_refs<'a>(
+    node: &Value<'a>,
     kind: RefsKind,
     key: MtdKey,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
     let element = kind.element();
@@ -306,7 +325,7 @@ fn read_meta_refs(
     if !scan_meta_array(&raw_items, cx, &mut |item, here, findings| {
         match item {
             Value::Null => parsed.push(RefItem::Null),
-            Value::String(s) => parsed.push(RefItem::Str(s.as_ref())),
+            Value::String(s) => parsed.push(RefItem::Str(s)),
             Value::Number(n) => parsed.push(parse_positive_int(n).map_or_else(
                 || {
                     RefItem::BadNum(format!(
@@ -356,12 +375,12 @@ fn read_meta_refs(
     insert_mtd(key, val, at, meta, cx);
 }
 
-fn build_ref_cells<I: From<NonZeroU32> + ElementId + crate::owned::IntoOwned<Owned = I>>(
-    parsed: &[RefItem<'_>],
-    raw_items: &[(u32, &Value<'_>, Path)],
+fn build_ref_cells<'a, I: From<NonZeroU32> + ElementId + crate::owned::IntoOwned<Owned = I>>(
+    parsed: &[RefItem<'_, 'a>],
+    raw_items: &[(u32, &Value<'a>, Path)],
     expected: &'static str,
     findings: &mut Vec<Finding>,
-) -> List<'static, I> {
+) -> List<'a, I> {
     let mut out = Vec::with_capacity(parsed.len());
     for (item, (_, _, here)) in parsed.iter().zip(raw_items) {
         let cell = match item {
@@ -370,7 +389,7 @@ fn build_ref_cells<I: From<NonZeroU32> + ElementId + crate::owned::IntoOwned<Own
             RefItem::BadNum(s) => type_into(s, LazyPath::Exact(here), findings, |tcx, raw| {
                 typing::reference::<I>(tcx, raw, expected)
             }),
-            RefItem::Str(s) => type_into(s, LazyPath::Exact(here), findings, |tcx, raw| {
+            RefItem::Str(s) => type_cow!(*s, LazyPath::Exact(here), findings, |tcx, raw| {
                 typing::reference::<I>(tcx, raw, expected)
             }),
         };
@@ -379,24 +398,24 @@ fn build_ref_cells<I: From<NonZeroU32> + ElementId + crate::owned::IntoOwned<Own
     out
 }
 
-fn read_meta_publications(
-    node: &Value<'_>,
+fn read_meta_publications<'a>(
+    node: &Value<'a>,
     key: MtdKey,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
-    enum PubRaw<'a> {
+    enum PubRaw<'n, 'a> {
         Null,
-        Str(&'a str),
-        Pair(&'a str, &'a str),
+        Str(&'n Cow<'a, str>),
+        Pair(&'n str, &'n str),
     }
     let raw_items = items(node, at, cx);
     let mut parsed = Vec::with_capacity(raw_items.len());
     if !scan_meta_array(&raw_items, cx, &mut |item, here, findings| {
         match item {
             Value::Null => parsed.push(PubRaw::Null),
-            Value::String(s) => parsed.push(PubRaw::Str(s.as_ref())),
+            Value::String(s) => parsed.push(PubRaw::Str(s)),
             Value::Object(members) => {
                 unknown_keys(
                     members,
@@ -431,30 +450,33 @@ fn read_meta_publications(
     let list = parsed
         .into_iter()
         .zip(&raw_items)
-        .map(|(item, (_, _, here))| {
-            let s: Cow<'_, str> = match item {
-                PubRaw::Null => return Cell::Null,
-                PubRaw::Str(s) => Cow::Borrowed(s),
-                PubRaw::Pair(kind, acc) => Cow::Owned(format!("{kind}:{acc}")),
-            };
-            type_into(&s, LazyPath::Exact(here), &mut cx.findings, |tcx, raw| {
+        .map(|(item, (_, _, here))| match item {
+            PubRaw::Null => Cell::Null,
+            PubRaw::Str(s) => type_cow!(s, LazyPath::Exact(here), &mut cx.findings, |tcx, raw| {
                 typing::publication_item(tcx, raw)
-            })
+            }),
+            PubRaw::Pair(kind, acc) => {
+                let s = format!("{kind}:{acc}");
+                type_into(&s, LazyPath::Exact(here), &mut cx.findings, |tcx, raw| {
+                    typing::publication_item(tcx, raw)
+                })
+            }
         })
         .collect();
     insert_mtd(key, MtdValue::Publication(Cell::Value(list)), at, meta, cx);
 }
 
 /// Decodes a `colunit-*` JSON item (string or `{"column_name": ..., "param": ...}`) into `meta`.
-pub(super) fn read_colunit_item(
+pub(super) fn read_colunit_item<'a>(
     key: MtdKey,
-    unit: &Value<'_>,
+    unit: &Value<'a>,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
     match unit {
-        Value::String(s) => insert_mtd_string(key, s, at, meta, cx),
+        Value::String(Cow::Borrowed(s)) => insert_mtd_borrowed(key, s, at, meta, cx),
+        Value::String(Cow::Owned(s)) => insert_mtd_string(key, s, at, meta, cx),
         Value::Object(members) => read_colunit_object(key, unit, members, at, meta, cx),
         _ => cx.report(
             Code::JsonShape,
@@ -464,12 +486,12 @@ pub(super) fn read_colunit_item(
     }
 }
 
-fn read_colunit_object(
+fn read_colunit_object<'a>(
     key: MtdKey,
-    unit: &Value<'_>,
-    members: &[(Cow<'_, str>, Value<'_>)],
+    unit: &Value<'a>,
+    members: &[(Cow<'a, str>, Value<'a>)],
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
     unknown_keys(
@@ -478,7 +500,7 @@ fn read_colunit_object(
         LazyPath::Exact(at),
         &mut cx.findings,
     );
-    let Some(Value::String(col_s)) = unit.get("column_name") else {
+    let Some(Value::String(col_cow)) = unit.get("column_name") else {
         cx.report(
             Code::JsonShape,
             at,
@@ -486,7 +508,7 @@ fn read_colunit_object(
         );
         return;
     };
-    let col_s = col_s.as_ref();
+    let col_s = col_cow.as_ref();
     let param_at = at.clone().key("param");
     let Some(param_node) = unit.get("param") else {
         cx.report(Code::JsonShape, &param_at, Detail::Expected("a parameter"));
@@ -505,29 +527,34 @@ fn read_colunit_object(
     }
     let trimmed = col_s.trim_matches(' ');
     if trimmed.len() == col_s.len()
-        && let Ok(column) = Text::new(col_s)
+        && let Ok(column) = match col_cow {
+            Cow::Borrowed(s) => Text::new(s),
+            Cow::Owned(s) => Text::owned(s.clone()),
+        }
     {
-        let unit_val = ColUnit {
-            column: column.into_owned(),
-            param,
-        };
+        let unit_val = ColUnit { column, param };
         insert_mtd(key, MtdValue::ColUnit(Cell::Value(unit_val)), at, meta, cx);
         return;
     }
-    let col_cell = cx.type_cell(col_s, at, |tcx, raw| {
-        let cell = typing::typed(tcx, raw, typing::Spaces::Trim, Text::new, |t| {
-            (Code::TextCell, t.offset(), Detail::Text(t))
-        });
-        if matches!(cell, Cell::Null) {
-            tcx.report(
-                Code::TextCell,
-                raw.offset,
-                raw.number,
-                Detail::Text(crate::value::text::TextError::NullLiteral),
-            );
+    let col_cell = type_cow!(
+        col_cow,
+        LazyPath::Exact(at),
+        &mut cx.findings,
+        |tcx, raw| {
+            let cell = typing::typed(tcx, raw, typing::Spaces::Trim, Text::new, |t| {
+                (Code::TextCell, t.offset(), Detail::Text(t))
+            });
+            if matches!(cell, Cell::Null) {
+                tcx.report(
+                    Code::TextCell,
+                    raw.offset,
+                    raw.number,
+                    Detail::Text(crate::value::text::TextError::NullLiteral),
+                );
+            }
+            cell
         }
-        cell
-    });
+    );
     let cell = match col_cell {
         Cell::Value(column) => Cell::Value(ColUnit { column, param }),
         Cell::Null | Cell::Invalid(_) => Cell::Invalid(Raw::owned(format!("{col_s}={param}"))),

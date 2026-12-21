@@ -36,17 +36,18 @@ pub(super) struct RowLayout<'r> {
 }
 
 /// Reusable per-row scratch buffers hoisted across all rows in a table.
+/// Stores indices into each row's `members`/`opts` slices so it carries no lifetime.
 #[derive(Default)]
-pub(super) struct RowScratch<'a> {
-    stable: [Option<&'a Value<'a>>; MAX_STABLE],
-    arrays: [Option<&'a [Value<'a>]>; MAX_ARRAYS],
-    opt_entries: Vec<(&'a str, u32, &'a Value<'a>)>,
-    opt_idents: Vec<&'a str>,
-    seen_unknown: Vec<&'a str>,
+pub(super) struct RowScratch {
+    stable: [Option<usize>; MAX_STABLE],
+    arrays: [Option<usize>; MAX_ARRAYS],
+    opt_entries: Vec<usize>,
+    opt_idents: Vec<usize>,
+    seen_unknown: Vec<usize>,
     row_findings: Vec<Finding>,
 }
 
-impl RowScratch<'_> {
+impl RowScratch {
     fn reset(&mut self) {
         self.stable = [None; MAX_STABLE];
         self.arrays = [None; MAX_ARRAYS];
@@ -59,12 +60,12 @@ impl RowScratch<'_> {
 
 pub(super) fn fill_table_row<'a>(
     layout: &RowLayout<'_>,
-    row_node: &'a Value<'a>,
+    row_node: Value<'a>,
     table_at: &Path,
     row_idx: u32,
     cx: &mut ReadCx,
-    scratch: &mut RowScratch<'a>,
-    builder: &mut dyn RowBuilder,
+    scratch: &mut RowScratch,
+    builder: &mut dyn RowBuilder<'a>,
 ) -> bool {
     let Value::Object(members) = row_node else {
         cx.report_lazy(
@@ -75,13 +76,30 @@ pub(super) fn fill_table_row<'a>(
         return false;
     };
     scratch.reset();
-    let opt_value = scan_row_members(layout.schema, members, table_at, row_idx, cx, scratch);
-    if layout.has_opt_field
-        && let Some(Value::Array(opts)) = opt_value
-    {
+    let opt_member = scan_row_members(layout.schema, &members, table_at, row_idx, cx, scratch);
+    let opts: &[Value<'a>] = if layout.has_opt_field {
+        opt_member
+            .and_then(|idx| members.get(idx))
+            .and_then(|(_, v)| match v {
+                Value::Array(arr) => Some(arr.as_slice()),
+                _ => None,
+            })
+            .unwrap_or(&[])
+    } else {
+        &[]
+    };
+    if !opts.is_empty() {
         index_row_opts(opts, &mut scratch.opt_entries);
     }
-    if let Some(bad_at) = fill_row_cells(layout.kinds, table_at, row_idx, scratch, builder) {
+    if let Some(bad_at) = fill_row_cells(
+        layout.kinds,
+        &members,
+        opts,
+        table_at,
+        row_idx,
+        scratch,
+        builder,
+    ) {
         cx.report_lazy(Code::JsonText, bad_at, Detail::None);
         return false;
     }
@@ -103,17 +121,17 @@ fn check_row_prefix(
     }
 }
 
-fn scan_row_members<'a>(
+fn scan_row_members(
     schema: &RowSchema,
-    members: &'a [(Cow<'a, str>, Value<'a>)],
+    members: &[(Cow<'_, str>, Value<'_>)],
     table_at: &Path,
     row_idx: u32,
     cx: &mut ReadCx,
-    scratch: &mut RowScratch<'a>,
-) -> Option<&'a Value<'a>> {
+    scratch: &mut RowScratch,
+) -> Option<usize> {
     let mut seen_known = 0_u32;
-    let mut opt_value = None;
-    for (key, value) in members {
+    let mut opt_member = None;
+    for (member_idx, (key, value)) in members.iter().enumerate() {
         let k = key.as_ref();
         match row_key(schema, k) {
             Some(Key::Stable(idx)) => {
@@ -124,7 +142,7 @@ fn scan_row_members<'a>(
                 }
                 seen_known |= bit;
                 if let Some(slot) = scratch.stable.get_mut(idx) {
-                    *slot = Some(value);
+                    *slot = Some(member_idx);
                 }
             }
             Some(Key::Array(idx, arr)) => {
@@ -135,10 +153,10 @@ fn scan_row_members<'a>(
                 }
                 seen_known |= bit;
                 validate_array_field(value, k, arr.element, table_at, row_idx, cx);
-                if let Value::Array(items) = value
+                if matches!(value, Value::Array(_))
                     && let Some(slot) = scratch.arrays.get_mut(idx)
                 {
-                    *slot = Some(items.as_slice());
+                    *slot = Some(member_idx);
                 }
             }
             Some(Key::Opt) => {
@@ -147,7 +165,7 @@ fn scan_row_members<'a>(
                     continue;
                 }
                 seen_known |= BIT_OPT;
-                opt_value = Some(value);
+                opt_member = Some(member_idx);
                 validate_opt_field(value, table_at, row_idx, &mut scratch.opt_idents, cx);
             }
             Some(Key::Ignored) => {
@@ -175,10 +193,14 @@ fn scan_row_members<'a>(
                 }
             }
             None => {
-                if scratch.seen_unknown.contains(&k) {
+                let seen = scratch
+                    .seen_unknown
+                    .iter()
+                    .any(|&i| members.get(i).is_some_and(|(ek, _)| ek.as_ref() == k));
+                if seen {
                     report_dup_row_key(table_at, row_idx, k, cx);
                 } else {
-                    scratch.seen_unknown.push(k);
+                    scratch.seen_unknown.push(member_idx);
                     let at = LazyPath::Row(table_at, row_idx)
                         .to_path()
                         .key(k.to_string());
@@ -187,7 +209,7 @@ fn scan_row_members<'a>(
             }
         }
     }
-    opt_value
+    opt_member
 }
 
 fn report_dup_row_key(table_at: &Path, row_idx: u32, key: &str, cx: &mut ReadCx) {
@@ -197,37 +219,50 @@ fn report_dup_row_key(table_at: &Path, row_idx: u32, key: &str, cx: &mut ReadCx)
     cx.report(Code::JsonShape, &at, Detail::Expected("a member only once"));
 }
 
-fn index_row_opts<'a>(opts: &'a [Value<'a>], out: &mut Vec<(&'a str, u32, &'a Value<'a>)>) {
+fn index_row_opts(opts: &[Value<'_>], out: &mut Vec<usize>) {
     for (n, opt) in opts.iter().enumerate() {
-        if let Some(name) = opt_name(opt)
-            && !out.iter().any(|(k, _, _)| *k == name)
+        if let Some(name) = opt_name_cow(opt)
+            && !out.iter().any(|&i| {
+                opts.get(i)
+                    .and_then(opt_name_cow)
+                    .is_some_and(|existing| existing.as_ref() == name.as_ref())
+            })
         {
-            out.push((name, u32_of(n), opt));
+            out.push(n);
         }
     }
 }
 
-fn find_opt<'a>(
-    entries: &[(&'a str, u32, &'a Value<'a>)],
+fn find_opt<'n, 'a>(
+    opts: &'n [Value<'a>],
+    entries: &[usize],
     ident: &str,
-) -> Option<(u32, &'a Value<'a>)> {
-    entries
-        .iter()
-        .find(|(k, _, _)| *k == ident)
-        .map(|&(_, idx, val)| (idx, val))
+) -> Option<(u32, &'n Value<'a>)> {
+    for &idx in entries {
+        if let Some(opt) = opts.get(idx)
+            && opt_name_cow(opt).is_some_and(|name| name.as_ref() == ident)
+        {
+            return Some((u32_of(idx), opt));
+        }
+    }
+    None
 }
 
-fn fill_row_cells<'r>(
+fn fill_row_cells<'r, 'a>(
     kinds: &[ColKind<'_>],
+    members: &'r [(Cow<'a, str>, Value<'a>)],
+    opts: &'r [Value<'a>],
     table_at: &'r Path,
     row_idx: u32,
-    scratch: &'r mut RowScratch<'_>,
-    builder: &'r mut dyn RowBuilder,
+    scratch: &'r mut RowScratch,
+    builder: &'r mut dyn RowBuilder<'a>,
 ) -> Option<LazyPath<'r>> {
     let last_col = kinds.len().saturating_sub(1);
     let mut fill = RowFillCtx {
         table_at,
         row_idx,
+        members,
+        opts,
         stable: &scratch.stable,
         arrays: &scratch.arrays,
         opt_entries: &scratch.opt_entries,
@@ -245,11 +280,13 @@ fn fill_row_cells<'r>(
 struct RowFillCtx<'r, 'a> {
     table_at: &'r Path,
     row_idx: u32,
-    stable: &'r [Option<&'a Value<'a>>; MAX_STABLE],
-    arrays: &'r [Option<&'a [Value<'a>]>; MAX_ARRAYS],
-    opt_entries: &'r [(&'a str, u32, &'a Value<'a>)],
+    members: &'r [(Cow<'a, str>, Value<'a>)],
+    opts: &'r [Value<'a>],
+    stable: &'r [Option<usize>; MAX_STABLE],
+    arrays: &'r [Option<usize>; MAX_ARRAYS],
+    opt_entries: &'r [usize],
     findings: &'r mut Vec<Finding>,
-    builder: &'r mut dyn RowBuilder,
+    builder: &'r mut dyn RowBuilder<'a>,
 }
 
 fn fail_at<T>(
@@ -273,7 +310,13 @@ fn fill_one_cell<'r>(
 ) -> Option<LazyPath<'r>> {
     match col {
         ColKind::Stable(stable_idx, json_key) => {
-            let val = ctx.stable.get(*stable_idx).copied().flatten();
+            let val = ctx
+                .stable
+                .get(*stable_idx)
+                .copied()
+                .flatten()
+                .and_then(|idx| ctx.members.get(idx))
+                .map(|(_, v)| v);
             let cell_at = LazyPath::RowKey(ctx.table_at, ctx.row_idx, json_key);
             ctx.builder
                 .set_stable(*stable_idx, val, is_last, cell_at, ctx.findings)
@@ -288,7 +331,13 @@ fn fill_one_cell<'r>(
             let item = ctx
                 .arrays
                 .get(*array_idx)
-                .and_then(|arr| arr.and_then(|slice| slice.get(*pos)));
+                .copied()
+                .flatten()
+                .and_then(|idx| ctx.members.get(idx))
+                .and_then(|(_, v)| match v {
+                    Value::Array(slice) => slice.get(*pos),
+                    _ => None,
+                });
             let cell_at = LazyPath::RowIndex(ctx.table_at, ctx.row_idx, json_key, u32_of(*pos));
             fail_at(
                 cell_decimal(item, is_last, cell_at, ctx.findings),
@@ -304,7 +353,13 @@ fn fill_one_cell<'r>(
             let item = ctx
                 .arrays
                 .get(*array_idx)
-                .and_then(|arr| arr.and_then(|slice| slice.get(*pos)));
+                .copied()
+                .flatten()
+                .and_then(|idx| ctx.members.get(idx))
+                .and_then(|(_, v)| match v {
+                    Value::Array(slice) => slice.get(*pos),
+                    _ => None,
+                });
             let cell_at = LazyPath::RowIndex(ctx.table_at, ctx.row_idx, json_key, u32_of(*pos));
             fail_at(
                 cell_raw_text(item, is_last, cell_at, ctx.findings),
@@ -313,7 +368,7 @@ fn fill_one_cell<'r>(
             )
         }
         ColKind::Opt(ident) => {
-            if let Some((opt_idx, opt)) = find_opt(ctx.opt_entries, ident) {
+            if let Some((opt_idx, opt)) = find_opt(ctx.opts, ctx.opt_entries, ident.as_ref()) {
                 let cell_at = LazyPath::RowOptField(ctx.table_at, ctx.row_idx, opt_idx, "value");
                 fail_at(
                     cell_text(opt.get("value"), is_last, cell_at, ctx.findings),
@@ -326,7 +381,7 @@ fn fill_one_cell<'r>(
             }
         }
         ColKind::InvalidOpt(ident) => {
-            if let Some((opt_idx, opt)) = find_opt(ctx.opt_entries, ident) {
+            if let Some((opt_idx, opt)) = find_opt(ctx.opts, ctx.opt_entries, ident.as_ref()) {
                 let cell_at = LazyPath::RowOptField(ctx.table_at, ctx.row_idx, opt_idx, "value");
                 fail_at(
                     cell_raw_text(opt.get("value"), is_last, cell_at, ctx.findings),
@@ -373,11 +428,11 @@ fn validate_array_field(
     }
 }
 
-fn validate_opt_field<'a>(
-    value: &'a Value<'a>,
+fn validate_opt_field(
+    value: &Value<'_>,
     table_at: &Path,
     row_idx: u32,
-    seen_idents: &mut Vec<&'a str>,
+    seen_idents: &mut Vec<usize>,
     cx: &mut ReadCx,
 ) {
     match value {
@@ -401,14 +456,18 @@ fn validate_opt_field<'a>(
                     Some(Value::String(s)) => {
                         if s.contains(['\t', '\n', '\r']) {
                             cx.report_lazy(Code::JsonText, ident_at, Detail::None);
-                        } else if seen_idents.contains(&s.as_ref()) {
+                        } else if seen_idents.iter().any(|&i| {
+                            opts.get(i)
+                                .and_then(opt_name_cow)
+                                .is_some_and(|existing| existing.as_ref() == s.as_ref())
+                        }) {
                             cx.report_lazy(
                                 Code::JsonShape,
                                 ident_at,
                                 Detail::Expected("an identifier only once"),
                             );
                         } else {
-                            seen_idents.push(s.as_ref());
+                            seen_idents.push(n);
                         }
                     }
                     _ => cx.report_lazy(Code::JsonShape, ident_at, Detail::Expected("a string")),
@@ -423,17 +482,17 @@ fn validate_opt_field<'a>(
     }
 }
 
-pub(super) fn opt_name<'n>(opt: &'n Value<'_>) -> Option<&'n str> {
+pub(super) fn opt_name_cow<'n, 'a>(opt: &'n Value<'a>) -> Option<&'n Cow<'a, str>> {
     match opt.get("identifier") {
-        Some(Value::String(s)) => Some(s.as_ref()),
+        Some(Value::String(s)) => Some(s),
         _ => None,
     }
 }
 
-pub(super) fn set_sml_stable(
-    row: &mut SmlRow<'static>,
+pub(super) fn set_sml_stable<'a>(
+    row: &mut SmlRow<'a>,
     c: SmlColumn,
-    node: Option<&Value<'_>>,
+    node: Option<&Value<'a>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -472,10 +531,10 @@ pub(super) fn set_sml_stable(
     Ok(())
 }
 
-pub(super) fn set_smf_stable(
-    row: &mut SmfRow<'static>,
+pub(super) fn set_smf_stable<'a>(
+    row: &mut SmfRow<'a>,
     c: SmfColumn,
-    node: Option<&Value<'_>>,
+    node: Option<&Value<'a>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -507,10 +566,10 @@ pub(super) fn set_smf_stable(
     Ok(())
 }
 
-pub(super) fn set_sme_stable(
-    row: &mut SmeRow<'static>,
+pub(super) fn set_sme_stable<'a>(
+    row: &mut SmeRow<'a>,
     c: SmeColumn,
-    node: Option<&Value<'_>>,
+    node: Option<&Value<'a>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,

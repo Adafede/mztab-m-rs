@@ -15,10 +15,10 @@ use crate::json::schema::{Element, ElementProp, Item, METADATA, Shape};
 use crate::json::value::Value;
 use crate::model::metadata::Metadata;
 
-pub(super) fn read_metadata(
-    node: &Value<'_>,
+pub(super) fn read_metadata<'a>(
+    node: &Value<'a>,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
     let Value::Object(members) = node else {
@@ -120,11 +120,11 @@ fn element_known_keys(element: &Element) -> Vec<&'static str> {
     known
 }
 
-fn read_element(
+fn read_element<'a>(
     element: &Element,
-    node: &Value<'_>,
+    node: &Value<'a>,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
     let raw = items(node, at, cx);
@@ -152,12 +152,12 @@ fn read_element(
     cx.ids.insert(element.tsv, ids);
 }
 
-fn read_element_props(
+fn read_element_props<'a>(
     element: &Element,
     elem_id: NonZeroU32,
-    object: &Value<'_>,
+    object: &Value<'a>,
     here: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
     for &(json, prop) in element.props {
@@ -192,10 +192,10 @@ fn read_element_props(
 }
 
 /// Reads `name[n]` or `elem[id]-sub[n]` parameter arrays, returning the seen indices.
-fn read_indexed_array(
-    node: &Value<'_>,
+fn read_indexed_array<'a>(
+    node: &Value<'a>,
     at: &Path,
-    meta: &mut Metadata<'static>,
+    meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
     make_key: impl Fn(NonZeroU32) -> crate::meta::key::MtdKey,
 ) -> Vec<u32> {

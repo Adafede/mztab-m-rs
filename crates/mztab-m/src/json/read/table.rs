@@ -4,10 +4,11 @@
 mod infer;
 mod rows;
 
+use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
 use super::cells::CellBad;
-use super::{LazyPath, ReadCx};
+use super::{LazyPath, ReadCx, take_first_member};
 use crate::diag::finding::Finding;
 use crate::diag::location::Path;
 use crate::json::schema::{ArrayMeta, SME_TABLE, SMF_TABLE, SML_TABLE, Table as TableSchema};
@@ -68,13 +69,17 @@ enum ColKind<'a> {
         json_key: &'static str,
         pos: usize,
     },
-    Opt(&'a str),
-    InvalidOpt(&'a str),
+    Opt(Cow<'a, str>),
+    InvalidOpt(Cow<'a, str>),
 }
 
-/// Reads all present JSCH tables into `mztab`.
-pub(super) fn read_tables(root: &Value<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) {
-    if let Some(node) = root.get(SML_TABLE.json).filter(|n| !n.is_null()) {
+/// Reads all present JSCH tables into `mztab`, dropping each table array after decoding it.
+pub(super) fn read_tables<'a>(
+    members: &mut [(Cow<'a, str>, Value<'a>)],
+    mztab: &mut MzTab<'a>,
+    cx: &mut ReadCx,
+) {
+    if let Some(node) = take_first_member(members, SML_TABLE.json).filter(|n| !n.is_null()) {
         mztab.sml = read_one_table(
             &SML_TABLE,
             node,
@@ -83,7 +88,7 @@ pub(super) fn read_tables(root: &Value<'_>, mztab: &mut MzTab<'static>, cx: &mut
             set_sml_stable,
         );
     }
-    if let Some(node) = root.get(SMF_TABLE.json).filter(|n| !n.is_null()) {
+    if let Some(node) = take_first_member(members, SMF_TABLE.json).filter(|n| !n.is_null()) {
         mztab.smf = read_one_table(
             &SMF_TABLE,
             node,
@@ -92,7 +97,7 @@ pub(super) fn read_tables(root: &Value<'_>, mztab: &mut MzTab<'static>, cx: &mut
             set_smf_stable,
         );
     }
-    if let Some(node) = root.get(SME_TABLE.json).filter(|n| !n.is_null()) {
+    if let Some(node) = take_first_member(members, SME_TABLE.json).filter(|n| !n.is_null()) {
         mztab.sme = read_one_table(
             &SME_TABLE,
             node,
@@ -103,18 +108,18 @@ pub(super) fn read_tables(root: &Value<'_>, mztab: &mut MzTab<'static>, cx: &mut
     }
 }
 
-trait RowBuilder {
+trait RowBuilder<'a> {
     fn set_stable(
         &mut self,
         col_idx: usize,
-        node: Option<&Value<'_>>,
+        node: Option<&Value<'a>>,
         is_last: bool,
         at: LazyPath<'_>,
         findings: &mut Vec<Finding>,
     ) -> Result<(), CellBad>;
-    fn push_number(&mut self, cell: Cell<'static, Decimal<'static>>);
-    fn push_opt(&mut self, cell: Cell<'static, Text<'static>>);
-    fn push_unknown(&mut self, raw: Raw<'static>);
+    fn push_number(&mut self, cell: Cell<'a, Decimal<'a>>);
+    fn push_opt(&mut self, cell: Cell<'a, Text<'a>>);
+    fn push_unknown(&mut self, raw: Raw<'a>);
 }
 
 struct TypedRowBuilder<'r, S: 'static, R, F> {
@@ -123,12 +128,12 @@ struct TypedRowBuilder<'r, S: 'static, R, F> {
     set_stable_fn: &'r F,
 }
 
-impl<S: Copy + 'static, R: TableRow<'static>, F> RowBuilder for TypedRowBuilder<'_, S, R, F>
+impl<'a, S: Copy + 'static, R: TableRow<'a>, F> RowBuilder<'a> for TypedRowBuilder<'_, S, R, F>
 where
     F: Fn(
         &mut R,
         S,
-        Option<&Value<'_>>,
+        Option<&Value<'a>>,
         bool,
         LazyPath<'_>,
         &mut Vec<Finding>,
@@ -137,7 +142,7 @@ where
     fn set_stable(
         &mut self,
         col_idx: usize,
-        node: Option<&Value<'_>>,
+        node: Option<&Value<'a>>,
         is_last: bool,
         at: LazyPath<'_>,
         findings: &mut Vec<Finding>,
@@ -147,29 +152,29 @@ where
         })
     }
 
-    fn push_number(&mut self, cell: Cell<'static, Decimal<'static>>) {
+    fn push_number(&mut self, cell: Cell<'a, Decimal<'a>>) {
         self.row.numbers().push(cell);
     }
 
-    fn push_opt(&mut self, cell: Cell<'static, Text<'static>>) {
+    fn push_opt(&mut self, cell: Cell<'a, Text<'a>>) {
         self.row.opt().push(cell);
     }
 
-    fn push_unknown(&mut self, raw: Raw<'static>) {
+    fn push_unknown(&mut self, raw: Raw<'a>) {
         self.row.unknown().push(raw);
     }
 }
 
-type SetStableFn<S, R> =
-    fn(&mut R, S, Option<&Value<'_>>, bool, LazyPath<'_>, &mut Vec<Finding>) -> Result<(), CellBad>;
+type SetStableFn<'a, S, R> =
+    fn(&mut R, S, Option<&Value<'a>>, bool, LazyPath<'_>, &mut Vec<Finding>) -> Result<(), CellBad>;
 
-fn read_one_table<'a, S: Copy + PartialEq + 'static, R: TableRow<'static>>(
+fn read_one_table<'a, S: Copy + PartialEq + 'static, R: TableRow<'a>>(
     schema: &'static TableSchema<S>,
-    node: &'a Value<'a>,
+    node: Value<'a>,
     at: &Path,
     cx: &mut ReadCx,
-    set_stable_fn: SetStableFn<S, R>,
-) -> Option<Table<'static, S, R>> {
+    set_stable_fn: SetStableFn<'a, S, R>,
+) -> Option<Table<'a, S, R>> {
     let row_schema = RowSchema {
         header_prefix: schema.header_prefix,
         row_prefix: schema.row_prefix,
@@ -205,7 +210,7 @@ fn read_one_table<'a, S: Copy + PartialEq + 'static, R: TableRow<'static>>(
             kinds: &prep.kinds,
             has_opt_field: prep.has_opt_field,
         };
-        for (idx, row_node) in prep.rows.iter().enumerate() {
+        for (idx, row_node) in prep.rows.into_iter().enumerate() {
             let mut builder = TypedRowBuilder {
                 row: R::with_capacity(prep.numbers, prep.opt, prep.unknown),
                 columns: schema.columns,

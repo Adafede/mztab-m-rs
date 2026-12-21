@@ -1,5 +1,6 @@
 //! Schema-driven column inference for JSON table arrays.
 
+use alloc::borrow::Cow;
 use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec::Vec;
@@ -12,20 +13,20 @@ use crate::diag::location::{Location, Path};
 use crate::json::read::ReadCx;
 use crate::json::value::Value;
 use crate::model::table::OptColumn;
-use crate::owned::IntoOwned as _;
+use crate::owned::IntoOwned;
 use crate::tsv::table::{parse_opt_rest, u32_of};
 use crate::value::text::Raw;
 
-pub(super) enum HeaderToken {
+pub(super) enum HeaderToken<'a> {
     Stable(usize),
     Array(usize, NonZeroU32),
-    Opt(OptColumn<'static>),
-    Unknown(Raw<'static>),
+    Opt(OptColumn<'a>),
+    Unknown(Raw<'a>),
 }
 
 pub(super) struct PreparedTable<'a> {
-    pub(super) header: Vec<HeaderToken>,
-    pub(super) rows: &'a [Value<'a>],
+    pub(super) header: Vec<HeaderToken<'a>>,
+    pub(super) rows: Vec<Value<'a>>,
     pub(super) kinds: Vec<ColKind<'a>>,
     pub(super) numbers: usize,
     pub(super) opt: usize,
@@ -35,7 +36,7 @@ pub(super) struct PreparedTable<'a> {
 
 pub(super) fn prepare_table<'a>(
     row_schema: &RowSchema,
-    node: &'a Value<'a>,
+    node: Value<'a>,
     at: &Path,
     cx: &mut ReadCx,
 ) -> Option<PreparedTable<'a>> {
@@ -69,7 +70,7 @@ pub(super) fn prepare_table<'a>(
         header: Vec::new(),
         kinds: Vec::new(),
     };
-    infer_columns(row_schema, rows, at, cx, &mut out);
+    infer_columns(row_schema, &rows, at, cx, &mut out);
     let (numbers, opt, unknown, has_opt_field) = count_slots(&out.kinds);
     Some(PreparedTable {
         header: out.header,
@@ -83,7 +84,7 @@ pub(super) fn prepare_table<'a>(
 }
 
 struct InferCols<'a> {
-    header: Vec<HeaderToken>,
+    header: Vec<HeaderToken<'a>>,
     kinds: Vec<ColKind<'a>>,
 }
 
@@ -168,33 +169,43 @@ fn register_array_columns(
 }
 
 fn register_opt_columns<'a>(
-    opts: &'a [Value<'a>],
+    opts: &[Value<'a>],
     at: &Path,
     cx: &mut ReadCx,
-    seen_opts: &mut BTreeSet<&'a str>,
+    seen_opts: &mut BTreeSet<Cow<'a, str>>,
     out: &mut InferCols<'a>,
 ) {
     for opt_node in opts {
-        if let Some(ident) = super::rows::opt_name(opt_node)
-            && !ident.contains(['\t', '\n', '\r'])
-            && seen_opts.insert(ident)
-        {
-            if let Some(opt) = parse_opt_rest(ident) {
-                out.header.push(HeaderToken::Opt(opt.into_owned()));
-                out.kinds.push(ColKind::Opt(ident));
-            } else {
-                cx.report(Code::UnknownColumn, at, Detail::None);
-                out.header
-                    .push(HeaderToken::Unknown(Raw::owned(format!("opt_{ident}"))));
-                out.kinds.push(ColKind::InvalidOpt(ident));
-            }
+        let Some(ident) = super::rows::opt_name_cow(opt_node) else {
+            continue;
+        };
+        if ident.contains(['\t', '\n', '\r']) || seen_opts.contains(ident.as_ref()) {
+            continue;
+        }
+        let cloned = match ident {
+            Cow::Borrowed(s) => Cow::Borrowed(*s),
+            Cow::Owned(s) => Cow::Owned(s.clone()),
+        };
+        seen_opts.insert(cloned.clone());
+        let parsed = match ident {
+            Cow::Borrowed(s) => parse_opt_rest(s),
+            Cow::Owned(s) => parse_opt_rest(s).map(IntoOwned::into_owned),
+        };
+        if let Some(opt) = parsed {
+            out.header.push(HeaderToken::Opt(opt));
+            out.kinds.push(ColKind::Opt(cloned));
+        } else {
+            cx.report(Code::UnknownColumn, at, Detail::None);
+            out.header
+                .push(HeaderToken::Unknown(Raw::owned(format!("opt_{ident}"))));
+            out.kinds.push(ColKind::InvalidOpt(cloned));
         }
     }
 }
 
 fn infer_columns<'a>(
     schema: &RowSchema,
-    rows: &'a [Value<'a>],
+    rows: &[Value<'a>],
     at: &Path,
     cx: &mut ReadCx,
     out: &mut InferCols<'a>,
@@ -262,10 +273,10 @@ mod tests {
                 json_key: "a",
                 pos: 2,
             },
-            ColKind::Opt("x"),
-            ColKind::Opt("y"),
-            ColKind::InvalidOpt("bad1"),
-            ColKind::InvalidOpt("bad2"),
+            ColKind::Opt(alloc::borrow::Cow::Borrowed("x")),
+            ColKind::Opt(alloc::borrow::Cow::Borrowed("y")),
+            ColKind::InvalidOpt(alloc::borrow::Cow::Borrowed("bad1")),
+            ColKind::InvalidOpt(alloc::borrow::Cow::Borrowed("bad2")),
             ColKind::DupArray {
                 array_idx: 0,
                 json_key: "a",

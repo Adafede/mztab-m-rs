@@ -39,16 +39,16 @@ pub use value::write_string;
 /// Reads JSCH JSON. Never fails: a document that is not JSON gives an
 /// empty model and a [`JsonSyntax`](crate::Code::JsonSyntax) finding.
 ///
-/// The model owns its text (JSON strings carry escapes), so it is
-/// `'static`.
+/// Unescaped strings and plain numbers borrow from `input`; strings with
+/// escapes and expanded exponents are owned.
 #[must_use]
-pub fn parse(input: &str) -> Parsed<'static> {
+pub fn parse(input: &str) -> Parsed<'_> {
     read::parse(input)
 }
 
 /// Reads JSCH JSON from raw bytes. Invalid UTF-8 produces a
 /// [`Utf8`](crate::Code::Utf8) finding at the offending line and column before
-/// parsing lossy UTF-8.
+/// parsing lossy UTF-8 (which returns owned text).
 ///
 /// ```
 /// use mztab_m::{Code, json};
@@ -57,7 +57,7 @@ pub fn parse(input: &str) -> Parsed<'static> {
 /// assert!(parsed.findings.iter().any(|f| f.code == Code::Utf8));
 /// ```
 #[must_use]
-pub fn parse_bytes(input: &[u8]) -> Parsed<'static> {
+pub fn parse_bytes(input: &[u8]) -> Parsed<'_> {
     read::parse_bytes(input)
 }
 

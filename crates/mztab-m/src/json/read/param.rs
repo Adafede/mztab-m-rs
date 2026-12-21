@@ -1,29 +1,40 @@
 //! Decoding JSON `Parameter` objects into [`Param`].
 
+use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
 use super::{LazyPath, push_shape, unknown_keys};
 use crate::diag::finding::Finding;
 use crate::json::value::Value;
-use crate::owned::IntoOwned as _;
 use crate::param::Param;
 use crate::param::text::{Accession, ParamText};
 
-fn str_field<'a>(val: Option<&'a Value<'_>>) -> Result<Option<&'a str>, ()> {
+fn cow_field<'a>(val: Option<&Value<'a>>) -> Result<Option<Cow<'a, str>>, ()> {
     match val {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) if s.is_empty() => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s)),
+        Some(Value::String(s)) => Ok(Some(match s {
+            Cow::Borrowed(b) => Cow::Borrowed(*b),
+            Cow::Owned(o) => Cow::Owned(o.clone()),
+        })),
         Some(_) => Err(()),
     }
 }
 
-/// Decodes a `Parameter` JSON object directly into an owned [`Param`].
-pub(super) fn read_param(
-    node: &Value<'_>,
+fn param_text(cow: Cow<'_, str>) -> Option<ParamText<'_>> {
+    match cow {
+        Cow::Borrowed(s) => ParamText::new(s).ok(),
+        Cow::Owned(s) => ParamText::owned(s).ok(),
+    }
+}
+
+/// Decodes a `Parameter` JSON object directly into a [`Param<'a>`], borrowing
+/// unescaped strings and numeric lexemes from the input.
+pub(super) fn read_param<'a>(
+    node: &Value<'a>,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
-) -> Option<Param<'static>> {
+) -> Option<Param<'a>> {
     let mut label = None;
     let mut accession = None;
     let mut name = None;
@@ -48,38 +59,41 @@ pub(super) fn read_param(
     let val_field = match value {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) if s.is_empty() => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s.as_ref())),
-        Some(Value::Number(n)) => Ok(Some(*n)),
+        Some(Value::String(s)) => Ok(Some(match s {
+            Cow::Borrowed(b) => Cow::Borrowed(*b),
+            Cow::Owned(o) => Cow::Owned(o.clone()),
+        })),
+        Some(Value::Number(n)) => Ok(Some(Cow::Borrowed(*n))),
         Some(_) => Err(()),
     };
     let (Ok(label), Ok(accession), Ok(Some(name)), Ok(value)) = (
-        str_field(label),
-        str_field(accession),
-        str_field(name),
+        cow_field(label),
+        cow_field(accession),
+        cow_field(name),
         val_field,
     ) else {
         push_shape(findings, at, "a parameter");
         return None;
     };
     let built = (|| {
-        let value = value.map(ParamText::new).transpose().ok()?;
-        let name = ParamText::new(name).ok()?;
+        let value = match value {
+            Some(v) => Some(param_text(v)?),
+            None => None,
+        };
+        let name = param_text(name)?;
         Some(match (label, accession) {
             (None, None) => Param::User { name, value },
             (Some(label), Some(accession)) => Param::Cv {
-                label: ParamText::new(label).ok()?,
-                accession: Accession::new(ParamText::new(accession).ok()?),
+                label: param_text(label)?,
+                accession: Accession::new(param_text(accession)?),
                 name,
                 value,
             },
             _ => return None,
         })
     })();
-    built.map_or_else(
-        || {
-            push_shape(findings, at, "a parameter");
-            None
-        },
-        |param| Some(param.into_owned()),
-    )
+    built.or_else(|| {
+        push_shape(findings, at, "a parameter");
+        None
+    })
 }

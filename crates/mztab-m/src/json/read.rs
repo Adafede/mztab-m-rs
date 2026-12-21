@@ -99,13 +99,13 @@ pub(super) fn reanchor_findings(at: LazyPath<'_>, raw: Vec<Finding>, out: &mut V
     }
 }
 
-/// Runs a TSV cell typer on `text` and re-anchors every emitted finding to `at`.
-pub(super) fn type_into<'a, T: IntoOwned>(
+/// Runs a TSV cell typer on `text`, borrowing from `text`, and re-anchors findings to `at`.
+pub(super) fn type_borrowed<'a, T>(
     text: &'a str,
     at: LazyPath<'_>,
     out: &mut Vec<Finding>,
     f: impl FnOnce(&mut typing::Cx<'_>, RawCell<'a>) -> T,
-) -> T::Owned {
+) -> T {
     let mut raw_findings = Vec::new();
     let mut cx = typing::Cx::new(text, 1, &mut raw_findings);
     let value = f(
@@ -117,11 +117,51 @@ pub(super) fn type_into<'a, T: IntoOwned>(
         },
     );
     reanchor_findings(at, raw_findings, out);
-    value.into_owned()
+    value
+}
+
+/// Runs a TSV cell typer on `text` and converts the result to `'static`.
+pub(super) fn type_into<'a, T: IntoOwned>(
+    text: &'a str,
+    at: LazyPath<'_>,
+    out: &mut Vec<Finding>,
+    f: impl FnOnce(&mut typing::Cx<'_>, RawCell<'a>) -> T,
+) -> T::Owned {
+    type_borrowed(text, at, out, f).into_owned()
+}
+
+macro_rules! type_cow {
+    ($cow:expr, $at:expr, $out:expr, $f:expr) => {
+        match $cow {
+            alloc::borrow::Cow::Borrowed(s) => $crate::json::read::type_borrowed(*s, $at, $out, $f),
+            alloc::borrow::Cow::Owned(s) => $crate::json::read::type_into(s, $at, $out, $f),
+        }
+    };
+}
+pub(super) use type_cow;
+
+macro_rules! type_cow_val {
+    ($cow:expr, $at:expr, $out:expr, $f:expr) => {
+        match $cow {
+            alloc::borrow::Cow::Borrowed(s) => $crate::json::read::type_borrowed(s, $at, $out, $f),
+            alloc::borrow::Cow::Owned(ref s) => $crate::json::read::type_into(s, $at, $out, $f),
+        }
+    };
+}
+pub(super) use type_cow_val;
+
+fn take_first_member<'a>(
+    members: &mut [(Cow<'a, str>, Value<'a>)],
+    key: &str,
+) -> Option<Value<'a>> {
+    members
+        .iter_mut()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| core::mem::replace(v, Value::Null))
 }
 
 /// Reads JSCH JSON. See the [module documentation](super).
-pub(super) fn parse(input: &str) -> Parsed<'static> {
+pub(super) fn parse(input: &str) -> Parsed<'_> {
     let text = input.strip_prefix('\u{feff}').unwrap_or(input);
     let root = match lexer::parse(text) {
         Ok(root) => root,
@@ -139,8 +179,8 @@ pub(super) fn parse(input: &str) -> Parsed<'static> {
     };
     let mut cx = ReadCx::default();
     let mut mztab = MzTab::default();
-    if read_document(&root, &mut mztab, &mut cx) {
-        mztab.layout = comments(&root, &mut cx);
+    if let Some(comment_node) = read_document(root, &mut mztab, &mut cx) {
+        mztab.layout = comments(&comment_node, &mut cx);
     }
     Parsed {
         mztab,
@@ -151,13 +191,13 @@ pub(super) fn parse(input: &str) -> Parsed<'static> {
 const BOM_BYTES: &[u8] = b"\xEF\xBB\xBF";
 
 /// Reads JSCH JSON bytes, reporting invalid UTF-8 before parsing lossy UTF-8.
-pub(super) fn parse_bytes(input: &[u8]) -> Parsed<'static> {
+pub(super) fn parse_bytes(input: &[u8]) -> Parsed<'_> {
     let bytes = input.strip_prefix(BOM_BYTES).unwrap_or(input);
     match core::str::from_utf8(bytes) {
         Ok(text) => parse(text),
         Err(error) => {
             let lossy = String::from_utf8_lossy(bytes);
-            let mut parsed = parse(&lossy);
+            let mut parsed = parse(&lossy).into_owned();
             let valid = bytes.get(..error.valid_up_to()).unwrap_or_default();
             let text = core::str::from_utf8(valid).unwrap_or_default();
             let (line, column) = line_column(text, text.len());
@@ -174,11 +214,11 @@ pub(super) fn parse_bytes(input: &[u8]) -> Parsed<'static> {
     }
 }
 
-fn read_document(root: &Value<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) -> bool {
+fn read_document<'a>(root: Value<'a>, mztab: &mut MzTab<'a>, cx: &mut ReadCx) -> Option<Value<'a>> {
     let top = Path::new();
-    let Value::Object(members) = root else {
+    let Value::Object(mut members) = root else {
         cx.report(Code::JsonShape, &top, Detail::Expected("an object"));
-        return false;
+        return None;
     };
     if members
         .iter()
@@ -189,7 +229,7 @@ fn read_document(root: &Value<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) 
             &top,
             Detail::Label(Cow::Borrowed("snake_case keys (MetaboScape)")),
         );
-        return false;
+        return None;
     }
     let [summary_key, feature_key, evidence_key] = TABLE_JSON_KEYS;
     let known = [
@@ -199,26 +239,27 @@ fn read_document(root: &Value<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) 
         feature_key,
         evidence_key,
     ];
-    unknown_keys(members, &known, LazyPath::Exact(&top), &mut cx.findings);
-    if let Some(metadata) = root.get("metadata").filter(|n| !n.is_null()) {
+    unknown_keys(&members, &known, LazyPath::Exact(&top), &mut cx.findings);
+    let comment = take_first_member(&mut members, "comment");
+    if let Some(metadata) = take_first_member(&mut members, "metadata").filter(|n| !n.is_null()) {
         meta::read_metadata(
-            metadata,
+            &metadata,
             &Path::new().key("metadata"),
             &mut mztab.metadata,
             cx,
         );
     }
-    table::read_tables(root, mztab, cx);
-    true
+    table::read_tables(&mut members, mztab, cx);
+    comment
 }
 
 /// The document's `comment` items as a layout of `COM` lines only: written
 /// as TSV they follow the metadata (D-075).
-fn comments(root: &Value<'_>, cx: &mut ReadCx) -> SourceLayout<'static> {
+fn comments<'a>(node: &Value<'a>, cx: &mut ReadCx) -> SourceLayout<'a> {
     let mut layout = SourceLayout::default();
-    let Some(node) = root.get("comment").filter(|n| !n.is_null()) else {
+    if node.is_null() {
         return layout;
-    };
+    }
     let at = Path::new().key("comment");
     for (_, item, here) in items(node, &at, cx) {
         let Value::Object(members) = item else {
