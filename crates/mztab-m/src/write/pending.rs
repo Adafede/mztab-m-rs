@@ -1,9 +1,9 @@
 //! Model item resolution, precomputed header slots, and single-line text formatting.
 
-use alloc::collections::{BTreeMap, VecDeque};
-use alloc::string::String;
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::fmt;
+use core::ops::Range;
 
 use super::error::WriteError;
 use super::line::{extra_line, header_line, metadata_line, row_line, unknown_line};
@@ -19,14 +19,14 @@ use crate::value::text::Raw;
 use crate::vocab::section::TableSection;
 
 /// Header slots computed once per table rather than once per row.
-pub(super) struct TableSlots {
+pub(crate) struct TableSlots {
     sml: Option<Vec<Slot<SmlColumn>>>,
     smf: Option<Vec<Slot<SmfColumn>>>,
     sme: Option<Vec<Slot<SmeColumn>>>,
 }
 
 impl TableSlots {
-    pub(super) fn of(mztab: &MzTab<'_>) -> Self {
+    pub(crate) fn of(mztab: &MzTab<'_>) -> Self {
         Self {
             sml: mztab.sml.as_ref().map(|t| slots(&t.header)),
             smf: mztab.smf.as_ref().map(|t| slots(&t.header)),
@@ -48,7 +48,7 @@ pub(super) enum Item<'r, 'a> {
 pub(super) struct Pending<'r, 'a> {
     mztab: &'r MzTab<'a>,
     pub(super) entries: Vec<(MtdKey, ValueRef<'r, 'a>)>,
-    by_key: BTreeMap<MtdKey, VecDeque<usize>>,
+    by_key: BTreeMap<MtdKey, Range<usize>>,
     pub(super) used: Vec<bool>,
     pub(super) unknown: usize,
     pub(super) headers: [bool; 3],
@@ -58,9 +58,14 @@ pub(super) struct Pending<'r, 'a> {
 impl<'r, 'a> Pending<'r, 'a> {
     pub(super) fn new(mztab: &'r MzTab<'a>) -> Self {
         let entries = mztab.metadata.entries();
-        let mut by_key = BTreeMap::<MtdKey, VecDeque<usize>>::new();
+        let mut by_key = BTreeMap::<MtdKey, Range<usize>>::new();
         for (i, (key, _)) in entries.iter().enumerate() {
-            by_key.entry(*key).or_default().push_back(i);
+            match by_key.get_mut(key) {
+                Some(range) => range.end = i + 1,
+                None => {
+                    by_key.insert(*key, i..(i + 1));
+                }
+            }
         }
         let used = alloc::vec![false; entries.len()];
         Self {
@@ -82,7 +87,7 @@ impl<'r, 'a> Pending<'r, 'a> {
     pub(super) fn take(&mut self, content: &'r LineContent<'a>) -> Option<Item<'r, 'a>> {
         match content {
             LineContent::Metadata(key) => {
-                let at = self.by_key.get_mut(key)?.pop_front()?;
+                let at = self.by_key.get_mut(key)?.next()?;
                 *self.used.get_mut(at)? = true;
                 let (key, value) = *self.entries.get(at)?;
                 Some(Item::Metadata(key, value))
@@ -204,39 +209,71 @@ where
         .map_or(Ok(()), |row| row_line(out, section, row_slots, row))
 }
 
-/// The canonical text of a table's header line.
-pub(crate) fn header_text(mztab: &MzTab<'_>, section: TableSection) -> Option<String> {
-    let mut text = String::new();
-    let mut out = Out::new(&mut text);
+/// Streams a table's canonical header line into `out`, returning `false` if
+/// the table is absent or formatting fails.
+pub(crate) fn write_header_to(
+    mztab: &MzTab<'_>,
+    section: TableSection,
+    out: &mut dyn fmt::Write,
+) -> bool {
+    let mut writer = Out::new(out);
     let res = match section {
-        TableSection::Sml => header_line(&mut out, section, &mztab.sml.as_ref()?.header),
-        TableSection::Smf => header_line(&mut out, section, &mztab.smf.as_ref()?.header),
-        TableSection::Sme => header_line(&mut out, section, &mztab.sme.as_ref()?.header),
+        TableSection::Sml => match mztab.sml.as_ref() {
+            Some(t) => header_line(&mut writer, section, &t.header),
+            None => return false,
+        },
+        TableSection::Smf => match mztab.smf.as_ref() {
+            Some(t) => header_line(&mut writer, section, &t.header),
+            None => return false,
+        },
+        TableSection::Sme => match mztab.sme.as_ref() {
+            Some(t) => header_line(&mut writer, section, &t.header),
+            None => return false,
+        },
     };
-    res.ok()?;
-    Some(text)
+    res.is_ok()
 }
 
-/// The canonical text of a row line.
-pub(crate) fn row_text(mztab: &MzTab<'_>, section: TableSection, row: usize) -> Option<String> {
-    let mut text = String::new();
-    let mut out = Out::new(&mut text);
+/// Streams a row's canonical TSV line into `out` using precomputed `slots`,
+/// returning `false` if the table or row is absent or formatting fails.
+pub(crate) fn write_row_to(
+    mztab: &MzTab<'_>,
+    table_slots: &TableSlots,
+    section: TableSection,
+    row: usize,
+    out: &mut dyn fmt::Write,
+) -> bool {
+    let mut writer = Out::new(out);
     let res = match section {
-        TableSection::Sml => {
-            let t = mztab.sml.as_ref()?;
-            row_line(&mut out, section, &slots(&t.header), t.rows.get(row)?)
-        }
-        TableSection::Smf => {
-            let t = mztab.smf.as_ref()?;
-            row_line(&mut out, section, &slots(&t.header), t.rows.get(row)?)
-        }
-        TableSection::Sme => {
-            let t = mztab.sme.as_ref()?;
-            row_line(&mut out, section, &slots(&t.header), t.rows.get(row)?)
-        }
+        TableSection::Sml => match mztab.sml.as_ref().and_then(|t| t.rows.get(row)) {
+            Some(r) => row_line(
+                &mut writer,
+                section,
+                table_slots.sml.as_deref().unwrap_or_default(),
+                r,
+            ),
+            None => return false,
+        },
+        TableSection::Smf => match mztab.smf.as_ref().and_then(|t| t.rows.get(row)) {
+            Some(r) => row_line(
+                &mut writer,
+                section,
+                table_slots.smf.as_deref().unwrap_or_default(),
+                r,
+            ),
+            None => return false,
+        },
+        TableSection::Sme => match mztab.sme.as_ref().and_then(|t| t.rows.get(row)) {
+            Some(r) => row_line(
+                &mut writer,
+                section,
+                table_slots.sme.as_deref().unwrap_or_default(),
+                r,
+            ),
+            None => return false,
+        },
     };
-    res.ok()?;
-    Some(text)
+    res.is_ok()
 }
 
 #[cfg(test)]
@@ -244,23 +281,29 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::{header_text, row_text};
+    use super::{TableSlots, write_header_to, write_row_to};
     use crate::model::document::MzTab;
     use crate::parse;
     use crate::vocab::section::TableSection;
+    use alloc::string::String;
 
     #[test]
-    fn absent_header_and_row_text_return_none() {
+    fn absent_header_and_row_write_return_false() {
         let empty = MzTab::default();
+        let empty_slots = TableSlots::of(&empty);
+        let mut buf = String::new();
         for section in TableSection::ALL {
-            assert_eq!(header_text(&empty, section), None, "no header");
-            assert_eq!(row_text(&empty, section, 0), None, "no table row");
+            assert!(!write_header_to(&empty, section, &mut buf), "no header");
+            assert!(
+                !write_row_to(&empty, &empty_slots, section, 0, &mut buf),
+                "no table row"
+            );
         }
         let with_tables = parse("SMH\tSML_ID\nSFH\tSMF_ID\nSEH\tSME_ID\n").mztab;
+        let slots = TableSlots::of(&with_tables);
         for section in TableSection::ALL {
-            assert_eq!(
-                row_text(&with_tables, section, 0),
-                None,
+            assert!(
+                !write_row_to(&with_tables, &slots, section, 0, &mut buf),
                 "no row at index 0"
             );
         }

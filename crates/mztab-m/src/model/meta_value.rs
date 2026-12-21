@@ -136,6 +136,30 @@ impl MtdValue<'_> {
             Self::ColUnit(c) => ValueRef::ColUnit(c),
         }
     }
+
+    /// An empty invalid cell of `kind`, for a metadata line missing cell 3.
+    pub(crate) const fn empty_invalid(kind: crate::meta::key::ValueKind) -> Self {
+        use crate::meta::key::ValueKind as K;
+        const fn empty<'a, T>() -> Cell<'a, T> {
+            Cell::Invalid(Raw::new(""))
+        }
+        match kind {
+            K::Version => Self::Version(empty()),
+            K::Profile => Self::Profile(empty()),
+            K::Datatype => Self::Datatype(empty()),
+            K::Text => Self::Text(empty()),
+            K::Param => Self::Param(empty()),
+            K::ParamList => Self::ParamList(empty()),
+            K::Publication => Self::Publication(empty()),
+            K::InstrumentRef => Self::InstrumentRef(empty()),
+            K::SampleRef => Self::SampleRef(empty()),
+            K::MsRunRefs => Self::MsRunRefs(empty()),
+            K::ProtocolRefs => Self::ProtocolRefs(empty()),
+            K::AssayRefs => Self::AssayRefs(empty()),
+            K::StudyVariableRefs => Self::StudyVariableRefs(empty()),
+            K::ColUnit => Self::ColUnit(empty()),
+        }
+    }
 }
 
 #[cfg(test)]

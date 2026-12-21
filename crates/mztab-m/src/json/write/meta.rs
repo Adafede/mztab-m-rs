@@ -14,6 +14,7 @@ use crate::model::metadata::{
     StudyVariable, StudyVariableGroup,
 };
 use crate::param::Param;
+use crate::tsv::table::u32_of;
 use crate::value::NULL;
 use crate::value::cell::Cell;
 use crate::value::text::{Raw, Text};
@@ -27,12 +28,11 @@ const MAX_PADDING: u32 = 1024;
 pub(super) fn validate_metadata(meta: &Metadata<'_>) -> Result<u32, WriteError> {
     let entries = meta.entries();
     for (idx, (_key, value)) in entries.iter().enumerate() {
-        let line = u32::try_from(idx + 1).unwrap_or(u32::MAX);
-        check_value_ref(line, *value)?;
+        check_value_ref(u32_of(idx + 1), *value)?;
     }
-    let unknown_start = u32::try_from(entries.len() + 1).unwrap_or(u32::MAX);
+    let unknown_start = u32_of(entries.len() + 1);
     for (i, (key, val)) in meta.unknown.iter().enumerate() {
-        let line = unknown_start.saturating_add(u32::try_from(i).unwrap_or(u32::MAX));
+        let line = unknown_start.saturating_add(u32_of(i));
         check_raw(line, key.as_str(), false)?;
         check_raw(line, val.as_str(), true)?;
     }
@@ -40,7 +40,7 @@ pub(super) fn validate_metadata(meta: &Metadata<'_>) -> Result<u32, WriteError> 
         return Err(unwritable(unknown_start, "metadata key has no JSON form"));
     }
     check_all_padding(meta, &entries)?;
-    Ok(u32::try_from(entries.len()).unwrap_or(u32::MAX))
+    Ok(u32_of(entries.len()))
 }
 
 fn check_value_ref(line: u32, value: ValueRef<'_, '_>) -> Result<(), WriteError> {
@@ -134,24 +134,27 @@ pub(super) fn check_list_cell<'a, T>(
     }
 }
 
+fn check_param_map<K: IndexedKey + Ord + Copy>(
+    map: &IndexMap<K, Cell<'_, List<'_, Param<'_>>>>,
+    entries: &[(MtdKey, ValueRef<'_, '_>)],
+    make_key: impl Fn(K) -> MtdKey,
+) -> Result<(), WriteError> {
+    check_padding_iter(
+        &mut map
+            .iter()
+            .map(|(m, cell)| (m.index(), is_single_valid_param(cell), make_key(m))),
+        entries,
+    )
+}
+
 fn check_all_padding(
     meta: &Metadata<'_>,
     entries: &[(MtdKey, ValueRef<'_, '_>)],
 ) -> Result<(), WriteError> {
-    let mut err = Ok(());
-    let mut check = |iter: &mut dyn Iterator<Item = (u32, bool, MtdKey)>| {
-        if err.is_ok() {
-            err = check_padding_iter(iter, entries);
-        }
-    };
     for (id, inst) in meta.instrument.iter() {
-        check(&mut inst.analyzer.iter().map(|(m, cell)| {
-            (
-                m.get(),
-                is_single_valid_param(cell),
-                MtdKey::Instrument(id, InstrumentKey::Analyzer(m)),
-            )
-        }));
+        check_param_map(&inst.analyzer, entries, |m| {
+            MtdKey::Instrument(id, InstrumentKey::Analyzer(m))
+        })?;
     }
     for (id, sample) in meta.sample.iter() {
         for (map, make) in [
@@ -161,31 +164,24 @@ fn check_all_padding(
             (&sample.cell_type, SampleKey::CellType),
             (&sample.disease, SampleKey::Disease),
         ] {
-            check(&mut map.iter().map(|(m, cell)| {
-                (
-                    m.get(),
-                    is_single_valid_param(cell),
-                    MtdKey::Sample(id, make(m)),
-                )
-            }));
+            check_param_map(map, entries, |m| MtdKey::Sample(id, make(m)))?;
         }
     }
     for (id, sw) in meta.software.iter() {
-        check(&mut sw.setting.iter().map(|(m, _)| {
-            (
-                m.get(),
-                false,
-                MtdKey::Software(id, SoftwareKey::Setting(m)),
-            )
-        }));
+        check_padding_iter(
+            &mut sw.setting.iter().map(|(m, _)| {
+                (
+                    m.get(),
+                    false,
+                    MtdKey::Software(id, SoftwareKey::Setting(m)),
+                )
+            }),
+            entries,
+        )?;
     }
-    check(&mut meta.derivatization_agent.iter().map(|(m, cell)| {
-        (
-            m.get(),
-            is_single_valid_param(cell),
-            MtdKey::DerivatizationAgent(m),
-        )
-    }));
+    check_param_map(&meta.derivatization_agent, entries, |m| {
+        MtdKey::DerivatizationAgent(m)
+    })?;
     for (id, run) in meta.ms_run.iter() {
         for (map, make) in [
             (
@@ -194,38 +190,20 @@ fn check_all_padding(
             ),
             (&run.scan_polarity, MsRunKey::ScanPolarity),
         ] {
-            check(&mut map.iter().map(|(m, cell)| {
-                (
-                    m.get(),
-                    is_single_valid_param(cell),
-                    MtdKey::MsRun(id, make(m)),
-                )
-            }));
+            check_param_map(map, entries, |m| MtdKey::MsRun(id, make(m)))?;
         }
     }
     for (id, assay) in meta.assay.iter() {
-        check(&mut assay.custom.iter().map(|(m, cell)| {
-            (
-                m.get(),
-                is_single_valid_param(cell),
-                MtdKey::Assay(id, AssayKey::Custom(m)),
-            )
-        }));
+        check_param_map(&assay.custom, entries, |m| {
+            MtdKey::Assay(id, AssayKey::Custom(m))
+        })?;
     }
-    check(
-        &mut meta
-            .custom
-            .iter()
-            .map(|(m, cell)| (m.get(), is_single_valid_param(cell), MtdKey::Custom(m))),
-    );
-    check(&mut meta.id_confidence_measure.iter().map(|(id, cell)| {
-        (
-            id.get(),
-            is_single_valid_param(cell),
-            MtdKey::IdConfidenceMeasure(id),
-        )
-    }));
-    err
+    check_param_map(&meta.custom, entries, MtdKey::Custom)?;
+    check_param_map(
+        &meta.id_confidence_measure,
+        entries,
+        MtdKey::IdConfidenceMeasure,
+    )
 }
 
 fn check_padding_iter(
@@ -245,7 +223,7 @@ fn check_padding_iter(
             let line = entries
                 .iter()
                 .position(|(k, _)| *k == key)
-                .map_or(1, |i| u32::try_from(i + 1).unwrap_or(u32::MAX));
+                .map_or(1, |i| u32_of(i + 1));
             return Err(unwritable(
                 line,
                 "indices too far apart to place in a JSON array",
@@ -378,19 +356,12 @@ fn write_refs_cell<I: ElementId + fmt::Display>(
         Some(Cell::Null) => w.raw("\"null\""),
         Some(Cell::Invalid(r)) => w.str(r.as_str()),
         Some(Cell::Value(list)) => {
-            if let Some(ids) = list
-                .iter()
-                .map(|c| c.value().map(|id| id.index()))
-                .collect::<Option<alloc::vec::Vec<_>>>()
-            {
-                w.char('[');
-                for (i, id) in ids.iter().enumerate() {
-                    if i > 0 {
-                        w.char(',');
+            if list.iter().all(|c| c.value().is_some()) {
+                w.write_array(list, |w, item| {
+                    if let Some(id) = item.value() {
+                        w.u32(id.index());
                     }
-                    w.u32(*id);
-                }
-                w.char(']');
+                });
             } else {
                 w.write_joined_tsv(list);
             }
@@ -430,17 +401,9 @@ fn write_uri_elements(w: &mut JsonWriter<'_>, map: &IndexMap<Ix, Cell<'_, Text<'
         |_| true,
         |w, cell| {
             w.raw(",\"value\":");
-            write_text_cell_in_meta(w, cell);
+            w.meta_text(Some(cell));
         },
     );
-}
-
-fn write_text_cell_in_meta(w: &mut JsonWriter<'_>, cell: &Cell<'_, Text<'_>>) {
-    match cell {
-        Cell::Null => w.raw("\"null\""),
-        Cell::Value(t) => w.str(t.as_str()),
-        Cell::Invalid(r) => w.str(r.as_str()),
-    }
 }
 
 fn write_contacts(w: &mut JsonWriter<'_>, map: &IndexMap<crate::id::ContactId, Contact<'_>>) {
@@ -766,7 +729,7 @@ fn write_positioned_strings(w: &mut JsonWriter<'_>, map: &IndexMap<Ix, Cell<'_, 
         if len > 0 {
             w.char(',');
         }
-        write_text_cell_in_meta(w, cell);
+        w.meta_text(Some(cell));
         len += 1;
     }
     w.char(']');

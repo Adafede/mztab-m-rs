@@ -51,41 +51,17 @@ impl<'a> Builder<'a> {
                 }
             }
             Event::SmlHeader(info, header) => {
-                self.mztab.sml.get_or_insert_with(Table::default).header = header;
-                (info, LineContent::Header(Section::Sml))
+                set_header(&mut self.mztab.sml, header, info, Section::Sml)
             }
             Event::SmfHeader(info, header) => {
-                self.mztab.smf.get_or_insert_with(Table::default).header = header;
-                (info, LineContent::Header(Section::Smf))
+                set_header(&mut self.mztab.smf, header, info, Section::Smf)
             }
             Event::SmeHeader(info, header) => {
-                self.mztab.sme.get_or_insert_with(Table::default).header = header;
-                (info, LineContent::Header(Section::Sme))
+                set_header(&mut self.mztab.sme, header, info, Section::Sme)
             }
-            Event::Sml(info, row) => {
-                self.mztab
-                    .sml
-                    .get_or_insert_with(Table::default)
-                    .rows
-                    .push(row);
-                (info, LineContent::Row(Section::Sml))
-            }
-            Event::Smf(info, row) => {
-                self.mztab
-                    .smf
-                    .get_or_insert_with(Table::default)
-                    .rows
-                    .push(row);
-                (info, LineContent::Row(Section::Smf))
-            }
-            Event::Sme(info, row) => {
-                self.mztab
-                    .sme
-                    .get_or_insert_with(Table::default)
-                    .rows
-                    .push(row);
-                (info, LineContent::Row(Section::Sme))
-            }
+            Event::Sml(info, row) => push_row(&mut self.mztab.sml, row, info, Section::Sml),
+            Event::Smf(info, row) => push_row(&mut self.mztab.smf, row, info, Section::Smf),
+            Event::Sme(info, row) => push_row(&mut self.mztab.sme, row, info, Section::Sme),
         };
         self.mztab.layout.lines.push(SourceLine {
             content,
@@ -93,6 +69,26 @@ impl<'a> Builder<'a> {
             verbatim: None,
         });
     }
+}
+
+fn set_header<'a, S, R>(
+    slot: &mut Option<Table<'a, S, R>>,
+    header: crate::model::table::Header<'a, S>,
+    info: crate::model::layout::LineInfo,
+    section: Section,
+) -> (crate::model::layout::LineInfo, LineContent<'a>) {
+    slot.get_or_insert_with(Table::default).header = header;
+    (info, LineContent::Header(section))
+}
+
+fn push_row<'a, S, R>(
+    slot: &mut Option<Table<'a, S, R>>,
+    row: R,
+    info: crate::model::layout::LineInfo,
+    section: Section,
+) -> (crate::model::layout::LineInfo, LineContent<'a>) {
+    slot.get_or_insert_with(Table::default).rows.push(row);
+    (info, LineContent::Row(section))
 }
 
 /// Collects events, from [`StreamReader`](crate::StreamReader) for example, into a document.

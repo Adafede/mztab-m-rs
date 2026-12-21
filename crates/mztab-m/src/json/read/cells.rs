@@ -6,7 +6,7 @@ use alloc::string::ToString as _;
 use alloc::vec::Vec;
 use core::str::FromStr;
 
-use super::number::{parse_positive_int, plain, plain_int};
+use super::number::{parse_positive_int, plain, plain_int, plain_int_of};
 use super::param::read_param;
 use super::{
     LazyPath, has_bad_tsv_chars, push_shape, push_text, reanchor_findings,
@@ -16,11 +16,12 @@ use crate::diag::code::Code;
 use crate::diag::finding::{Detail, Finding};
 use crate::diag::location::Location;
 use crate::id::MsRunId;
-use crate::json::value::{Node, Value};
+use crate::json::value::Value;
 use crate::model::List;
 use crate::model::colunit::SpectraRef;
 use crate::owned::IntoOwned as _;
 use crate::param::Param;
+use crate::tsv::table::u32_of;
 use crate::tsv::typing::{self, RawCell};
 use crate::value::NULL;
 use crate::value::cell::Cell;
@@ -40,7 +41,7 @@ fn check_row_string(s: &str, is_last: bool) -> Result<&str, CellBad> {
 }
 
 pub(super) fn cell_text(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -48,7 +49,7 @@ pub(super) fn cell_text(
     let Some(node) = node else {
         return Ok(Cell::Null);
     };
-    match &node.value {
+    match node {
         Value::Null => Ok(Cell::Null),
         Value::String(s) => {
             let s = check_row_string(s, is_last)?;
@@ -62,7 +63,7 @@ pub(super) fn cell_text(
 }
 
 pub(super) fn cell_raw_text(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -70,7 +71,7 @@ pub(super) fn cell_raw_text(
     let Some(node) = node else {
         return Ok(Raw::new(NULL));
     };
-    match &node.value {
+    match node {
         Value::Null => Ok(Raw::new(NULL)),
         Value::String(s) => Ok(Raw::owned(check_row_string(s, is_last)?.to_string())),
         Value::Number(n) => Ok(Raw::owned(plain(n).into_owned())),
@@ -82,7 +83,7 @@ pub(super) fn cell_raw_text(
 }
 
 pub(super) fn cell_decimal(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -90,7 +91,7 @@ pub(super) fn cell_decimal(
     let Some(node) = node else {
         return Ok(Cell::Null);
     };
-    match &node.value {
+    match node {
         Value::Null => Ok(Cell::Null),
         Value::String(s) => {
             let s = check_row_string(s, is_last)?;
@@ -105,7 +106,7 @@ pub(super) fn cell_decimal(
 }
 
 pub(super) fn cell_param(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -113,7 +114,7 @@ pub(super) fn cell_param(
     let Some(node) = node else {
         return Ok(Cell::Null);
     };
-    match &node.value {
+    match node {
         Value::Null => Ok(Cell::Null),
         Value::String(s) => {
             let s = check_row_string(s, is_last)?;
@@ -128,7 +129,7 @@ pub(super) fn cell_param(
 }
 
 pub(super) fn cell_ambiguity(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -136,14 +137,15 @@ pub(super) fn cell_ambiguity(
     let Some(node) = node else {
         return Ok(Cell::Null);
     };
-    match &node.value {
+    match node {
         Value::Null => Ok(Cell::Null),
         Value::String(s) => {
             let s = check_row_string(s, is_last)?;
             Ok(type_into(s, at, findings, typing::ambiguity))
         }
         Value::Number(n) => {
-            let s = plain_int(n).map_or_else(|| plain(n), Cow::Owned);
+            let expanded = plain(n);
+            let s = plain_int_of(&expanded).map_or(expanded, Cow::Owned);
             Ok(type_into(&s, at, findings, typing::ambiguity))
         }
         _ => {
@@ -154,7 +156,7 @@ pub(super) fn cell_ambiguity(
 }
 
 pub(super) fn cell_int<T: FromStr + crate::owned::IntoOwned<Owned = T> + 'static>(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -162,7 +164,7 @@ pub(super) fn cell_int<T: FromStr + crate::owned::IntoOwned<Owned = T> + 'static
     let Some(node) = node else {
         return Ok(Cell::Null);
     };
-    match &node.value {
+    match node {
         Value::Null => Ok(Cell::Null),
         Value::String(s) => {
             let s = check_row_string(s, is_last)?;
@@ -181,8 +183,11 @@ fn cell_int_number<T: FromStr + crate::owned::IntoOwned<Owned = T> + 'static>(
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Cell<'static, T> {
-    let raw = if n.contains(['.', 'e', 'E']) {
-        plain_int(n).map_or_else(|| plain(n), Cow::Owned)
+    let raw = if n == "-0" {
+        Cow::Borrowed("0")
+    } else if n.contains(['.', 'e', 'E']) {
+        let expanded = plain(n);
+        plain_int_of(&expanded).map_or(expanded, Cow::Owned)
     } else {
         Cow::Borrowed(n)
     };
@@ -199,10 +204,10 @@ enum RowListKind<'n> {
 }
 
 type RowListVisit<'v, 'n, 'a> =
-    &'v mut dyn FnMut(&'n Node<'a>, LazyPath<'_>, &mut Vec<Finding>) -> bool;
+    &'v mut dyn FnMut(&'n Value<'a>, LazyPath<'_>, &mut Vec<Finding>) -> bool;
 
 fn prepare_row_list<'n, 'a>(
-    node: Option<&'n Node<'a>>,
+    node: Option<&'n Value<'a>>,
     is_last: bool,
     expected: &'static str,
     at: LazyPath<'_>,
@@ -212,21 +217,19 @@ fn prepare_row_list<'n, 'a>(
     let Some(node) = node else {
         return Ok(RowListKind::Null);
     };
-    match &node.value {
+    match node {
         Value::Null => Ok(RowListKind::Null),
         Value::String(s) => Ok(RowListKind::Tsv(check_row_string(s, is_last)?)),
         Value::Array(items) => {
             if items.is_empty() {
                 return Ok(RowListKind::Null);
             }
-            let base = at.to_path();
             let single = items.len() == 1;
             let last = items.len() - 1;
             let mut aborted = false;
             for (idx, item) in items.iter().enumerate() {
-                let item_path = base.clone().index(u32::try_from(idx).unwrap_or(u32::MAX));
-                let item_at = LazyPath::Exact(&item_path);
-                if let Value::String(s) = &item.value
+                let item_at = at.list_item(u32_of(idx));
+                if let Value::String(s) = item
                     && has_bad_tsv_chars(s, is_last && idx == last)
                 {
                     return Err(CellBad);
@@ -236,7 +239,7 @@ fn prepare_row_list<'n, 'a>(
                     aborted = true;
                     continue;
                 }
-                if let Value::String(s) = &item.value
+                if let Value::String(s) = item
                     && s.contains('|')
                 {
                     push_text(findings, item_at);
@@ -261,13 +264,13 @@ fn prepare_row_list<'n, 'a>(
 }
 
 fn read_row_list<'n, 'a, T: crate::owned::IntoOwned<Owned = T> + 'static>(
-    node: Option<&'n Node<'a>>,
+    node: Option<&'n Value<'a>>,
     is_last: bool,
     expected: &'static str,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
     mut decode_item: impl FnMut(
-        &'n Node<'a>,
+        &'n Value<'a>,
         LazyPath<'_>,
         &mut Vec<Finding>,
     ) -> Option<Cell<'static, T>>,
@@ -291,11 +294,7 @@ fn read_row_list<'n, 'a, T: crate::owned::IntoOwned<Owned = T> + 'static>(
         RowListKind::Array => Ok(Cell::Value(out)),
         RowListKind::Tsv(s) => {
             let mut raw_findings = Vec::new();
-            let mut cx = typing::Cx {
-                line: s,
-                number: 1,
-                findings: &mut raw_findings,
-            };
+            let mut cx = typing::Cx::new(s, 1, &mut raw_findings);
             let val = typing::list(
                 &mut cx,
                 RawCell {
@@ -314,7 +313,7 @@ fn read_row_list<'n, 'a, T: crate::owned::IntoOwned<Owned = T> + 'static>(
 }
 
 pub(super) fn cell_list_text(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -325,7 +324,7 @@ pub(super) fn cell_list_text(
         "an array of strings",
         at,
         findings,
-        |item, item_at, f| match &item.value {
+        |item, item_at, f| match item {
             Value::Null => Some(Cell::Null),
             Value::String(s) => Some(type_into(s, item_at, f, typing::text)),
             _ => {
@@ -338,7 +337,7 @@ pub(super) fn cell_list_text(
 }
 
 pub(super) fn cell_list_decimal(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -349,7 +348,7 @@ pub(super) fn cell_list_decimal(
         "an array of numbers",
         at,
         findings,
-        |item, item_at, f| match &item.value {
+        |item, item_at, f| match item {
             Value::Null => Some(Cell::Null),
             Value::String(s) => Some(type_into(s, item_at, f, typing::decimal)),
             Value::Number(n) => Some(type_into(&plain(n), item_at, f, typing::decimal)),
@@ -363,7 +362,7 @@ pub(super) fn cell_list_decimal(
 }
 
 pub(super) fn cell_list_int(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -374,7 +373,7 @@ pub(super) fn cell_list_int(
         "an array of integers",
         at,
         findings,
-        |item, item_at, f| match &item.value {
+        |item, item_at, f| match item {
             Value::Null => Some(Cell::Null),
             Value::String(s) => Some(type_into(s, item_at, f, typing::integer::<u32>)),
             Value::Number(n) => Some(cell_int_number::<u32>(n, item_at, f)),
@@ -388,7 +387,7 @@ pub(super) fn cell_list_int(
 }
 
 pub(super) fn cell_list_ids<I>(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -399,7 +398,7 @@ pub(super) fn cell_list_ids<I>(
 }
 
 pub(super) fn cell_spectra_refs(
-    node: Option<&Node<'_>>,
+    node: Option<&Value<'_>>,
     is_last: bool,
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
@@ -407,11 +406,11 @@ pub(super) fn cell_spectra_refs(
     let Some(node) = node else {
         return Ok(Cell::Null);
     };
-    if let Value::Array(items) = &node.value {
+    if let Value::Array(items) = node {
         // Reject unrepresentable control chars before decoding to match row-level CellBad ordering.
         let last = items.len().saturating_sub(1);
         for (idx, item) in items.iter().enumerate() {
-            if let Some(Value::String(s)) = item.get("reference").map(|n| &n.value)
+            if let Some(Value::String(s)) = item.get("reference")
                 && has_bad_tsv_chars(s, is_last && idx == last)
             {
                 return Err(CellBad);
@@ -424,65 +423,48 @@ pub(super) fn cell_spectra_refs(
         "an array of spectra references",
         at,
         findings,
-        |item, item_at, f| decode_spectra_ref_item(item, item_at, f),
+        decode_spectra_ref_item,
         |cx, raw| typing::spectra_ref(cx, raw).into_owned(),
     )
 }
 
 fn decode_spectra_ref_item(
-    item: &Node<'_>,
+    item: &Value<'_>,
     item_at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) -> Option<Cell<'static, SpectraRef<'static>>> {
-    enum Sr<'a> {
-        Null,
-        Text(&'a str),
-        Obj {
-            run: &'a str,
-            reference: Option<&'a str>,
-        },
-        BadObj,
-        BadPipe,
-    }
-    if let Value::Object(members) = &item.value {
-        let path = item_at.to_path();
-        unknown_keys(members, &["ms_run", "reference"], &path, findings);
-    }
-    let sr = match &item.value {
-        Value::Null => Sr::Null,
-        Value::String(s) => Sr::Text(s.as_ref()),
-        _ => match (
-            item.get("ms_run").map(|n| &n.value),
-            item.get("reference").map(|n| &n.value),
-        ) {
-            (Some(Value::Number(run)), Some(Value::String(reference))) => {
-                if reference.contains('|') {
-                    Sr::BadPipe
-                } else {
-                    Sr::Obj {
-                        run,
-                        reference: Some(reference.as_ref()),
-                    }
+    match item {
+        Value::Null => Some(Cell::Null),
+        Value::String(s) => Some(type_into(s, item_at, findings, typing::spectra_ref)),
+        Value::Object(members) => {
+            unknown_keys(members, &["ms_run", "reference"], item_at, findings);
+            let mut run = None;
+            let mut reference = None;
+            for (k, v) in members {
+                match k.as_ref() {
+                    "ms_run" if run.is_none() => run = Some(v),
+                    "reference" if reference.is_none() => reference = Some(v),
+                    _ => {}
                 }
             }
-            (Some(Value::Number(run)), Some(Value::Null) | None) => Sr::Obj {
-                run,
-                reference: None,
-            },
-            _ => Sr::BadObj,
-        },
-    };
-    match sr {
-        Sr::Null => Some(Cell::Null),
-        Sr::Text(s) => Some(type_into(s, item_at, findings, typing::spectra_ref)),
-        Sr::Obj { run, reference } => {
-            Some(decode_spectra_ref_obj(run, reference, item_at, findings))
+            match (run, reference) {
+                (Some(Value::Number(_)), Some(Value::String(r))) if r.contains('|') => {
+                    push_text(findings, item_at);
+                    None
+                }
+                (Some(Value::Number(run)), Some(Value::String(r))) => {
+                    Some(decode_spectra_ref_obj(run, Some(r), item_at, findings))
+                }
+                (Some(Value::Number(run)), Some(Value::Null) | None) => {
+                    Some(decode_spectra_ref_obj(run, None, item_at, findings))
+                }
+                _ => {
+                    push_shape(findings, item_at, "a spectra reference");
+                    None
+                }
+            }
         }
-        Sr::BadPipe => {
-            push_text(findings, item_at);
-            None
-        }
-        Sr::BadObj => {
+        _ => {
             push_shape(findings, item_at, "a spectra reference");
             None
         }

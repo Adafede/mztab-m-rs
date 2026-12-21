@@ -12,28 +12,31 @@ pub(crate) enum Value<'a> {
     Bool(bool),
     Number(&'a str),
     String(Cow<'a, str>),
-    Array(Vec<Node<'a>>),
+    Array(Vec<Self>),
     /// Members in input order; duplicates are kept.
-    Object(Vec<(Cow<'a, str>, Node<'a>)>),
+    Object(Vec<(Cow<'a, str>, Self)>),
 }
 
-/// A parsed JSON value with object member lookup.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Node<'a> {
-    pub(crate) value: Value<'a>,
-}
-
-impl Node<'_> {
+impl Value<'_> {
     /// The member `key` of an object (its first occurrence).
     pub(crate) fn get(&self, key: &str) -> Option<&Self> {
-        match &self.value {
-            Value::Object(members) => members.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+        match self {
+            Self::Object(members) => members.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
 
     pub(crate) const fn is_null(&self) -> bool {
-        matches!(self.value, Value::Null)
+        matches!(self, Self::Null)
+    }
+}
+
+/// Adapts a `fmt::Write` sink to JSON-escape everything written to it.
+pub(crate) struct JsonEscaper<'a>(pub(crate) &'a mut dyn fmt::Write);
+
+impl fmt::Write for JsonEscaper<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        write_escaped(self.0, s)
     }
 }
 
@@ -71,8 +74,8 @@ pub(crate) fn write_escaped(out: &mut dyn fmt::Write, text: &str) -> fmt::Result
         let esc = match byte {
             b'"' => "\\\"",
             b'\\' => "\\\\",
-            // TSV cells hold no tab or line feed; a carriage return can be
-            // mid-cell. Other control characters as `\u00XX`.
+            // Escape `\r` concisely; remaining control bytes (`0x00..=0x1f`,
+            // including `\t` and `\n` when present) use `\u00XX`.
             b'\r' => "\\r",
             0..=0x1f => {
                 if idx > start {

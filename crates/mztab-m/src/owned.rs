@@ -173,7 +173,7 @@ impl<K: Ord + Copy + 'static, V: IntoOwned> IntoOwned for IndexMap<K, V> {
     type Owned = IndexMap<K, V::Owned>;
 
     fn into_owned(self) -> Self::Owned {
-        self.into_iter().map(|(k, v)| (k, v.into_owned())).collect()
+        self.map_values(IntoOwned::into_owned)
     }
 }
 

@@ -4,26 +4,28 @@ use alloc::borrow::Cow;
 use alloc::format;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 use core::num::NonZeroU32;
 
 use super::number::{parse_positive_int, plain_int};
 use super::param::read_param;
 use super::{
-    LazyPath, ReadCx, has_bad_tsv_chars, items, push_shape, shape_error, single_item_is_unwritable,
-    type_into, unknown_keys,
+    LazyPath, ReadCx, has_bad_tsv_chars, items, push_shape, single_item_is_unwritable, type_into,
+    unknown_keys,
 };
 use crate::diag::code::Code;
 use crate::diag::finding::{Detail, Finding};
 use crate::diag::location::Path;
 use crate::id::{AssayId, ElementId, InstrumentId, MsRunId, ProtocolId, SampleId, StudyVariableId};
 use crate::json::schema::{RefKind, RefsKind, Shape};
-use crate::json::value::{Node, Value};
+use crate::json::value::Value;
 use crate::meta::key::MtdKey;
 use crate::model::List;
 use crate::model::colunit::ColUnit;
 use crate::model::meta_value::{InsertError, MtdValue};
 use crate::model::metadata::Metadata;
 use crate::owned::IntoOwned as _;
+use crate::param::Param;
 use crate::tsv::mtd::mtd_value;
 use crate::tsv::splitter::Splitter;
 use crate::tsv::typing;
@@ -62,14 +64,14 @@ pub(super) fn insert_mtd(
 
 /// Decodes a JSON metadata value directly into `meta` at `key`.
 pub(super) fn read_meta_field(
-    node: &Node<'_>,
+    node: &Value<'_>,
     shape: Shape,
     key: MtdKey,
     at: &Path,
     meta: &mut Metadata<'static>,
     cx: &mut ReadCx,
 ) {
-    match (&node.value, shape) {
+    match (node, shape) {
         (Value::Null, _) => {}
         (Value::String(s), _) => insert_mtd_string(key, s, at, meta, cx),
         (Value::Number(n), Shape::Ref(kind)) => {
@@ -107,9 +109,7 @@ pub(super) fn read_meta_field(
             read_meta_refs(node, kind, key, at, meta, cx);
         }
         (Value::Array(_), Shape::Publication) => read_meta_publications(node, key, at, meta, cx),
-        _ => {
-            shape_error::<()>(cx, at, expected_shape(shape));
-        }
+        _ => cx.report(Code::JsonShape, at, Detail::Expected(expected_shape(shape))),
     }
 }
 
@@ -125,50 +125,43 @@ const fn expected_shape(shape: Shape) -> &'static str {
     }
 }
 
-fn read_meta_params(
-    node: &Node<'_>,
-    key: MtdKey,
-    at: &Path,
-    meta: &mut Metadata<'static>,
-    cx: &mut ReadCx,
-) {
-    enum ItemKind<'a> {
-        Null,
-        Obj(crate::param::Param<'static>),
-        Str(&'a str),
-    }
+enum ParamItem<'a> {
+    Null,
+    Obj(Param<'static>),
+    Str(&'a str),
+}
 
-    let raw_items = items(node, at, cx);
-    if raw_items.is_empty() {
-        return;
-    }
+fn collect_meta_params<'a>(
+    raw_items: &[(u32, &'a Value<'a>, Path)],
+    cx: &mut ReadCx,
+) -> Option<(Vec<ParamItem<'a>>, bool)> {
     let single = raw_items.len() == 1;
     let last = raw_items.len() - 1;
     let mut splitter = Splitter::new(true);
     let mut needs_tsv_join = false;
     let mut collected = Vec::with_capacity(raw_items.len());
     let mut aborted = false;
-    for (idx, item, here) in &raw_items {
+    for (idx, item, here) in raw_items {
         if single && single_item_is_unwritable(item) {
             cx.report(Code::JsonText, here, Detail::None);
             aborted = true;
             continue;
         }
-        match &item.value {
-            Value::Null => collected.push(ItemKind::Null),
+        match item {
+            Value::Null => collected.push(ParamItem::Null),
             Value::String(s) => {
                 if has_bad_tsv_chars(s, usize::try_from(*idx).unwrap_or(usize::MAX) == last) {
                     cx.report(Code::JsonText, here, Detail::None);
-                    return;
+                    return None;
                 }
                 if s.bytes().any(|b| splitter.step(b)) || !splitter.at_rest() {
                     needs_tsv_join = true;
                 }
-                collected.push(ItemKind::Str(s.as_ref()));
+                collected.push(ParamItem::Str(s.as_ref()));
             }
             Value::Object(_) => {
                 if let Some(p) = read_param(item, LazyPath::Exact(here), &mut cx.findings) {
-                    collected.push(ItemKind::Obj(p));
+                    collected.push(ParamItem::Obj(p));
                 } else {
                     aborted = true;
                 }
@@ -179,21 +172,42 @@ fn read_meta_params(
             }
         }
     }
-    if aborted {
-        return;
-    }
-    if needs_tsv_join {
-        let mut joined = String::new();
-        for (i, item) in collected.into_iter().enumerate() {
-            if i > 0 {
-                joined.push('|');
-            }
-            match item {
-                ItemKind::Null => joined.push_str(NULL),
-                ItemKind::Str(s) => joined.push_str(s),
-                ItemKind::Obj(p) => joined.push_str(&p.to_string()),
+    (!aborted).then_some((collected, needs_tsv_join))
+}
+
+fn join_meta_params(collected: Vec<ParamItem<'_>>) -> String {
+    let mut joined = String::new();
+    for (i, item) in collected.into_iter().enumerate() {
+        if i > 0 {
+            joined.push('|');
+        }
+        match item {
+            ParamItem::Null => joined.push_str(NULL),
+            ParamItem::Str(s) => joined.push_str(s),
+            ParamItem::Obj(p) => {
+                let _ = write!(joined, "{p}").ok();
             }
         }
+    }
+    joined
+}
+
+fn read_meta_params(
+    node: &Value<'_>,
+    key: MtdKey,
+    at: &Path,
+    meta: &mut Metadata<'static>,
+    cx: &mut ReadCx,
+) {
+    let raw_items = items(node, at, cx);
+    if raw_items.is_empty() {
+        return;
+    }
+    let Some((collected, needs_tsv_join)) = collect_meta_params(&raw_items, cx) else {
+        return;
+    };
+    if needs_tsv_join {
+        let joined = join_meta_params(collected);
         let val = cx.type_cell(&joined, at, |tcx, raw| mtd_value(tcx, key.kind(), raw));
         insert_mtd(key, val, at, meta, cx);
         return;
@@ -202,9 +216,9 @@ fn read_meta_params(
         .into_iter()
         .zip(&raw_items)
         .map(|(item, (_, _, here))| match item {
-            ItemKind::Null => Cell::Null,
-            ItemKind::Obj(p) => Cell::Value(p),
-            ItemKind::Str(s) => cx.type_cell(s, here, typing::param),
+            ParamItem::Null => Cell::Null,
+            ParamItem::Obj(p) => Cell::Value(p),
+            ParamItem::Str(s) => cx.type_cell(s, here, typing::param),
         })
         .collect();
     insert_mtd(key, MtdValue::ParamList(Cell::Value(out)), at, meta, cx);
@@ -224,9 +238,9 @@ enum MetaScanItem {
 }
 
 fn scan_meta_array<'n, 'a>(
-    raw_items: &[(u32, &'n Node<'a>, Path)],
+    raw_items: &[(u32, &'n Value<'a>, Path)],
     cx: &mut ReadCx,
-    visit: &mut dyn FnMut(&'n Node<'a>, &Path, &mut Vec<Finding>) -> MetaScanItem,
+    visit: &mut dyn FnMut(&'n Value<'a>, &Path, &mut Vec<Finding>) -> MetaScanItem,
 ) -> bool {
     if raw_items.is_empty() {
         return false;
@@ -236,27 +250,36 @@ fn scan_meta_array<'n, 'a>(
     let mut bad_line_at: Option<Path> = None;
     let mut aborted = false;
     for (idx, item, here) in raw_items {
-        if let Value::String(s) = &item.value
+        let bad_chars = if let Value::String(s) = item
             && has_bad_tsv_chars(s, usize::try_from(*idx).unwrap_or(usize::MAX) == last)
         {
             bad_line_at.get_or_insert_with(|| here.clone());
-        }
+            true
+        } else {
+            false
+        };
         if single && single_item_is_unwritable(item) {
-            cx.report(Code::JsonText, here, Detail::None);
+            if !bad_chars {
+                cx.report(Code::JsonText, here, Detail::None);
+            }
             aborted = true;
             continue;
         }
-        if let Value::String(s) = &item.value
+        if let Value::String(s) = item
             && s.contains('|')
         {
-            cx.report(Code::JsonText, here, Detail::None);
+            if !bad_chars {
+                cx.report(Code::JsonText, here, Detail::None);
+            }
             aborted = true;
             continue;
         }
         match visit(item, here, &mut cx.findings) {
             MetaScanItem::Ok => {}
             MetaScanItem::Pipe => {
-                cx.report(Code::JsonText, here, Detail::None);
+                if !bad_chars {
+                    cx.report(Code::JsonText, here, Detail::None);
+                }
                 aborted = true;
             }
             MetaScanItem::Error => aborted = true,
@@ -270,7 +293,7 @@ fn scan_meta_array<'n, 'a>(
 }
 
 fn read_meta_refs(
-    node: &Node<'_>,
+    node: &Value<'_>,
     kind: RefsKind,
     key: MtdKey,
     at: &Path,
@@ -281,7 +304,7 @@ fn read_meta_refs(
     let raw_items = items(node, at, cx);
     let mut parsed = Vec::with_capacity(raw_items.len());
     if !scan_meta_array(&raw_items, cx, &mut |item, here, findings| {
-        match &item.value {
+        match item {
             Value::Null => parsed.push(RefItem::Null),
             Value::String(s) => parsed.push(RefItem::Str(s.as_ref())),
             Value::Number(n) => parsed.push(parse_positive_int(n).map_or_else(
@@ -335,7 +358,7 @@ fn read_meta_refs(
 
 fn build_ref_cells<I: From<NonZeroU32> + ElementId + crate::owned::IntoOwned<Owned = I>>(
     parsed: &[RefItem<'_>],
-    raw_items: &[(u32, &Node<'_>, Path)],
+    raw_items: &[(u32, &Value<'_>, Path)],
     expected: &'static str,
     findings: &mut Vec<Finding>,
 ) -> List<'static, I> {
@@ -357,7 +380,7 @@ fn build_ref_cells<I: From<NonZeroU32> + ElementId + crate::owned::IntoOwned<Own
 }
 
 fn read_meta_publications(
-    node: &Node<'_>,
+    node: &Value<'_>,
     key: MtdKey,
     at: &Path,
     meta: &mut Metadata<'static>,
@@ -371,12 +394,17 @@ fn read_meta_publications(
     let raw_items = items(node, at, cx);
     let mut parsed = Vec::with_capacity(raw_items.len());
     if !scan_meta_array(&raw_items, cx, &mut |item, here, findings| {
-        match &item.value {
+        match item {
             Value::Null => parsed.push(PubRaw::Null),
             Value::String(s) => parsed.push(PubRaw::Str(s.as_ref())),
             Value::Object(members) => {
-                unknown_keys(members, &["type", "accession"], here, findings);
-                let field = |k: &str| match item.get(k).map(|n| &n.value) {
+                unknown_keys(
+                    members,
+                    &["type", "accession"],
+                    LazyPath::Exact(here),
+                    findings,
+                );
+                let field = |k: &str| match item.get(k) {
                     Some(Value::String(s)) => Some(s.as_ref()),
                     _ => None,
                 };
@@ -420,72 +448,89 @@ fn read_meta_publications(
 /// Decodes a `colunit-*` JSON item (string or `{"column_name": ..., "param": ...}`) into `meta`.
 pub(super) fn read_colunit_item(
     key: MtdKey,
-    unit: &Node<'_>,
+    unit: &Value<'_>,
     at: &Path,
     meta: &mut Metadata<'static>,
     cx: &mut ReadCx,
 ) {
-    match &unit.value {
+    match unit {
         Value::String(s) => insert_mtd_string(key, s, at, meta, cx),
-        Value::Object(members) => {
-            unknown_keys(members, &["column_name", "param"], at, &mut cx.findings);
-            let Some(Value::String(col_s)) = unit.get("column_name").map(|n| &n.value) else {
-                shape_error::<()>(cx, at, "a column unit mapping");
-                return;
-            };
-            let col_s = col_s.as_ref();
-            let param_at = at.clone().key("param");
-            let Some(param_node) = unit.get("param") else {
-                shape_error::<()>(cx, &param_at, "a parameter");
-                return;
-            };
-            let Some(param) = read_param(param_node, LazyPath::Exact(&param_at), &mut cx.findings)
-            else {
-                return;
-            };
-            if col_s.contains(['\t', '\n']) {
-                cx.report(Code::JsonText, at, Detail::None);
-                return;
-            }
-            if col_s.contains('=') {
-                insert_mtd_string(key, &format!("{col_s}={param}"), at, meta, cx);
-                return;
-            }
-            let trimmed = col_s.trim_matches(' ');
-            if trimmed.len() == col_s.len()
-                && let Ok(column) = Text::new(col_s)
-            {
-                let unit_val = ColUnit {
-                    column: column.into_owned(),
-                    param,
-                };
-                insert_mtd(key, MtdValue::ColUnit(Cell::Value(unit_val)), at, meta, cx);
-            } else {
-                let col_cell = cx.type_cell(col_s, at, |tcx, raw| {
-                    let cell = typing::typed(tcx, raw, typing::Spaces::Trim, Text::new, |t| {
-                        (Code::TextCell, t.offset(), Detail::Text(t))
-                    });
-                    if matches!(cell, Cell::Null) {
-                        tcx.report(
-                            Code::TextCell,
-                            raw.offset,
-                            raw.number,
-                            Detail::Text(crate::value::text::TextError::NullLiteral),
-                        );
-                    }
-                    cell
-                });
-                let cell = match col_cell {
-                    Cell::Value(column) => Cell::Value(ColUnit { column, param }),
-                    Cell::Null | Cell::Invalid(_) => {
-                        Cell::Invalid(Raw::owned(format!("{col_s}={param}")))
-                    }
-                };
-                insert_mtd(key, MtdValue::ColUnit(cell), at, meta, cx);
-            }
-        }
-        _ => {
-            shape_error::<()>(cx, at, "a column unit mapping");
-        }
+        Value::Object(members) => read_colunit_object(key, unit, members, at, meta, cx),
+        _ => cx.report(
+            Code::JsonShape,
+            at,
+            Detail::Expected("a column unit mapping"),
+        ),
     }
+}
+
+fn read_colunit_object(
+    key: MtdKey,
+    unit: &Value<'_>,
+    members: &[(Cow<'_, str>, Value<'_>)],
+    at: &Path,
+    meta: &mut Metadata<'static>,
+    cx: &mut ReadCx,
+) {
+    unknown_keys(
+        members,
+        &["column_name", "param"],
+        LazyPath::Exact(at),
+        &mut cx.findings,
+    );
+    let Some(Value::String(col_s)) = unit.get("column_name") else {
+        cx.report(
+            Code::JsonShape,
+            at,
+            Detail::Expected("a column unit mapping"),
+        );
+        return;
+    };
+    let col_s = col_s.as_ref();
+    let param_at = at.clone().key("param");
+    let Some(param_node) = unit.get("param") else {
+        cx.report(Code::JsonShape, &param_at, Detail::Expected("a parameter"));
+        return;
+    };
+    let Some(param) = read_param(param_node, LazyPath::Exact(&param_at), &mut cx.findings) else {
+        return;
+    };
+    if col_s.contains(['\t', '\n']) {
+        cx.report(Code::JsonText, at, Detail::None);
+        return;
+    }
+    if col_s.contains('=') {
+        insert_mtd_string(key, &format!("{col_s}={param}"), at, meta, cx);
+        return;
+    }
+    let trimmed = col_s.trim_matches(' ');
+    if trimmed.len() == col_s.len()
+        && let Ok(column) = Text::new(col_s)
+    {
+        let unit_val = ColUnit {
+            column: column.into_owned(),
+            param,
+        };
+        insert_mtd(key, MtdValue::ColUnit(Cell::Value(unit_val)), at, meta, cx);
+        return;
+    }
+    let col_cell = cx.type_cell(col_s, at, |tcx, raw| {
+        let cell = typing::typed(tcx, raw, typing::Spaces::Trim, Text::new, |t| {
+            (Code::TextCell, t.offset(), Detail::Text(t))
+        });
+        if matches!(cell, Cell::Null) {
+            tcx.report(
+                Code::TextCell,
+                raw.offset,
+                raw.number,
+                Detail::Text(crate::value::text::TextError::NullLiteral),
+            );
+        }
+        cell
+    });
+    let cell = match col_cell {
+        Cell::Value(column) => Cell::Value(ColUnit { column, param }),
+        Cell::Null | Cell::Invalid(_) => Cell::Invalid(Raw::owned(format!("{col_s}={param}"))),
+    };
+    insert_mtd(key, MtdValue::ColUnit(cell), at, meta, cx);
 }

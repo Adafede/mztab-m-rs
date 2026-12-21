@@ -4,20 +4,20 @@ use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::value::{Node, SyntaxError, Value};
+use super::value::{SyntaxError, Value};
 
 /// Nesting deeper than this is refused (the parser recurses).
 const MAX_DEPTH: usize = 128;
 
 /// Parses one JSON text (surrounded by optional whitespace).
-pub(crate) fn parse(text: &str) -> Result<Node<'_>, SyntaxError> {
+pub(crate) fn parse(text: &str) -> Result<Value<'_>, SyntaxError> {
     let mut p = Parser { text, at: 0 };
-    let node = p.value(0)?;
+    let value = p.value(0)?;
     p.space();
     if p.at < text.len() {
         return Err(p.error("text after the JSON value"));
     }
-    Ok(node)
+    Ok(value)
 }
 
 struct Parser<'a> {
@@ -61,25 +61,24 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn value(&mut self, depth: usize) -> Result<Node<'a>, SyntaxError> {
+    fn value(&mut self, depth: usize) -> Result<Value<'a>, SyntaxError> {
         self.space();
-        let value = match self.peek() {
-            None => return Err(self.error("expected a value")),
-            Some(b'n') => self.literal("null", Value::Null)?,
-            Some(b't') => self.literal("true", Value::Bool(true))?,
-            Some(b'f') => self.literal("false", Value::Bool(false))?,
-            Some(b'"') => Value::String(self.string()?),
-            Some(b'[' | b'{') if depth >= MAX_DEPTH => return Err(self.error("nesting too deep")),
-            Some(b'[') => self.array(depth)?,
-            Some(b'{') => self.object(depth)?,
+        match self.peek() {
+            None => Err(self.error("expected a value")),
+            Some(b'n') => self.literal("null", Value::Null),
+            Some(b't') => self.literal("true", Value::Bool(true)),
+            Some(b'f') => self.literal("false", Value::Bool(false)),
+            Some(b'"') => self.string().map(Value::String),
+            Some(b'[' | b'{') if depth >= MAX_DEPTH => Err(self.error("nesting too deep")),
+            Some(b'[') => self.array(depth),
+            Some(b'{') => self.object(depth),
             Some(_) => {
                 let rest = self.text.get(self.at..).unwrap_or_default();
                 let len = number_len(rest).ok_or_else(|| self.error("expected a value"))?;
                 self.at += len;
-                Value::Number(rest.get(..len).unwrap_or_default())
+                Ok(Value::Number(rest.get(..len).unwrap_or_default()))
             }
-        };
-        Ok(Node { value })
+        }
     }
 
     fn array(&mut self, depth: usize) -> Result<Value<'a>, SyntaxError> {
@@ -133,40 +132,54 @@ impl<'a> Parser<'a> {
     fn string(&mut self) -> Result<Cow<'a, str>, SyntaxError> {
         self.at += 1;
         let start = self.at;
-        let mut owned: Option<String> = None;
-        let mut chars = self.text.get(start..).unwrap_or_default().chars();
+        let bytes = self.text.as_bytes().get(start..).unwrap_or_default();
+        let stop = bytes
+            .iter()
+            .position(|&b| b == b'"' || b == b'\\' || b < 0x20);
+        let Some(pos) = stop else {
+            return Err(SyntaxError {
+                at: self.text.len(),
+                what: "unterminated string",
+            });
+        };
+        let at = start + pos;
+        let first = bytes.get(pos).copied();
+        if first == Some(b'"') {
+            self.at = at + 1;
+            return Ok(Cow::Borrowed(self.text.get(start..at).unwrap_or_default()));
+        }
+        if first.is_some_and(|b| b < 0x20) {
+            return Err(SyntaxError {
+                at,
+                what: "control character in string",
+            });
+        }
+        let mut owned = String::from(self.text.get(start..at).unwrap_or_default());
+        let mut chars = self.text.get(at..).unwrap_or_default().chars();
         loop {
-            let at = self.offset(chars.as_str());
+            let cur = self.offset(chars.as_str());
             let Some(c) = chars.next() else {
                 return Err(SyntaxError {
-                    at,
+                    at: cur,
                     what: "unterminated string",
                 });
             };
             match c {
                 '"' => {
-                    let plain = self.text.get(start..at).unwrap_or_default();
                     self.at = self.offset(chars.as_str());
-                    return Ok(owned.map_or(Cow::Borrowed(plain), Cow::Owned));
+                    return Ok(Cow::Owned(owned));
                 }
                 '\\' => {
-                    let buf = owned.get_or_insert_with(|| {
-                        String::from(self.text.get(start..at).unwrap_or_default())
-                    });
                     let escaped = self.escape(&mut chars)?;
-                    buf.push(escaped);
+                    owned.push(escaped);
                 }
                 c if u32::from(c) < 0x20 => {
                     return Err(SyntaxError {
-                        at,
+                        at: cur,
                         what: "control character in string",
                     });
                 }
-                c => {
-                    if let Some(buf) = &mut owned {
-                        buf.push(c);
-                    }
-                }
+                c => owned.push(c),
             }
         }
     }

@@ -1,11 +1,10 @@
 //! Streaming JSON encoder and zero-allocation TSV-writability checks.
 
-use alloc::string::String;
 use core::fmt::{self, Write as _};
 
 use super::unwritable;
 use crate::json::lexer::is_number;
-use crate::json::value::{write_escaped, write_string};
+use crate::json::value::{JsonEscaper, write_escaped, write_string};
 use crate::model::List;
 use crate::model::colunit::{ColUnit, SpectraRef};
 use crate::model::table::OptColumn;
@@ -119,9 +118,7 @@ impl<'a> JsonWriter<'a> {
     }
 
     pub(super) fn raw(&mut self, s: &str) {
-        if self.write_str(s).is_err() {
-            self.err = true;
-        }
+        let _ = self.write_str(s).ok();
     }
 
     pub(super) fn char(&mut self, c: char) {
@@ -129,14 +126,14 @@ impl<'a> JsonWriter<'a> {
     }
 
     pub(super) fn str(&mut self, s: &str) {
-        if !self.err && write_string(self, s).is_err() {
-            self.err = true;
+        if !self.err {
+            let _ = write_string(self, s).ok();
         }
     }
 
     fn fmt(&mut self, args: fmt::Arguments<'_>) {
-        if !self.err && self.write_fmt(args).is_err() {
-            self.err = true;
+        if !self.err {
+            let _ = self.write_fmt(args).ok();
         }
     }
 
@@ -147,8 +144,8 @@ impl<'a> JsonWriter<'a> {
     pub(super) fn opt_ident(&mut self, opt: &OptColumn<'_>) {
         self.char('"');
         self.fmt(format_args!("{}_", opt.target));
-        if !self.err && write_escaped(self, opt.name.as_str()).is_err() {
-            self.err = true;
+        if !self.err {
+            let _ = write_escaped(self, opt.name.as_str()).ok();
         }
         self.char('"');
     }
@@ -222,12 +219,12 @@ impl<'a> JsonWriter<'a> {
             Some(Cell::Null) => self.raw("\"null\""),
             Some(Cell::Invalid(r)) => self.str(r.as_str()),
             Some(Cell::Value(list)) => {
-                if let Some(params) = list
-                    .iter()
-                    .map(Cell::value)
-                    .collect::<Option<alloc::vec::Vec<_>>>()
-                {
-                    self.write_array(&params, |w, p| w.write_param(p, None));
+                if list.iter().all(|c| c.value().is_some()) {
+                    self.write_array(list, |w, item| {
+                        if let Some(p) = item.value() {
+                            w.write_param(p, None);
+                        }
+                    });
                 } else {
                     self.write_joined_tsv(list);
                 }
@@ -240,17 +237,15 @@ impl<'a> JsonWriter<'a> {
             Cell::Null => self.raw("\"null\""),
             Cell::Invalid(r) => self.str(r.as_str()),
             Cell::Value(list) => {
-                if let Some(items) = list
-                    .iter()
-                    .map(Cell::value)
-                    .collect::<Option<alloc::vec::Vec<_>>>()
-                {
-                    self.write_array(&items, |w, pub_item| {
-                        w.raw("{\"type\":");
-                        w.str(pub_item.kind.as_str());
-                        w.raw(",\"accession\":");
-                        w.str(pub_item.accession.as_str());
-                        w.char('}');
+                if list.iter().all(|c| c.value().is_some()) {
+                    self.write_array(list, |w, item| {
+                        if let Some(pub_item) = item.value() {
+                            w.raw("{\"type\":");
+                            w.str(pub_item.kind.as_str());
+                            w.raw(",\"accession\":");
+                            w.str(pub_item.accession.as_str());
+                            w.char('}');
+                        }
                     });
                 } else {
                     self.write_joined_tsv(list);
@@ -353,21 +348,19 @@ impl<'a> JsonWriter<'a> {
             Cell::Null => self.raw("null"),
             Cell::Invalid(r) => self.str(r.as_str()),
             Cell::Value(list) => {
-                if let Some(refs) = list
-                    .iter()
-                    .map(Cell::value)
-                    .collect::<Option<alloc::vec::Vec<_>>>()
-                {
-                    self.write_array(&refs, |w, sr| {
-                        w.fmt(format_args!(
-                            "{{\"ms_run\":{},\"reference\":",
-                            sr.ms_run.get()
-                        ));
-                        match &sr.reference {
-                            Some(reference) => w.str(reference.as_str()),
-                            None => w.raw("null"),
+                if list.iter().all(|c| c.value().is_some()) {
+                    self.write_array(list, |w, item| {
+                        if let Some(sr) = item.value() {
+                            w.fmt(format_args!(
+                                "{{\"ms_run\":{},\"reference\":",
+                                sr.ms_run.get()
+                            ));
+                            match &sr.reference {
+                                Some(reference) => w.str(reference.as_str()),
+                                None => w.raw("null"),
+                            }
+                            w.char('}');
                         }
-                        w.char('}');
                     });
                 } else {
                     self.write_joined_tsv(list);
@@ -377,10 +370,32 @@ impl<'a> JsonWriter<'a> {
     }
 
     pub(super) fn write_joined_tsv<T: fmt::Display>(&mut self, list: &[Cell<'_, T>]) {
-        self.str(&join_tsv_cells(list));
+        if self.err {
+            return;
+        }
+        self.char('"');
+        let mut esc = JsonEscaper(self);
+        for (i, item) in list.iter().enumerate() {
+            if i > 0 && esc.write_str("|").is_err() {
+                break;
+            }
+            let res = match item {
+                Cell::Value(v) => write!(esc, "{v}"),
+                Cell::Null => esc.write_str(NULL),
+                Cell::Invalid(r) => esc.write_str(r.as_str()),
+            };
+            if res.is_err() {
+                break;
+            }
+        }
+        self.char('"');
     }
 
-    fn write_array<T>(&mut self, items: &[T], mut write_item: impl FnMut(&mut Self, &T)) {
+    pub(super) fn write_array<T>(
+        &mut self,
+        items: &[T],
+        mut write_item: impl FnMut(&mut Self, &T),
+    ) {
         if self.err {
             return;
         }
@@ -396,23 +411,4 @@ impl<'a> JsonWriter<'a> {
         }
         self.char(']');
     }
-}
-
-/// Formats a list of typed cells into their `|`-joined TSV string.
-pub(super) fn join_tsv_cells<T: fmt::Display>(list: &[Cell<'_, T>]) -> String {
-    let mut out = String::new();
-    for (i, item) in list.iter().enumerate() {
-        if i > 0 {
-            out.push('|');
-        }
-        match item {
-            Cell::Value(v) => {
-                // Writing to an in-memory String cannot fail.
-                let _ = write!(out, "{v}").ok();
-            }
-            Cell::Null => out.push_str(NULL),
-            Cell::Invalid(r) => out.push_str(r.as_str()),
-        }
-    }
-    out
 }

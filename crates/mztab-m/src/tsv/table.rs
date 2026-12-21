@@ -5,9 +5,7 @@ mod row;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-#[cfg(feature = "json")]
-pub(crate) use row::u32_of;
-pub(crate) use row::{TableRow, row};
+pub(crate) use row::{TableRow, row, u32_of};
 
 use super::typing::{self, Cx, RawCell};
 use crate::diag::code::Code;
@@ -15,7 +13,7 @@ use crate::diag::finding::Detail;
 use crate::id::{AssayId, ElementId, IdConfidenceMeasureId, MsRunId, StudyVariableId, parse_index};
 use crate::model::table::{AbundanceColumn, Column, Header, OptColumn, OptName, OptTarget};
 use crate::value::text::Raw;
-use crate::vocab::section::Section;
+use crate::vocab::section::TableSection;
 
 /// What a header column holds, without borrowing the header text. The
 /// reader keeps one per column to type rows, including across stream chunks.
@@ -110,17 +108,17 @@ impl<'a> Special<'a> {
 
 /// The non-stable columns a table allows. Not generic over the table, so
 /// each branch is one function (and one coverage region), not three.
-fn special_column(label: &str, section: Section) -> Option<Special<'_>> {
+fn special_column(label: &str, section: TableSection) -> Option<Special<'_>> {
     if let Some(opt) = opt_column(label) {
         return Some(Special::Opt(opt));
     }
-    if section == Section::Sme {
+    if section == TableSection::Sme {
         let id = typing::indexed::<IdConfidenceMeasureId>(label, "id_confidence_measure")?;
         return Some(Special::IdConfidence(id));
     }
     let abundance = if let Some(id) = typing::indexed(label, "abundance_assay") {
         AbundanceColumn::Assay(id)
-    } else if section == Section::Smf {
+    } else if section == TableSection::Smf {
         return None;
     } else if let Some(id) = typing::indexed(label, "abundance_study_variable") {
         AbundanceColumn::StudyVariable(id)
@@ -137,7 +135,7 @@ fn special_column(label: &str, section: Section) -> Option<Special<'_>> {
 /// [`Column::Unknown`], with a finding.
 pub(crate) fn header<'a, S: Copy>(
     cx: &mut Cx<'_>,
-    section: Section,
+    section: TableSection,
     cells: impl Iterator<Item = RawCell<'a>>,
     stable: fn(&str) -> Option<S>,
 ) -> (Header<'a, S>, RowSlots<S>) {
@@ -225,15 +223,11 @@ mod tests {
         use super::{header, row};
         use crate::model::rows::SmlRow;
         use crate::tsv::typing::{Cx, RawCell};
-        use crate::vocab::section::Section;
+        use crate::vocab::section::TableSection;
 
         let mut findings = alloc::vec::Vec::new();
         let line = "SMH\tSML_ID\tabundance_assay[1]\tabundance_assay[2]\topt_global_a\topt_global_b\tu1\tu2";
-        let mut cx = Cx {
-            line,
-            number: 1,
-            findings: &mut findings,
-        };
+        let mut cx = Cx::new(line, 1, &mut findings);
         let cells = [
             "SML_ID",
             "abundance_assay[1]",
@@ -250,7 +244,7 @@ mod tests {
             number: u32::try_from(i + 2).unwrap_or(u32::MAX),
             offset: 0,
         });
-        let (_, slots) = header(&mut cx, Section::Sml, cells, SmlColumn::from_label);
+        let (_, slots) = header(&mut cx, TableSection::Sml, cells, SmlColumn::from_label);
         assert_eq!((slots.numbers, slots.opt, slots.unknown), (2, 2, 2));
         let empty_row: SmlRow<'_> = row(&mut cx, &slots, core::iter::empty());
         assert!(empty_row.abundance.capacity() >= 2);

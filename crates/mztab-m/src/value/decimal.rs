@@ -155,8 +155,13 @@ impl<'a> Decimal<'a> {
     }
 
     pub(crate) fn into_static(self) -> Decimal<'static> {
+        let lexeme = if self.kind == DecimalKind::NaN {
+            Cow::Borrowed("NaN")
+        } else {
+            Cow::Owned(self.lexeme.into_owned())
+        };
         Decimal {
-            lexeme: Cow::Owned(self.lexeme.into_owned()),
+            lexeme,
             kind: self.kind,
         }
     }

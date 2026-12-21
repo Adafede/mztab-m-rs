@@ -54,12 +54,15 @@ impl Section {
     /// Case-sensitive (SPEC §6). `COM` belongs to no section.
     #[must_use]
     pub fn from_prefix(prefix: &str) -> Option<(Self, bool)> {
-        Self::ALL.into_iter().find_map(|s| {
-            if s.row_prefix() == prefix {
-                Some((s, false))
-            } else {
-                (s.header_prefix() == Some(prefix)).then_some((s, true))
-            }
+        Some(match prefix {
+            "MTD" => (Self::Mtd, false),
+            "SMH" => (Self::Sml, true),
+            "SML" => (Self::Sml, false),
+            "SFH" => (Self::Smf, true),
+            "SMF" => (Self::Smf, false),
+            "SEH" => (Self::Sme, true),
+            "SME" => (Self::Sme, false),
+            _ => return None,
         })
     }
 }
@@ -86,15 +89,6 @@ impl TableSection {
             Section::Sml => Some(Self::Sml),
             Section::Smf => Some(Self::Smf),
             Section::Sme => Some(Self::Sme),
-        }
-    }
-
-    /// The corresponding [`Section`].
-    pub(crate) const fn section(self) -> Section {
-        match self {
-            Self::Sml => Section::Sml,
-            Self::Smf => Section::Smf,
-            Self::Sme => Section::Sme,
         }
     }
 
@@ -183,10 +177,14 @@ mod tests {
     fn table_sections_exclude_metadata() {
         assert_eq!(TableSection::from_section(Section::Mtd), None, "mtd");
         let mut items = ["a", "b", "c"];
-        for (idx, ts) in TableSection::ALL.into_iter().enumerate() {
-            assert_eq!(TableSection::from_section(ts.section()), Some(ts));
-            assert_eq!(ts.row_prefix(), ts.section().row_prefix());
-            assert_eq!(Some(ts.header_prefix()), ts.section().header_prefix());
+        for (idx, (ts, section)) in TableSection::ALL
+            .into_iter()
+            .zip([Section::Sml, Section::Smf, Section::Sme])
+            .enumerate()
+        {
+            assert_eq!(TableSection::from_section(section), Some(ts));
+            assert_eq!(ts.row_prefix(), section.row_prefix());
+            assert_eq!(Some(ts.header_prefix()), section.header_prefix());
             assert_eq!(ts.index(), idx);
             assert_eq!(Some(*ts.pick(&items)), items.get(idx).copied());
             *ts.pick_mut(&mut items) = ts.name();

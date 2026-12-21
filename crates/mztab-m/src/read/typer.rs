@@ -31,9 +31,6 @@ pub(super) struct Typer {
     current: Option<Section>,
     furthest: Option<Section>,
     seen_keys: BTreeSet<MtdKey>,
-    /// Whether the last metadata line is placed in the model (not unknown,
-    /// not a duplicate).
-    placed: bool,
     sml: Option<RowSlots<SmlColumn>>,
     smf: Option<RowSlots<SmfColumn>>,
     sme: Option<RowSlots<SmeColumn>>,
@@ -65,8 +62,8 @@ impl Typer {
         }
         match core::str::from_utf8(bytes) {
             Ok(text) => {
-                let event = self.typed(text, info);
-                let verbatim = self.verbatim(&event, text);
+                let (event, placed) = self.typed(text, info);
+                let verbatim = self.verbatim(&event, placed, text);
                 sink(event);
                 if let Some(verbatim) = verbatim {
                     sink(Event::Verbatim(verbatim));
@@ -99,11 +96,11 @@ impl Typer {
     }
 
     /// The line's text, if it differs from the canonical form of its event.
-    fn verbatim<'a>(&self, event: &Event<'a>, text: &'a str) -> Option<Verbatim<'a>> {
+    fn verbatim<'a>(&self, event: &Event<'a>, placed: bool, text: &'a str) -> Option<Verbatim<'a>> {
         let mut compare = Compare::new(text);
         let mut out = Out::new(&mut compare);
         let rendered = match event {
-            Event::Metadata(_, entry) => match (&entry.typed, self.placed) {
+            Event::Metadata(_, entry) => match (&entry.typed, placed) {
                 (Some((key, value)), true) => metadata_line(&mut out, *key, value.as_ref()),
                 _ => unknown_line(&mut out, &entry.key, &entry.value),
             },
@@ -135,87 +132,67 @@ impl Typer {
         })
     }
 
-    const fn cx<'l>(findings: &'l mut Vec<Finding>, line: &'l str, number: u32) -> Cx<'l> {
-        Cx {
-            line,
-            number,
-            findings,
-        }
-    }
-
-    /// Types a decoded line into its line event, collecting findings.
-    fn typed<'a>(&mut self, text: &'a str, info: LineInfo) -> Event<'a> {
+    /// Types a decoded line into its line event and whether a metadata line is placed.
+    fn typed<'a>(&mut self, text: &'a str, info: LineInfo) -> (Event<'a>, bool) {
         if text.bytes().all(|b| b == b' ' || b == b'\t') {
-            return Event::Blank(info, Raw::new(text));
+            return (Event::Blank(info, Raw::new(text)), false);
         }
         let prefix = text.split('\t').next().unwrap_or_default();
         if prefix == "COM" {
-            return Event::Comment(info, Raw::new(text));
+            return (Event::Comment(info, Raw::new(text)), false);
         }
         let Some((section, is_header)) = Section::from_prefix(prefix) else {
             let detail =
                 known_prefix_ignoring_case(prefix).map_or(Detail::None, Detail::PrefixCase);
-            let mut cx = Self::cx(&mut self.findings, text, info.number);
+            let mut cx = Cx::new(text, info.number, &mut self.findings);
             cx.report(Code::LinePrefix, 0, 1, detail);
-            return Event::Unrecognized(info, Raw::new(text));
+            return (Event::Unrecognized(info, Raw::new(text)), false);
         };
         self.check_order(section, text, info.number);
-        let mut cx = Self::cx(&mut self.findings, text, info.number);
-        match (section, is_header) {
-            (Section::Mtd, _) => {
-                let (entry, placed) = metadata(&mut cx, &mut self.seen_keys, text);
-                self.placed = placed;
-                Event::Metadata(info, entry)
-            }
-            (Section::Sml, true) => header_slot(
+        let mut cx = Cx::new(text, info.number, &mut self.findings);
+        let Some(ts) = TableSection::from_section(section) else {
+            let (entry, placed) = metadata(&mut cx, &mut self.seen_keys, text);
+            return (Event::Metadata(info, entry), placed);
+        };
+        let event = match (ts, is_header) {
+            (TableSection::Sml, true) => header_event(
                 &mut cx,
                 &mut self.sml,
-                Section::Sml,
+                ts,
+                info,
                 text,
                 SmlColumn::from_label,
-            )
-            .map_or_else(
-                || Event::Unrecognized(info, Raw::new(text)),
-                |h| Event::SmlHeader(info, h),
+                Event::SmlHeader,
             ),
-            (Section::Smf, true) => header_slot(
+            (TableSection::Smf, true) => header_event(
                 &mut cx,
                 &mut self.smf,
-                Section::Smf,
+                ts,
+                info,
                 text,
                 SmfColumn::from_label,
-            )
-            .map_or_else(
-                || Event::Unrecognized(info, Raw::new(text)),
-                |h| Event::SmfHeader(info, h),
+                Event::SmfHeader,
             ),
-            (Section::Sme, true) => header_slot(
+            (TableSection::Sme, true) => header_event(
                 &mut cx,
                 &mut self.sme,
-                Section::Sme,
+                ts,
+                info,
                 text,
                 SmeColumn::from_label,
-            )
-            .map_or_else(
-                || Event::Unrecognized(info, Raw::new(text)),
-                |h| Event::SmeHeader(info, h),
+                Event::SmeHeader,
             ),
-            (Section::Sml, false) => row::<SmlRow<'a>>(&mut cx, self.sml.as_ref(), text)
-                .map_or_else(
-                    || Event::Unrecognized(info, Raw::new(text)),
-                    |r| Event::Sml(info, r),
-                ),
-            (Section::Smf, false) => row::<SmfRow<'a>>(&mut cx, self.smf.as_ref(), text)
-                .map_or_else(
-                    || Event::Unrecognized(info, Raw::new(text)),
-                    |r| Event::Smf(info, r),
-                ),
-            (Section::Sme, false) => row::<SmeRow<'a>>(&mut cx, self.sme.as_ref(), text)
-                .map_or_else(
-                    || Event::Unrecognized(info, Raw::new(text)),
-                    |r| Event::Sme(info, r),
-                ),
-        }
+            (TableSection::Sml, false) => {
+                row_event::<SmlRow<'a>>(&mut cx, self.sml.as_ref(), info, text, Event::Sml)
+            }
+            (TableSection::Smf, false) => {
+                row_event::<SmfRow<'a>>(&mut cx, self.smf.as_ref(), info, text, Event::Smf)
+            }
+            (TableSection::Sme, false) => {
+                row_event::<SmeRow<'a>>(&mut cx, self.sme.as_ref(), info, text, Event::Sme)
+            }
+        };
+        (event, false)
     }
 
     /// Reports a line whose section comes before one already seen, once per
@@ -226,7 +203,7 @@ impl Typer {
         }
         self.current = Some(section);
         if self.furthest.is_some_and(|furthest| section < furthest) {
-            let mut cx = Self::cx(&mut self.findings, text, number);
+            let mut cx = Cx::new(text, number, &mut self.findings);
             cx.report(Code::SectionOrder, 0, 1, Detail::None);
         } else {
             self.furthest = Some(section);
@@ -241,11 +218,39 @@ fn known_prefix_ignoring_case(prefix: &str) -> Option<&'static str> {
         .find(|known| known.eq_ignore_ascii_case(prefix))
 }
 
+fn header_event<'a, S: Copy>(
+    cx: &mut Cx<'_>,
+    slots: &mut Option<RowSlots<S>>,
+    section: TableSection,
+    info: LineInfo,
+    text: &'a str,
+    stable: fn(&str) -> Option<S>,
+    wrap: fn(LineInfo, Header<'a, S>) -> Event<'a>,
+) -> Event<'a> {
+    header_slot(cx, slots, section, text, stable).map_or_else(
+        || Event::Unrecognized(info, Raw::new(text)),
+        |h| wrap(info, h),
+    )
+}
+
+fn row_event<'a, R: TableRow<'a>>(
+    cx: &mut Cx<'_>,
+    slots: Option<&RowSlots<R::Column>>,
+    info: LineInfo,
+    text: &'a str,
+    wrap: fn(LineInfo, R) -> Event<'a>,
+) -> Event<'a> {
+    row(cx, slots, text).map_or_else(
+        || Event::Unrecognized(info, Raw::new(text)),
+        |r| wrap(info, r),
+    )
+}
+
 /// Types a header line, unless the section already has one.
 fn header_slot<'a, S: Copy>(
     cx: &mut Cx<'_>,
     slots: &mut Option<RowSlots<S>>,
-    section: Section,
+    section: TableSection,
     text: &'a str,
     stable: fn(&str) -> Option<S>,
 ) -> Option<Header<'a, S>> {

@@ -8,14 +8,14 @@ mod param;
 mod table;
 
 use alloc::borrow::Cow;
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 
 use super::lexer;
 use super::schema::{SNAKE_DIALECT, TABLE_JSON_KEYS};
-use super::value::{Node, Value};
+use super::value::Value;
 use crate::diag::code::Code;
 use crate::diag::finding::{Detail, Finding, Findings};
 use crate::diag::location::{Location, Path};
@@ -23,6 +23,7 @@ use crate::model::document::MzTab;
 use crate::model::layout::{ExtraLine, LineContent, LineEnding, SourceLayout, SourceLine};
 use crate::owned::IntoOwned;
 use crate::read::event::Parsed;
+use crate::tsv::table::u32_of;
 use crate::tsv::typing::{self, RawCell};
 use crate::value::text::Raw;
 
@@ -39,6 +40,11 @@ impl ReadCx {
             .push(Finding::new(code, Location::Json(at.clone()), detail));
     }
 
+    pub(super) fn report_lazy(&mut self, code: Code, at: LazyPath<'_>, detail: Detail) {
+        self.findings
+            .push(Finding::new(code, Location::Json(at.to_path()), detail));
+    }
+
     pub(super) fn type_cell<'a, T: IntoOwned>(
         &mut self,
         text: &'a str,
@@ -53,18 +59,31 @@ impl ReadCx {
 #[derive(Clone, Copy)]
 pub(super) enum LazyPath<'r> {
     Exact(&'r Path),
-    Key(&'r Path, &'static str),
-    Index(&'r Path, &'static str, u32),
-    OptValue(&'r Path, u32),
+    Row(&'r Path, u32),
+    RowKey(&'r Path, u32, &'static str),
+    RowIndex(&'r Path, u32, &'static str, u32),
+    RowOpt(&'r Path, u32, u32),
+    RowOptField(&'r Path, u32, u32, &'static str),
 }
 
 impl LazyPath<'_> {
     pub(super) fn to_path(self) -> Path {
         match self {
             Self::Exact(path) => path.clone(),
-            Self::Key(path, key) => path.clone().key(key),
-            Self::Index(path, key, idx) => path.clone().key(key).index(idx),
-            Self::OptValue(path, idx) => path.clone().key("opt").index(idx).key("value"),
+            Self::Row(table, row) => table.clone().index(row),
+            Self::RowKey(table, row, key) => table.clone().index(row).key(key),
+            Self::RowIndex(table, row, key, idx) => table.clone().index(row).key(key).index(idx),
+            Self::RowOpt(table, row, idx) => table.clone().index(row).key("opt").index(idx),
+            Self::RowOptField(table, row, idx, field) => {
+                table.clone().index(row).key("opt").index(idx).key(field)
+            }
+        }
+    }
+
+    pub(super) const fn list_item(self, idx: u32) -> Self {
+        match self {
+            Self::RowKey(table, row, key) => Self::RowIndex(table, row, key, idx),
+            other => other,
         }
     }
 }
@@ -88,11 +107,7 @@ pub(super) fn type_into<'a, T: IntoOwned>(
     f: impl FnOnce(&mut typing::Cx<'_>, RawCell<'a>) -> T,
 ) -> T::Owned {
     let mut raw_findings = Vec::new();
-    let mut cx = typing::Cx {
-        line: text,
-        number: 1,
-        findings: &mut raw_findings,
-    };
+    let mut cx = typing::Cx::new(text, 1, &mut raw_findings);
     let value = f(
         &mut cx,
         RawCell {
@@ -159,9 +174,9 @@ pub(super) fn parse_bytes(input: &[u8]) -> Parsed<'static> {
     }
 }
 
-fn read_document(root: &Node<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) -> bool {
+fn read_document(root: &Value<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) -> bool {
     let top = Path::new();
-    let Value::Object(members) = &root.value else {
+    let Value::Object(members) = root else {
         cx.report(Code::JsonShape, &top, Detail::Expected("an object"));
         return false;
     };
@@ -184,7 +199,7 @@ fn read_document(root: &Node<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) -
         feature_key,
         evidence_key,
     ];
-    unknown_keys(members, &known, &top, &mut cx.findings);
+    unknown_keys(members, &known, LazyPath::Exact(&top), &mut cx.findings);
     if let Some(metadata) = root.get("metadata").filter(|n| !n.is_null()) {
         meta::read_metadata(
             metadata,
@@ -199,25 +214,25 @@ fn read_document(root: &Node<'_>, mztab: &mut MzTab<'static>, cx: &mut ReadCx) -
 
 /// The document's `comment` items as a layout of `COM` lines only: written
 /// as TSV they follow the metadata (D-075).
-fn comments(root: &Node<'_>, cx: &mut ReadCx) -> SourceLayout<'static> {
+fn comments(root: &Value<'_>, cx: &mut ReadCx) -> SourceLayout<'static> {
     let mut layout = SourceLayout::default();
     let Some(node) = root.get("comment").filter(|n| !n.is_null()) else {
         return layout;
     };
     let at = Path::new().key("comment");
     for (_, item, here) in items(node, &at, cx) {
-        let Value::Object(members) = &item.value else {
+        let Value::Object(members) = item else {
             cx.report(Code::JsonShape, &here, Detail::Expected("a comment"));
             continue;
         };
         unknown_keys(
             members,
             &["prefix", "msg", "line_number"],
-            &here,
+            LazyPath::Exact(&here),
             &mut cx.findings,
         );
         let valid_prefix = match item.get("prefix").filter(|n| !n.is_null()) {
-            Some(prefix) if !matches!(&prefix.value, Value::String(s) if s == "COM") => {
+            Some(prefix) if !matches!(prefix, Value::String(s) if s == "COM") => {
                 cx.report(
                     Code::JsonShape,
                     &here.clone().key("prefix"),
@@ -230,7 +245,7 @@ fn comments(root: &Node<'_>, cx: &mut ReadCx) -> SourceLayout<'static> {
         let valid_line = match item.get("line_number").filter(|n| !n.is_null()) {
             Some(line)
                 if !matches!(
-                    &line.value,
+                    line,
                     Value::Number(n) if number::parse_positive_int(n).is_some()
                 ) =>
             {
@@ -243,7 +258,7 @@ fn comments(root: &Node<'_>, cx: &mut ReadCx) -> SourceLayout<'static> {
             }
             _ => true,
         };
-        let msg = match item.get("msg").map(|n| &n.value) {
+        let msg = match item.get("msg") {
             Some(Value::String(s)) => s.as_ref(),
             Some(Value::Null) | None => "",
             Some(_) => {
@@ -282,31 +297,46 @@ fn line_column(text: &str, at: usize) -> (u32, u32) {
         .get(start..)
         .map_or(0, |s| s.chars().count())
         .saturating_add(1);
-    let n = |x: usize| u32::try_from(x).unwrap_or(u32::MAX);
-    (n(line), n(column))
+    (u32_of(line), u32_of(column))
+}
+
+fn report_dup_key(findings: &mut Vec<Finding>, at: LazyPath<'_>, key: &str) {
+    findings.push(Finding::new(
+        Code::JsonShape,
+        Location::Json(at.to_path().key(key.to_string())),
+        Detail::Expected("a member only once"),
+    ));
 }
 
 /// Reports members not in `known`, and repeated members (the first one is read).
+/// Uses a `u64` bitmask for up to 64 known keys so valid objects do not allocate.
 pub(super) fn unknown_keys(
-    members: &[(Cow<'_, str>, Node<'_>)],
+    members: &[(Cow<'_, str>, Value<'_>)],
     known: &[&str],
-    at: &Path,
+    at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) {
-    let mut seen = BTreeSet::new();
+    let mut seen_known = 0_u64;
+    let mut seen_unknown: Vec<&str> = Vec::new();
     for (key, _) in members {
-        if !seen.insert(key.as_ref()) {
-            let here = at.clone().key(key.to_string());
-            findings.push(Finding::new(
-                Code::JsonShape,
-                Location::Json(here),
-                Detail::Expected("a member only once"),
-            ));
-        } else if !known.contains(&key.as_ref()) {
-            let here = at.clone().key(key.to_string());
+        let k = key.as_ref();
+        if let Some(idx) = known.iter().position(|&name| name == k)
+            && let Some(bit) = u32::try_from(idx).ok().and_then(|s| 1_u64.checked_shl(s))
+        {
+            let dup = seen_known & bit != 0;
+            seen_known |= bit;
+            if dup {
+                report_dup_key(findings, at, k);
+            }
+            continue;
+        }
+        if seen_unknown.contains(&k) {
+            report_dup_key(findings, at, k);
+        } else {
+            seen_unknown.push(k);
             findings.push(Finding::new(
                 Code::JsonUnknownKey,
-                Location::Json(here),
+                Location::Json(at.to_path().key(key.to_string())),
                 Detail::None,
             ));
         }
@@ -315,11 +345,11 @@ pub(super) fn unknown_keys(
 
 /// The items of an array, with their positions and pointers.
 pub(super) fn items<'n, 'a>(
-    node: &'n Node<'a>,
+    node: &'n Value<'a>,
     at: &Path,
     cx: &mut ReadCx,
-) -> Vec<(u32, &'n Node<'a>, Path)> {
-    let Value::Array(items) = &node.value else {
+) -> Vec<(u32, &'n Value<'a>, Path)> {
+    let Value::Array(items) = node else {
         cx.report(Code::JsonShape, at, Detail::Expected("an array"));
         return Vec::new();
     };
@@ -327,15 +357,10 @@ pub(super) fn items<'n, 'a>(
         .iter()
         .enumerate()
         .map(|(n, item)| {
-            let index = u32::try_from(n).unwrap_or(u32::MAX);
+            let index = u32_of(n);
             (index, item, at.clone().index(index))
         })
         .collect()
-}
-
-pub(super) fn shape_error<T>(cx: &mut ReadCx, at: &Path, expected: &'static str) -> Option<T> {
-    cx.report(Code::JsonShape, at, Detail::Expected(expected));
-    None
 }
 
 pub(super) fn push_shape(findings: &mut Vec<Finding>, at: LazyPath<'_>, expected: &'static str) {
@@ -359,10 +384,36 @@ pub(super) fn has_bad_tsv_chars(text: &str, ends_line: bool) -> bool {
     crate::write::render::bad_raw_reason(text, ends_line).is_some()
 }
 
-pub(super) fn single_item_is_unwritable(item: &Node<'_>) -> bool {
-    matches!(&item.value, Value::Null)
-        || matches!(&item.value, Value::String(s) if {
+pub(super) fn single_item_is_unwritable(item: &Value<'_>) -> bool {
+    matches!(item, Value::Null)
+        || matches!(item, Value::String(s) if {
             let trimmed = s.trim_matches(' ');
             trimmed.is_empty() || trimmed == crate::value::NULL
         })
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use alloc::string::ToString as _;
+
+    use super::LazyPath;
+    use crate::diag::location::{Location, Path};
+
+    #[test]
+    fn lazy_path_list_item_maps_row_key_and_preserves_other() {
+        let base = Path::new().key("smallMoleculeSummary");
+        let item = LazyPath::RowKey(&base, 2, "smiles").list_item(1);
+        assert_eq!(
+            Location::Json(item.to_path()).to_string(),
+            "/smallMoleculeSummary/2/smiles/1"
+        );
+        let exact = LazyPath::Exact(&base).list_item(3);
+        assert_eq!(
+            Location::Json(exact.to_path()).to_string(),
+            "/smallMoleculeSummary"
+        );
+    }
 }

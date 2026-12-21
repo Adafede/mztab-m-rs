@@ -73,9 +73,12 @@ impl MzTab<'_> {
             ..Stripped::default()
         };
         self.metadata.unknown.clear();
-        self.layout
-            .lines
-            .retain(|line| !matches!(line.content, LineContent::Extra(ExtraLine::Unrecognized(_))));
+        self.layout.lines.retain(|line| {
+            !matches!(
+                line.content,
+                LineContent::UnknownMetadata | LineContent::Extra(ExtraLine::Unrecognized(_))
+            )
+        });
         macro_rules! strip {
             ($table:expr) => {
                 if let Some(t) = $table {
@@ -129,9 +132,20 @@ mod tests {
     }
 
     #[test]
-    fn strip_unknown_drops_unrecognized_layout_lines() {
-        let mut parsed = crate::parse("BAD\tline\nMTD\tmzTab-version\t2.1.0-M\n");
+    fn strip_unknown_drops_unrecognized_and_unknown_metadata_layout_lines() {
+        use super::LineContent;
+        let mut parsed =
+            crate::parse("BAD\tline\nMTD\tnot-a-key\tx\nMTD\tmzTab-version\t2.1.0-M\n");
         let _ = parsed.mztab.strip_unknown();
+        assert!(
+            !parsed
+                .mztab
+                .layout
+                .lines
+                .iter()
+                .any(|l| matches!(l.content, LineContent::UnknownMetadata)),
+            "unknown metadata layout line removed"
+        );
         assert_eq!(
             crate::to_string(&parsed.mztab).as_deref(),
             Ok("MTD\tmzTab-version\t2.1.0-M\n")

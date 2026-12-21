@@ -6,8 +6,10 @@ mod table;
 
 use core::fmt;
 
+use super::schema::{SME_TABLE, SMF_TABLE, SML_TABLE};
 use crate::model::document::MzTab;
 use crate::model::layout::{ExtraLine, LineContent};
+use crate::tsv::table::u32_of;
 use crate::write::error::WriteError;
 use emit::JsonWriter;
 
@@ -23,17 +25,38 @@ use emit::JsonWriter;
 pub(super) fn write(mztab: &MzTab<'_>, out: &mut dyn fmt::Write) -> Result<(), WriteError> {
     let meta_lines = meta::validate_metadata(&mztab.metadata)?;
     let plans = table::plan_tables(mztab, meta_lines)?;
+    validate_comments(mztab)?;
     let mut w = JsonWriter::new(out);
     stream_root(mztab, &plans, &mut w);
     w.finish()
 }
 
+fn validate_comments(mztab: &MzTab<'_>) -> Result<(), WriteError> {
+    for (n, line) in mztab.layout.lines.iter().enumerate() {
+        let LineContent::Extra(ExtraLine::Comment(raw)) = &line.content else {
+            continue;
+        };
+        let text = raw.as_str();
+        let line_no = u32_of(n + 1);
+        if text.split('\t').next() != Some("COM") {
+            return Err(unwritable(
+                line_no,
+                "a blank line with text, or a comment without `COM`",
+            ));
+        }
+        if text.contains('\n') || text.ends_with('\r') {
+            return Err(unwritable(line_no, "raw text with a tab or line break"));
+        }
+    }
+    Ok(())
+}
+
 fn stream_root(mztab: &MzTab<'_>, plans: &table::TablesPlan<'_>, w: &mut JsonWriter<'_>) {
     w.raw("{\"metadata\":");
     meta::write_metadata(&mztab.metadata, w);
-    write_table_field(w, "smallMoleculeSummary", plans.sml.as_ref());
-    write_table_field(w, "smallMoleculeFeature", plans.smf.as_ref());
-    write_table_field(w, "smallMoleculeEvidence", plans.sme.as_ref());
+    write_table_field(w, SML_TABLE.json, plans.sml.as_ref());
+    write_table_field(w, SMF_TABLE.json, plans.smf.as_ref());
+    write_table_field(w, SME_TABLE.json, plans.sme.as_ref());
     w.raw(",\"comment\":");
     write_comments(mztab, w);
     w.char('}');
@@ -66,7 +89,7 @@ fn write_comments(mztab: &MzTab<'_>, w: &mut JsonWriter<'_>) {
         w.raw("{\"prefix\":\"COM\",\"msg\":");
         w.str(msg);
         w.raw(",\"line_number\":");
-        w.u32(u32::try_from(n + 1).unwrap_or(u32::MAX));
+        w.u32(u32_of(n + 1));
         w.char('}');
     }
     if any {

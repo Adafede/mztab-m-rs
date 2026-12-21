@@ -1,7 +1,6 @@
 //! Pre-flight table validation and direct streaming JSON row serialization.
 
 use alloc::collections::BTreeSet;
-use alloc::string::ToString as _;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -369,35 +368,52 @@ pub(super) fn plan_tables<'a>(
     Ok(TablesPlan { sml, smf, sme })
 }
 
-fn plan_one<'a, R: JsonRow<'a>>(
-    meta: &Metadata<'_>,
-    table: &'a Table<'a, R::Column, R>,
-    line: &mut u32,
-    anything: &mut bool,
-) -> Result<TablePlan<'a, R>, WriteError> {
-    if *anything {
-        *line = line.saturating_add(1);
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum ColDupKey<'a, S> {
+    Stable(S),
+    Abundance(AbundanceColumn),
+    IdConfidence(IdConfidenceMeasureId),
+    Opt(crate::model::table::OptTarget, &'a str),
+    Unknown(&'a str),
+}
+
+fn col_dup_key<'a, S: Copy>(col: &'a Column<'a, S>) -> ColDupKey<'a, S> {
+    match col {
+        Column::Stable(s) => ColDupKey::Stable(*s),
+        Column::Abundance(a) => ColDupKey::Abundance(*a),
+        Column::IdConfidence(i) => ColDupKey::IdConfidence(*i),
+        Column::Opt(o) => ColDupKey::Opt(o.target, o.name.as_str()),
+        Column::Unknown(raw) => ColDupKey::Unknown(raw.as_str()),
     }
-    let header_line = line.saturating_add(1);
-    let cols = &table.header.columns;
+}
+
+fn check_header_columns<S: Copy + Ord>(
+    header_line: u32,
+    cols: &[Column<'_, S>],
+) -> Result<(), WriteError> {
     let last_col = cols.len().saturating_sub(1);
+    let mut seen = BTreeSet::new();
     for (i, col) in cols.iter().enumerate() {
         if let Column::Unknown(raw) = col {
             check_raw(header_line, raw.as_str(), i == last_col)?;
         }
-    }
-    let mut seen = BTreeSet::new();
-    for col in cols {
-        if !seen.insert(col.to_string()) {
+        if !seen.insert(col_dup_key(col)) {
             return Err(unwritable(header_line, "header repeats a column"));
         }
     }
-    let expected_arrays: Vec<(&'static str, Vec<u32>)> = R::SCHEMA
-        .arrays
-        .iter()
-        .map(|arr| (arr.meta.json, active_element_ids(meta, arr.meta.element)))
-        .collect();
+    Ok(())
+}
+
+type BuiltMembers<'a, S> = (Vec<SlotKind<S>>, Vec<RowMember<'a, S>>, Vec<Vec<u32>>);
+
+fn build_table_members<'a, R: JsonRow<'a>>(
+    header_line: u32,
+    cols: &'a [Column<'a, R::Column>],
+    expected_arrays: &[(&'static str, Vec<u32>)],
+) -> Result<BuiltMembers<'a, R::Column>, WriteError> {
     let mut found_arrays: Vec<Vec<u32>> = alloc::vec![Vec::new(); expected_arrays.len()];
+    let mut array_member_idx: [Option<usize>; 3] = [None; 3];
+    let mut opt_member_idx: Option<usize> = None;
     let mut slot_kinds = Vec::with_capacity(cols.len());
     let mut members: Vec<RowMember<'a, R::Column>> = Vec::new();
     let (mut number_slot, mut opt_slot) = (0_usize, 0_usize);
@@ -409,11 +425,12 @@ fn plan_one<'a, R: JsonRow<'a>>(
             }
             Column::Opt(opt) => {
                 slot_kinds.push(SlotKind::Opt(opt_slot));
-                if let Some(RowMember::Opt(items)) =
-                    members.iter_mut().find(|m| matches!(m, RowMember::Opt(_)))
+                if let Some(idx) = opt_member_idx
+                    && let Some(RowMember::Opt(items)) = members.get_mut(idx)
                 {
                     items.push((opt, opt_slot));
                 } else {
+                    opt_member_idx = Some(members.len());
                     members.push(RowMember::Opt(Vec::from([(opt, opt_slot)])));
                 }
                 opt_slot += 1;
@@ -422,25 +439,36 @@ fn plan_one<'a, R: JsonRow<'a>>(
                 let Some((array_idx, id)) = R::classify_special(other) else {
                     return Err(unwritable(header_line, "column has no JSON form"));
                 };
-                found_arrays
-                    .get_mut(array_idx)
-                    .into_iter()
-                    .for_each(|slot| slot.push(id));
+                if let Some(slot) = found_arrays.get_mut(array_idx) {
+                    slot.push(id);
+                }
                 let json_key = expected_arrays.get(array_idx).map_or("", |(key, _)| *key);
                 slot_kinds.push(SlotKind::Number(number_slot));
-                if let Some(RowMember::Array(_, indices)) = members
-                    .iter_mut()
-                    .find(|m| matches!(m, RowMember::Array(k, _) if *k == json_key))
+                if let Some(idx) = array_member_idx.get(array_idx).copied().flatten()
+                    && let Some(RowMember::Array(_, indices)) = members.get_mut(idx)
                 {
                     indices.push(number_slot);
                 } else {
+                    if let Some(slot) = array_member_idx.get_mut(array_idx) {
+                        *slot = Some(members.len());
+                    }
                     members.push(RowMember::Array(json_key, Vec::from([number_slot])));
                 }
                 number_slot += 1;
             }
         }
     }
-    for (found, (_, expected)) in found_arrays.iter().zip(&expected_arrays) {
+    Ok((slot_kinds, members, found_arrays))
+}
+
+fn verify_array_alignment<'a, R: JsonRow<'a>>(
+    header_line: u32,
+    cols: &[Column<'_, R::Column>],
+    empty_rows: bool,
+    found_arrays: &[Vec<u32>],
+    expected_arrays: &[(&'static str, Vec<u32>)],
+) -> Result<(), WriteError> {
+    for (found, (_, expected)) in found_arrays.iter().zip(expected_arrays) {
         if !found.is_empty() && found.as_slice() != expected.as_slice() {
             return Err(unwritable(
                 header_line,
@@ -448,16 +476,58 @@ fn plan_one<'a, R: JsonRow<'a>>(
             ));
         }
     }
-    if table.rows.is_empty()
-        && cols != &R::SCHEMA.standard_columns(|el| active_element_ids(meta, el))
-    {
-        return Err(unwritable(
-            header_line,
-            "table without rows has a header other than the standard one",
-        ));
+    if empty_rows {
+        let standard = R::SCHEMA.standard_columns(|el| {
+            R::SCHEMA
+                .arrays
+                .iter()
+                .position(|arr| arr.meta.element == el)
+                .and_then(|idx| expected_arrays.get(idx))
+                .map_or_default(|(_, ids)| ids.clone())
+        });
+        if cols != standard.as_slice() {
+            return Err(unwritable(
+                header_line,
+                "table without rows has a header other than the standard one",
+            ));
+        }
     }
-    check_rows(header_line, last_col, &slot_kinds, &table.rows)?;
-    *line = header_line.saturating_add(u32::try_from(table.rows.len()).unwrap_or(u32::MAX));
+    Ok(())
+}
+
+fn plan_one<'a, R: JsonRow<'a>>(
+    meta: &Metadata<'_>,
+    table: &'a Table<'a, R::Column, R>,
+    line: &mut u32,
+    anything: &mut bool,
+) -> Result<TablePlan<'a, R>, WriteError> {
+    if *anything {
+        *line = line.saturating_add(1);
+    }
+    let header_line = line.saturating_add(1);
+    let cols = &table.header.columns;
+    check_header_columns(header_line, cols)?;
+    let expected_arrays: Vec<(&'static str, Vec<u32>)> = R::SCHEMA
+        .arrays
+        .iter()
+        .map(|arr| (arr.meta.json, active_element_ids(meta, arr.meta.element)))
+        .collect();
+    let (slot_kinds, members, found_arrays) =
+        build_table_members::<R>(header_line, cols, &expected_arrays)?;
+    verify_array_alignment::<R>(
+        header_line,
+        cols,
+        table.rows.is_empty(),
+        &found_arrays,
+        &expected_arrays,
+    )?;
+    check_rows(
+        header_line,
+        cols.len().saturating_sub(1),
+        &slot_kinds,
+        &table.rows,
+    )?;
+    *line = header_line.saturating_add(crate::tsv::table::u32_of(table.rows.len()));
     *anything = true;
     Ok(TablePlan {
         members,
@@ -484,7 +554,7 @@ fn check_rows<'a, R: JsonRow<'a>>(
     rows: &'a [R],
 ) -> Result<(), WriteError> {
     for (r, row) in rows.iter().enumerate() {
-        let row_line = header_line.saturating_add(u32::try_from(r + 1).unwrap_or(u32::MAX));
+        let row_line = header_line.saturating_add(crate::tsv::table::u32_of(r + 1));
         let has_extra = !row.extra().is_empty();
         for (i, kind) in slot_kinds.iter().enumerate() {
             let ends = !has_extra && i == last_col;
@@ -519,16 +589,14 @@ pub(super) fn write_table<'a, R: JsonRow<'a>>(w: &mut JsonWriter<'_>, plan: &Tab
     w.char(']');
 }
 
-fn write_indexed_number(w: &mut JsonWriter<'_>, cells: &[Cell<'_, Decimal<'_>>], idx: usize) {
+fn write_indexed_cell<'a, 'w, T>(
+    w: &mut JsonWriter<'w>,
+    cells: &[Cell<'a, T>],
+    idx: usize,
+    write_cell: impl FnOnce(&mut JsonWriter<'w>, &Cell<'a, T>),
+) {
     match cells.get(idx) {
-        Some(cell) => w.cell_decimal(cell),
-        None => w.raw("null"),
-    }
-}
-
-fn write_indexed_opt(w: &mut JsonWriter<'_>, cells: &[Cell<'_, Text<'_>>], idx: usize) {
-    match cells.get(idx) {
-        Some(cell) => w.cell_text(cell),
+        Some(cell) => write_cell(w, cell),
         None => w.raw("null"),
     }
 }
@@ -557,7 +625,7 @@ fn write_row<'a, R: JsonRow<'a>>(
                     if i > 0 {
                         w.char(',');
                     }
-                    write_indexed_number(w, row.numbers(), *idx);
+                    write_indexed_cell(w, row.numbers(), *idx, JsonWriter::cell_decimal);
                 }
                 w.char(']');
             }
@@ -570,7 +638,7 @@ fn write_row<'a, R: JsonRow<'a>>(
                     w.raw("{\"identifier\":");
                     w.opt_ident(opt);
                     w.raw(",\"param\":null,\"value\":");
-                    write_indexed_opt(w, row.opt(), *idx);
+                    write_indexed_cell(w, row.opt(), *idx, JsonWriter::cell_text);
                     w.char('}');
                 }
                 w.char(']');

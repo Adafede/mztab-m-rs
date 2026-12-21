@@ -1,7 +1,6 @@
 //! Typing `MTD` metadata lines.
 
 use alloc::collections::BTreeSet;
-use alloc::vec::Vec;
 
 use crate::diag::code::Code;
 use crate::diag::finding::Detail;
@@ -50,7 +49,13 @@ pub(super) fn metadata<'a>(
     let trailing = check_trailing_cells(cx, text, value, parts);
     let parsed = key.text.parse::<MtdKey>().ok();
     let placed = check_key_uniqueness(cx, seen, key, parsed);
-    let typed = parsed.map(|k| (k, type_mtd_value(cx, text, k, value)));
+    let typed = parsed.map(|k| {
+        let val = value.map_or_else(
+            || MtdValue::empty_invalid(k.kind()),
+            |raw| mtd_value(cx, k.kind(), raw),
+        );
+        (k, val)
+    });
     let entry = MtdEntry {
         key: Raw::new(key.text),
         value: Raw::new(value.map_or("", |v| v.text)),
@@ -101,29 +106,4 @@ fn check_key_uniqueness(
         }
         Some(_) => true,
     }
-}
-
-fn type_mtd_value<'a>(
-    cx: &mut Cx<'_>,
-    text: &'a str,
-    key: MtdKey,
-    value: Option<RawCell<'a>>,
-) -> MtdValue<'a> {
-    if let Some(raw) = value {
-        return mtd_value(cx, key.kind(), raw);
-    }
-    // Already reported as a missing cell; typing the empty text would report it
-    // a second time.
-    let raw = RawCell {
-        text: "",
-        number: 3,
-        offset: text.len(),
-    };
-    let mut quiet = Vec::new();
-    let mut silent = Cx {
-        line: cx.line,
-        number: cx.number,
-        findings: &mut quiet,
-    };
-    mtd_value(&mut silent, key.kind(), raw)
 }

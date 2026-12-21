@@ -2,17 +2,9 @@
 
 use core::fmt::{self, Write as _};
 
-use super::value::{write_escaped, write_string};
+use super::value::{JsonEscaper, write_string};
 use crate::diag::finding::{Detail, Findings};
 use crate::diag::location::Location;
-
-struct JsonEscaper<'a>(&'a mut dyn fmt::Write);
-
-impl fmt::Write for JsonEscaper<'_> {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        write_escaped(self.0, s)
-    }
-}
 
 fn write_escaped_display(out: &mut dyn fmt::Write, value: impl fmt::Display) -> fmt::Result {
     out.write_char('"')?;

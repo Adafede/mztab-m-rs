@@ -210,7 +210,7 @@ impl Findings {
     /// Whether any finding is an error.
     #[must_use]
     pub fn has_errors(&self) -> bool {
-        self.max_severity() == Some(Severity::Error)
+        self.0.iter().any(|f| f.severity == Severity::Error)
     }
 
     /// The findings as a `Vec`.

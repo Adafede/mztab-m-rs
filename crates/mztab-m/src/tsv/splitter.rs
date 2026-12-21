@@ -1,24 +1,17 @@
 //! Bracket- and quote-aware `|` list splitter shared by reader and writer.
 
-/// Calls `visit(offset, item)` for each `|`-separated item, stopping early
-/// and returning `false` if `visit` returns `false`. With `brackets`, a `|`
-/// inside `[…]` or inside double quotes does not split (parameter lists).
-pub(crate) fn visit_list<'a>(
-    text: &'a str,
-    brackets: bool,
-    mut visit: impl FnMut(usize, &'a str) -> bool,
-) -> bool {
+/// Calls `visit(offset, item)` for each `|`-separated item. With `brackets`,
+/// a `|` inside `[…]` or inside double quotes does not split (parameter lists).
+pub(crate) fn visit_list<'a>(text: &'a str, brackets: bool, mut visit: impl FnMut(usize, &'a str)) {
     let mut start = 0;
     let mut splitter = Splitter::new(brackets);
     for (at, byte) in text.bytes().enumerate() {
         if splitter.step(byte) {
-            if !visit(start, text.get(start..at).unwrap_or_default()) {
-                return false;
-            }
+            visit(start, text.get(start..at).unwrap_or_default());
             start = at + 1;
         }
     }
-    visit(start, text.get(start..).unwrap_or_default())
+    visit(start, text.get(start..).unwrap_or_default());
 }
 
 /// The state of a list split: which `|` separate items. The reader splits
@@ -71,10 +64,9 @@ mod tests {
     fn list_splitting() {
         let split = |s, brackets| -> Vec<_> {
             let mut items = Vec::new();
-            assert!(visit_list(s, brackets, |at, item| {
+            visit_list(s, brackets, |at, item| {
                 items.push((at, item));
-                true
-            }));
+            });
             items
         };
         let plain = split("a|b||c", false);
@@ -96,25 +88,6 @@ mod tests {
             split("a\"|b", false),
             [(0, "a\""), (3, "b")],
             "quotes only matter in parameter lists"
-        );
-
-        let collect_until = |s| {
-            let mut seen = Vec::new();
-            let completed = visit_list(s, false, |_, item| {
-                seen.push(item);
-                item != "b"
-            });
-            (completed, seen)
-        };
-        assert_eq!(
-            collect_until("a|b|c"),
-            (false, Vec::from(["a", "b"])),
-            "early stop returns false after second item"
-        );
-        assert_eq!(
-            collect_until("a|c"),
-            (true, Vec::from(["a", "c"])),
-            "full visit returns true with all items"
         );
     }
 }

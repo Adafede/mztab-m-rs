@@ -44,18 +44,44 @@ pub(crate) struct Cx<'l> {
     pub(crate) line: &'l str,
     pub(crate) number: u32,
     pub(crate) findings: &'l mut Vec<Finding>,
+    last_offset: usize,
+    last_col: usize,
 }
 
-impl Cx<'_> {
+impl<'l> Cx<'l> {
+    pub(crate) const fn new(line: &'l str, number: u32, findings: &'l mut Vec<Finding>) -> Self {
+        Self {
+            line,
+            number,
+            findings,
+            last_offset: 0,
+            last_col: 0,
+        }
+    }
+
     /// The location of byte `offset` of the line, in cell `cell`.
-    pub(crate) fn at(&self, offset: usize, cell: u32) -> Location {
+    pub(crate) fn at(&mut self, offset: usize, cell: u32) -> Location {
         Location::text(self.number, self.column(offset)).with_cell(cell)
     }
 
     /// The 1-based column of byte `offset`, counted in characters.
-    pub(crate) fn column(&self, offset: usize) -> u32 {
-        let before = self.line.get(..offset).unwrap_or(self.line);
-        u32::try_from(before.chars().count()).map_or(u32::MAX, |n| n.saturating_add(1))
+    pub(crate) fn column(&mut self, offset: usize) -> u32 {
+        let clamped = offset.min(self.line.len());
+        let (from, base) = if clamped >= self.last_offset {
+            (self.last_offset, self.last_col)
+        } else {
+            (0, 0)
+        };
+        let slice = self.line.get(from..clamped).unwrap_or_default();
+        let added = if slice.is_ascii() {
+            slice.len()
+        } else {
+            slice.chars().count()
+        };
+        let col = base.saturating_add(added);
+        self.last_offset = clamped;
+        self.last_col = col;
+        u32::try_from(col).map_or(u32::MAX, |n| n.saturating_add(1))
     }
 
     /// Records a finding at byte `offset` of cell `cell`.
@@ -263,10 +289,31 @@ pub(crate) fn list<'a, T>(
         Pre::Invalid(raw) => return Cell::Invalid(raw),
         Pre::Parse(..) => {}
     }
+    if !raw.text.as_bytes().contains(&b'|') {
+        return Cell::Value(alloc::vec![item(cx, raw)]);
+    }
     let mut items = Vec::new();
     visit_list(raw.text, brackets, |at, text| {
         items.push(item(cx, raw.part(text, at)));
-        true
     });
     Cell::Value(items)
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::Cx;
+    use alloc::vec::Vec;
+
+    #[test]
+    fn cx_column_tracks_forward_and_backward_offsets() {
+        let mut findings = Vec::new();
+        let mut cx = Cx::new("a\té\tc", 1, &mut findings);
+        assert_eq!(cx.column(0), 1);
+        assert_eq!(cx.column(2), 3);
+        assert_eq!(cx.column(5), 5);
+        assert_eq!(cx.column(2), 3);
+    }
 }

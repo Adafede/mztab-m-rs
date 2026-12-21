@@ -2026,8 +2026,7 @@ fn json_writer_skips_inactive_elements_and_pads_custom() {
     use mztab_m::{Assay, AssayId, Cell, Ix, MsRunId, Param, Raw, StudyVariable, StudyVariableId};
 
     let mut m = MzTab::default();
-    // Empty Assay and StudyVariable must be skipped (kills assay_is_active/sv_is_active -> true),
-    // while fragmentation_method-only MsRun must be emitted (kills write_ms_runs `!` deletion).
+    // Empty Assay and StudyVariable must be skipped; fragmentation_method-only MsRun is emitted.
     m.metadata
         .assay
         .insert(AssayId::new(1).expect("nz"), Assay::default());
@@ -2053,7 +2052,7 @@ fn json_writer_skips_inactive_elements_and_pads_custom() {
         Cell::Invalid(Raw::new("bad\r")),
         Cell::Value(Param::parse("[, , p, ]").expect("param")),
     ]));
-    // custom[1] param + custom[3] invalid exercises len += 1 in write_positioned_params.
+    // custom[1] param followed by custom[3] invalid leaves a single null slot at index 2.
     m.metadata.custom.insert(
         Ix::new(1).expect("nz"),
         Cell::Value(vec![Cell::Value(Param::parse("[, , a, ]").expect("param"))]),
@@ -3470,7 +3469,7 @@ fn json_bom_zero_exponent_and_write_latch_edges() {
         Some("-0")
     );
 
-    // Exhaustive FailAfter across a small document exercises JsonWriter error latching.
+    // Verify JsonWriter propagates formatting failure at every write boundary.
     let small = parse(concat!(
         "MTD\tmzTab-version\t2.1.0-M\n",
         "MTD\tquantification_method\t[MS, MS:1, q, ]\n",
@@ -3632,4 +3631,94 @@ fn json_bad_row_strings_emit_json_text_in_typed_cells() {
             .collect::<Vec<_>>(),
         [Some("100.5")]
     );
+}
+
+#[test]
+fn overhaul_regressions_indices_comments_dup_unknown_and_neg_zero() {
+    use mztab_m::{
+        Cell, ExtraLine, Ix, LineContent, LineEnding, Param, Raw, SourceLine, WriteError,
+    };
+
+    // P0: null padding before custom[2] param + custom[3] invalid must not shift indices.
+    let mut m = MzTab::default();
+    m.metadata.custom.insert(
+        Ix::new(2).expect("nz"),
+        Cell::Value(vec![Cell::Value(Param::parse("[, , p, ]").expect("param"))]),
+    );
+    m.metadata
+        .custom
+        .insert(Ix::new(3).expect("nz"), Cell::Invalid(Raw::new("bad")));
+    let encoded = json::to_string(&m).expect("writable");
+    let decoded = json::parse(&encoded);
+    assert_eq!(
+        decoded.findings.iter().map(|f| f.code).collect::<Vec<_>>(),
+        [Code::ParamSyntax],
+        "findings={:?}",
+        decoded.findings
+    );
+    let keys: Vec<u32> = decoded.mztab.metadata.custom.keys().map(Ix::get).collect();
+    assert_eq!(keys, [2, 3], "encoded={encoded}");
+    assert!(matches!(
+        decoded
+            .mztab
+            .metadata
+            .custom
+            .get(Ix::new(3).expect("nz"))
+            .and_then(Cell::value)
+            .map(Vec::as_slice),
+        Some([Cell::Invalid(raw)]) if raw.as_str() == "bad"
+    ));
+
+    // P1: unwritable COM comments rejected by json::to_string.
+    for bad in ["NOPE\ttext", "COM\ta\nb", "COM\ttrail\r"] {
+        let mut doc = MzTab::default();
+        doc.layout.lines.push(SourceLine {
+            content: LineContent::Extra(ExtraLine::Comment(Raw::new(bad))),
+            ending: LineEnding::Lf,
+            verbatim: None,
+        });
+        assert!(
+            matches!(json::to_string(&doc), Err(WriteError::Unwritable { .. })),
+            "expected Unwritable for {bad:?}"
+        );
+    }
+
+    // Duplicate unknown JSON key reports JsonUnknownKey once and JsonShape on the duplicate.
+    let dup = json::parse(r#"{"metadata":{"mystery":1,"mystery":2}}"#);
+    assert_eq!(
+        dup.findings
+            .iter()
+            .filter(|f| f.code == Code::JsonUnknownKey)
+            .count(),
+        1,
+        "{:?}",
+        dup.findings
+    );
+    assert_eq!(
+        dup.findings
+            .iter()
+            .filter(|f| f.code == Code::JsonShape)
+            .count(),
+        1,
+        "{:?}",
+        dup.findings
+    );
+
+    // -0 on a u32 column normalizes consistently with -0.0 and -0e0.
+    let neg_zero =
+        json::parse(r#"{"smallMoleculeSummary":[{"sml_id":-0},{"sml_id":-0.0},{"sml_id":-0e0}]}"#);
+    assert!(
+        neg_zero.findings.is_empty(),
+        "findings: {:?}",
+        neg_zero.findings
+    );
+    let ids: Vec<Option<u32>> = neg_zero
+        .mztab
+        .sml
+        .expect("sml")
+        .rows
+        .iter()
+        .map(|r| r.sml_id.value().map(|id| id.0))
+        .collect();
+    assert_eq!(ids, [Some(0), Some(0), Some(0)]);
 }

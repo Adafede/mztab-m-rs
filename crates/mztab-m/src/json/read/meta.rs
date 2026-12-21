@@ -6,27 +6,27 @@ use core::num::NonZeroU32;
 
 use super::meta_values::{read_colunit_item, read_meta_field};
 use super::number::parse_positive_int;
-use super::{ReadCx, items, shape_error, unknown_keys};
+use super::{LazyPath, ReadCx, items, unknown_keys};
 use crate::diag::code::Code;
 use crate::diag::finding::Detail;
 use crate::diag::location::Path;
 use crate::id::Ix;
 use crate::json::schema::{Element, ElementProp, Item, METADATA, Shape};
-use crate::json::value::{Node, Value};
+use crate::json::value::Value;
 use crate::model::metadata::Metadata;
 
 pub(super) fn read_metadata(
-    node: &Node<'_>,
+    node: &Value<'_>,
     at: &Path,
     meta: &mut Metadata<'static>,
     cx: &mut ReadCx,
 ) {
-    let Value::Object(members) = &node.value else {
+    let Value::Object(members) = node else {
         cx.report(Code::JsonShape, at, Detail::Expected("an object"));
         return;
     };
     if let Some(prefix) = node.get("prefix").filter(|n| !n.is_null())
-        && !matches!(&prefix.value, Value::String(s) if s == "MTD")
+        && !matches!(prefix, Value::String(s) if s == "MTD")
     {
         cx.report(
             Code::JsonShape,
@@ -60,17 +60,17 @@ pub(super) fn read_metadata(
             }
         }
     }
-    unknown_keys(members, &known, at, &mut cx.findings);
+    unknown_keys(members, &known, LazyPath::Exact(at), &mut cx.findings);
 }
 
 fn nz(n: u32) -> NonZeroU32 {
     NonZeroU32::new(n).unwrap_or(NonZeroU32::MIN)
 }
 
-fn explicit_ids(items: &[(u32, &Node<'_>, Path)]) -> BTreeSet<u32> {
+fn explicit_ids(items: &[(u32, &Value<'_>, Path)]) -> BTreeSet<u32> {
     items
         .iter()
-        .filter_map(|(_, item, _)| match item.get("id").map(|n| &n.value) {
+        .filter_map(|(_, item, _)| match item.get("id") {
             Some(Value::Number(n)) => parse_positive_int(n).map(NonZeroU32::get),
             _ => None,
         })
@@ -88,17 +88,13 @@ fn next_free_id(position: u32, used: &mut BTreeSet<u32>) -> NonZeroU32 {
 /// The 1-based index of an array item: its explicit `id`, or a free positive id
 /// that does not collide with explicit `id`s in the same array.
 fn item_id(
-    item: &Node<'_>,
+    item: &Value<'_>,
     position: u32,
     at: &Path,
     used: &mut BTreeSet<u32>,
     cx: &mut ReadCx,
 ) -> NonZeroU32 {
-    if let Some(value) = item
-        .get("id")
-        .map(|n| &n.value)
-        .filter(|v| !matches!(v, Value::Null))
-    {
+    if let Some(value) = item.get("id").filter(|v| !v.is_null()) {
         if let Value::Number(n) = value
             && let Some(id) = parse_positive_int(n)
         {
@@ -126,7 +122,7 @@ fn element_known_keys(element: &Element) -> Vec<&'static str> {
 
 fn read_element(
     element: &Element,
-    node: &Node<'_>,
+    node: &Value<'_>,
     at: &Path,
     meta: &mut Metadata<'static>,
     cx: &mut ReadCx,
@@ -136,7 +132,7 @@ fn read_element(
     let mut ids = Vec::with_capacity(raw.len());
     let known = element_known_keys(element);
     for (position, object, here) in raw {
-        let Value::Object(members) = &object.value else {
+        let Value::Object(members) = object else {
             cx.report(Code::JsonShape, &here, Detail::Expected("an object"));
             continue;
         };
@@ -149,7 +145,7 @@ fn read_element(
             read_meta_field(value, shape, elem_key.resolve(id), &there, meta, cx);
         }
         read_element_props(element, id, object, &here, meta, cx);
-        unknown_keys(members, &known, &here, &mut cx.findings);
+        unknown_keys(members, &known, LazyPath::Exact(&here), &mut cx.findings);
     }
     ids.sort_unstable();
     ids.dedup();
@@ -159,7 +155,7 @@ fn read_element(
 fn read_element_props(
     element: &Element,
     elem_id: NonZeroU32,
-    object: &Node<'_>,
+    object: &Value<'_>,
     here: &Path,
     meta: &mut Metadata<'static>,
     cx: &mut ReadCx,
@@ -197,7 +193,7 @@ fn read_element_props(
 
 /// Reads `name[n]` or `elem[id]-sub[n]` parameter arrays, returning the seen indices.
 fn read_indexed_array(
-    node: &Node<'_>,
+    node: &Value<'_>,
     at: &Path,
     meta: &mut Metadata<'static>,
     cx: &mut ReadCx,
@@ -207,18 +203,18 @@ fn read_indexed_array(
     let mut used = explicit_ids(&raw);
     let mut ids = Vec::with_capacity(raw.len());
     for (position, item, here) in raw {
-        let id = match &item.value {
-            Value::Object(_) => item_id(item, position, &here, &mut used, cx),
-            _ => next_free_id(position, &mut used),
-        };
         if item.is_null() {
             continue;
         }
-        if matches!(&item.value, Value::Object(_) | Value::String(_)) {
+        let id = match item {
+            Value::Object(_) => item_id(item, position, &here, &mut used, cx),
+            _ => next_free_id(position, &mut used),
+        };
+        if matches!(item, Value::Object(_) | Value::String(_)) {
             ids.push(id.get());
             read_meta_field(item, Shape::Indexed, make_key(id), &here, meta, cx);
         } else {
-            shape_error::<()>(cx, &here, "a parameter");
+            cx.report(Code::JsonShape, &here, Detail::Expected("a parameter"));
         }
     }
     ids

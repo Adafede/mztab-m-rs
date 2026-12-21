@@ -37,9 +37,21 @@ macro_rules! render_display {
 }
 
 render_display! {
-    Decimal<'_>, Version, Profile, Datatype, AmbiguityCode, u32, i32,
+    Version, AmbiguityCode, u32, i32,
     SmlId, SmfId, SmeId, AssayId, InstrumentId, MsRunId, ProtocolId, SampleId, StudyVariableId,
 }
+
+macro_rules! render_as_str {
+    ($($ty:ty),+ $(,)?) => {$(
+        impl Render for $ty {
+            fn render(&self, out: &mut Out<'_>) -> Result<(), WriteError> {
+                out.str(self.as_str())
+            }
+        }
+    )+};
+}
+
+render_as_str! { Decimal<'_>, Profile, Datatype }
 
 impl Render for Param<'_> {
     const BRACKETS: bool = true;

@@ -82,8 +82,9 @@ pub struct Metadata<'a> {
     /// `colunit-small_molecule_evidence`, one entry per line.
     pub colunit_small_molecule_evidence: Vec<Cell<'a, ColUnit<'a>>>,
     /// `MTD` lines that could not be placed in typed fields (unrecognised keys
-    /// or duplicate single-value keys): `(key, value)` in source order. The value
-    /// is every cell after the key, tabs included.
+    /// or duplicate single-value keys): `(key, value)` in source order. `value`
+    /// holds cell 3; extra trailing cells are only preserved verbatim in
+    /// [`SourceLayout`](crate::SourceLayout).
     pub unknown: Vec<(Raw<'a>, Raw<'a>)>,
 }
 

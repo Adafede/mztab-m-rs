@@ -122,17 +122,7 @@ pub(super) fn write_layout(mztab: &MzTab<'_>, out: &mut dyn fmt::Write) -> Resul
     let lines = &mztab.layout.lines;
     // Where content added after reading goes: after the last line of its
     // kind, or (metadata) before everything if no metadata line exists.
-    let last_metadata = lines.iter().rposition(|l| {
-        matches!(
-            l.content,
-            LineContent::Metadata(_) | LineContent::UnknownMetadata
-        )
-    });
-    let last_table = [
-        last_table_line(lines, TableSection::Sml),
-        last_table_line(lines, TableSection::Smf),
-        last_table_line(lines, TableSection::Sme),
-    ];
+    let (last_metadata, last_table) = last_section_lines(lines);
     if last_metadata.is_none() {
         w.rest_of_metadata(&mut pending)?;
     }
@@ -153,10 +143,26 @@ pub(super) fn write_layout(mztab: &MzTab<'_>, out: &mut dyn fmt::Write) -> Resul
     append_unplaced_tables(&mut w, &mut pending)
 }
 
-fn last_table_line(lines: &[SourceLine<'_>], section: TableSection) -> Option<usize> {
-    lines.iter().rposition(
-        |l| matches!(l.content, LineContent::Header(s) | LineContent::Row(s) if s == section.section()),
-    )
+fn last_section_lines(lines: &[SourceLine<'_>]) -> (Option<usize>, [Option<usize>; 3]) {
+    let mut last_metadata = None;
+    let mut last_table = [None; 3];
+    for (i, line) in lines.iter().enumerate().rev() {
+        match line.content {
+            LineContent::Metadata(_) | LineContent::UnknownMetadata => {
+                last_metadata.get_or_insert(i);
+            }
+            LineContent::Header(s) | LineContent::Row(s) => {
+                if let Some(ts) = TableSection::from_section(s) {
+                    ts.pick_mut(&mut last_table).get_or_insert(i);
+                }
+            }
+            LineContent::Extra(_) => {}
+        }
+        if last_metadata.is_some() && last_table.iter().all(Option::is_some) {
+            break;
+        }
+    }
+    (last_metadata, last_table)
 }
 
 fn append_unplaced_tables<'r, 'a>(

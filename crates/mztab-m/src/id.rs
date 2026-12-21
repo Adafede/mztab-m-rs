@@ -303,6 +303,13 @@ impl<K: Ord + Copy, V> IndexMap<K, V> {
         }
     }
 
+    /// Transforms values in place while preserving sorted unique keys.
+    pub(crate) fn map_values<U>(self, mut f: impl FnMut(V) -> U) -> IndexMap<K, U> {
+        IndexMap {
+            entries: self.entries.into_iter().map(|(k, v)| (k, f(v))).collect(),
+        }
+    }
+
     /// The value at `key`, inserting `V::default()` first if there is none.
     ///
     /// # Examples
@@ -317,29 +324,24 @@ impl<K: Ord + Copy, V> IndexMap<K, V> {
     /// assert_eq!(map.get(one), Some(&vec![7, 8]));
     /// # Ok::<(), &str>(())
     /// ```
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "`at` was just found or just inserted, so it is in bounds"
-    )]
     pub fn get_or_insert_default(&mut self, key: K) -> &mut V
     where
         V: Default,
     {
         if self.entries.last().is_none_or(|(last, _)| *last < key) {
-            self.entries.push((key, V::default()));
-            let at = self.entries.len() - 1;
-            let (_, value) = &mut self.entries[at];
-            return value;
+            return &mut self.entries.push_mut((key, V::default())).1;
         }
-        let at = match self.entries.binary_search_by(|(k, _)| k.cmp(&key)) {
-            Ok(at) => at,
-            Err(at) => {
-                self.entries.insert(at, (key, V::default()));
-                at
+        match self.entries.binary_search_by(|(k, _)| k.cmp(&key)) {
+            Ok(at) => {
+                #[expect(
+                    clippy::indexing_slicing,
+                    reason = "`at` was just returned by `binary_search_by`, so it is in bounds"
+                )]
+                let (_, value) = &mut self.entries[at];
+                value
             }
-        };
-        let (_, value) = &mut self.entries[at];
-        value
+            Err(at) => &mut self.entries.insert_mut(at, (key, V::default())).1,
+        }
     }
 }
 
@@ -366,15 +368,16 @@ impl<K, V> IntoIterator for IndexMap<K, V> {
 /// the same key.
 impl<K: Ord + Copy, V> FromIterator<(K, V)> for IndexMap<K, V> {
     fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Self {
-        let mut raw: Vec<(K, V)> = iter.into_iter().collect();
-        raw.sort_by_key(|(a, _)| *a);
-        let mut entries: Vec<(K, V)> = Vec::with_capacity(raw.len());
-        for (k, v) in raw {
-            match entries.last_mut() {
-                Some((last_k, last_v)) if *last_k == k => *last_v = v,
-                _ => entries.push((k, v)),
+        let mut entries: Vec<(K, V)> = iter.into_iter().collect();
+        entries.sort_by_key(|(a, _)| *a);
+        entries.dedup_by(|later, kept| {
+            if later.0 == kept.0 {
+                core::mem::swap(&mut kept.1, &mut later.1);
+                true
+            } else {
+                false
             }
-        }
+        });
         Self { entries }
     }
 }
