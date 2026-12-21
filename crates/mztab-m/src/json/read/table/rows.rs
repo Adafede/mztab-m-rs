@@ -60,7 +60,7 @@ impl RowScratch {
 
 pub(super) fn fill_table_row<'a>(
     layout: &RowLayout<'_>,
-    row_node: Value<'a>,
+    row_node: &Value<'a>,
     table_at: &Path,
     row_idx: u32,
     cx: &mut ReadCx,
@@ -76,7 +76,7 @@ pub(super) fn fill_table_row<'a>(
         return false;
     };
     scratch.reset();
-    let opt_member = scan_row_members(layout.schema, &members, table_at, row_idx, cx, scratch);
+    let opt_member = scan_row_members(layout.schema, members, table_at, row_idx, cx, scratch);
     let opts: &[Value<'a>] = if layout.has_opt_field {
         opt_member
             .and_then(|idx| members.get(idx))
@@ -93,7 +93,7 @@ pub(super) fn fill_table_row<'a>(
     }
     if let Some(bad_at) = fill_row_cells(
         layout.kinds,
-        &members,
+        members,
         opts,
         table_at,
         row_idx,
@@ -141,9 +141,11 @@ fn scan_row_members(
                     continue;
                 }
                 seen_known |= bit;
-                if let Some(slot) = scratch.stable.get_mut(idx) {
-                    *slot = Some(member_idx);
-                }
+                scratch
+                    .stable
+                    .get_mut(idx)
+                    .into_iter()
+                    .for_each(|slot| *slot = Some(member_idx));
             }
             Some(Key::Array(idx, arr)) => {
                 let bit = 1_u32 << (BIT_ARRAY_BASE + u32_of(idx));
@@ -334,10 +336,7 @@ fn fill_one_cell<'r>(
                 .copied()
                 .flatten()
                 .and_then(|idx| ctx.members.get(idx))
-                .and_then(|(_, v)| match v {
-                    Value::Array(slice) => slice.get(*pos),
-                    _ => None,
-                });
+                .and_then(|(_, v)| v.as_array().and_then(|slice| slice.get(*pos)));
             let cell_at = LazyPath::RowIndex(ctx.table_at, ctx.row_idx, json_key, u32_of(*pos));
             fail_at(
                 cell_decimal(item, is_last, cell_at, ctx.findings),
@@ -356,10 +355,7 @@ fn fill_one_cell<'r>(
                 .copied()
                 .flatten()
                 .and_then(|idx| ctx.members.get(idx))
-                .and_then(|(_, v)| match v {
-                    Value::Array(slice) => slice.get(*pos),
-                    _ => None,
-                });
+                .and_then(|(_, v)| v.as_array().and_then(|slice| slice.get(*pos)));
             let cell_at = LazyPath::RowIndex(ctx.table_at, ctx.row_idx, json_key, u32_of(*pos));
             fail_at(
                 cell_raw_text(item, is_last, cell_at, ctx.findings),

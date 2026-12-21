@@ -151,19 +151,19 @@ macro_rules! type_cow_val {
 pub(super) use type_cow_val;
 
 fn take_first_member<'a>(
-    members: &mut [(Cow<'a, str>, Value<'a>)],
+    members: &mut [(Cow<'a, str>, lexer::TopValue<'a>)],
     key: &str,
-) -> Option<Value<'a>> {
+) -> Option<lexer::TopValue<'a>> {
     members
         .iter_mut()
         .find(|(k, _)| k == key)
-        .map(|(_, v)| core::mem::replace(v, Value::Null))
+        .map(|(_, v)| core::mem::replace(v, lexer::TopValue::Skipped))
 }
 
 /// Reads JSCH JSON. See the [module documentation](super).
 pub(super) fn parse(input: &str) -> Parsed<'_> {
     let text = input.strip_prefix('\u{feff}').unwrap_or(input);
-    let root = match lexer::parse(text) {
+    let root = match lexer::parse_document(text) {
         Ok(root) => root,
         Err(e) => {
             let (line, column) = line_column(text, e.at);
@@ -214,9 +214,13 @@ pub(super) fn parse_bytes(input: &[u8]) -> Parsed<'_> {
     }
 }
 
-fn read_document<'a>(root: Value<'a>, mztab: &mut MzTab<'a>, cx: &mut ReadCx) -> Option<Value<'a>> {
+fn read_document<'a>(
+    root: lexer::TopDoc<'a>,
+    mztab: &mut MzTab<'a>,
+    cx: &mut ReadCx,
+) -> Option<Value<'a>> {
     let top = Path::new();
-    let Value::Object(mut members) = root else {
+    let lexer::TopDoc::Object(mut members) = root else {
         cx.report(Code::JsonShape, &top, Detail::Expected("an object"));
         return None;
     };
@@ -239,9 +243,19 @@ fn read_document<'a>(root: Value<'a>, mztab: &mut MzTab<'a>, cx: &mut ReadCx) ->
         feature_key,
         evidence_key,
     ];
-    unknown_keys(&members, &known, LazyPath::Exact(&top), &mut cx.findings);
-    let comment = take_first_member(&mut members, "comment");
-    if let Some(metadata) = take_first_member(&mut members, "metadata").filter(|n| !n.is_null()) {
+    unknown_key_names(
+        members.iter().map(|(k, _)| k.as_ref()),
+        &known,
+        LazyPath::Exact(&top),
+        &mut cx.findings,
+    );
+    let comment = match take_first_member(&mut members, "comment") {
+        Some(lexer::TopValue::Value(v)) => Some(v),
+        _ => None,
+    };
+    if let Some(lexer::TopValue::Value(metadata)) = take_first_member(&mut members, "metadata")
+        && !metadata.is_null()
+    {
         meta::read_metadata(
             &metadata,
             &Path::new().key("metadata"),
@@ -349,18 +363,17 @@ fn report_dup_key(findings: &mut Vec<Finding>, at: LazyPath<'_>, key: &str) {
     ));
 }
 
-/// Reports members not in `known`, and repeated members (the first one is read).
+/// Reports keys not in `known`, and repeated keys (the first one is read).
 /// Uses a `u64` bitmask for up to 64 known keys so valid objects do not allocate.
-pub(super) fn unknown_keys(
-    members: &[(Cow<'_, str>, Value<'_>)],
+pub(super) fn unknown_key_names<'k>(
+    keys: impl IntoIterator<Item = &'k str>,
     known: &[&str],
     at: LazyPath<'_>,
     findings: &mut Vec<Finding>,
 ) {
     let mut seen_known = 0_u64;
     let mut seen_unknown: Vec<&str> = Vec::new();
-    for (key, _) in members {
-        let k = key.as_ref();
+    for k in keys {
         if let Some(idx) = known.iter().position(|&name| name == k)
             && let Some(bit) = u32::try_from(idx).ok().and_then(|s| 1_u64.checked_shl(s))
         {
@@ -377,11 +390,21 @@ pub(super) fn unknown_keys(
             seen_unknown.push(k);
             findings.push(Finding::new(
                 Code::JsonUnknownKey,
-                Location::Json(at.to_path().key(key.to_string())),
+                Location::Json(at.to_path().key(k.to_string())),
                 Detail::None,
             ));
         }
     }
+}
+
+/// Reports members not in `known`, and repeated members (the first one is read).
+pub(super) fn unknown_keys(
+    members: &[(Cow<'_, str>, Value<'_>)],
+    known: &[&str],
+    at: LazyPath<'_>,
+    findings: &mut Vec<Finding>,
+) {
+    unknown_key_names(members.iter().map(|(k, _)| k.as_ref()), known, at, findings);
 }
 
 /// The items of an array, with their positions and pointers.

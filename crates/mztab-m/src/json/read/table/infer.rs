@@ -10,8 +10,9 @@ use super::{ColKind, Key, RowSchema, row_key};
 use crate::diag::code::Code;
 use crate::diag::finding::{Detail, Finding};
 use crate::diag::location::{Location, Path};
+use crate::json::lexer::{RawTableScan, ScanOrder};
 use crate::json::read::ReadCx;
-use crate::json::value::Value;
+use crate::json::schema::ArrayMeta;
 use crate::model::table::OptColumn;
 use crate::owned::IntoOwned;
 use crate::tsv::table::{parse_opt_rest, u32_of};
@@ -26,7 +27,8 @@ pub(super) enum HeaderToken<'a> {
 
 pub(super) struct PreparedTable<'a> {
     pub(super) header: Vec<HeaderToken<'a>>,
-    pub(super) rows: Vec<Value<'a>>,
+    pub(super) slice: &'a str,
+    pub(super) row_count: usize,
     pub(super) kinds: Vec<ColKind<'a>>,
     pub(super) numbers: usize,
     pub(super) opt: usize,
@@ -36,18 +38,15 @@ pub(super) struct PreparedTable<'a> {
 
 pub(super) fn prepare_table<'a>(
     row_schema: &RowSchema,
-    node: Value<'a>,
+    scan: RawTableScan<'a>,
     at: &Path,
     cx: &mut ReadCx,
 ) -> Option<PreparedTable<'a>> {
-    let Value::Array(rows) = node else {
-        cx.report(Code::JsonShape, at, Detail::Expected("an array"));
-        return None;
-    };
-    if rows.is_empty() {
+    if scan.row_count == 0 {
         return Some(PreparedTable {
             header: Vec::new(),
-            rows,
+            slice: scan.slice,
+            row_count: 0,
             kinds: Vec::new(),
             numbers: 0,
             opt: 0,
@@ -55,8 +54,8 @@ pub(super) fn prepare_table<'a>(
             has_opt_field: false,
         });
     }
-    if !rows.iter().any(|row| matches!(row, Value::Object(_))) {
-        for idx in 0..rows.len() {
+    if !scan.has_object {
+        for idx in 0..scan.row_count {
             cx.report(
                 Code::JsonShape,
                 &at.clone().index(u32_of(idx)),
@@ -70,11 +69,48 @@ pub(super) fn prepare_table<'a>(
         header: Vec::new(),
         kinds: Vec::new(),
     };
-    infer_columns(row_schema, &rows, at, cx, &mut out);
+    let mut seen_ids = BTreeSet::new();
+    let mut opt_idents = scan.opt_idents.into_iter().map(Some).collect::<Vec<_>>();
+    for item in scan.order {
+        match item {
+            ScanOrder::Field(idx) => {
+                if let Some(field) = scan.fields.get(idx)
+                    && let Some(Key::Stable(s_idx)) = row_key(row_schema, field.key.as_ref())
+                {
+                    let json_key = row_schema.stable_keys.get(s_idx).copied().unwrap_or("");
+                    out.header.push(HeaderToken::Stable(s_idx));
+                    out.kinds.push(ColKind::Stable(s_idx, json_key));
+                }
+            }
+            ScanOrder::Array(idx) => {
+                if let Some(field) = scan.fields.get(idx)
+                    && let Some(Key::Array(arr_idx, arr)) = row_key(row_schema, field.key.as_ref())
+                {
+                    register_array_columns(
+                        arr_idx,
+                        arr,
+                        field.max_len.unwrap_or(0),
+                        at,
+                        cx,
+                        &mut seen_ids,
+                        &mut out,
+                    );
+                }
+            }
+            ScanOrder::Opt(idx) => {
+                opt_idents
+                    .get_mut(idx)
+                    .and_then(Option::take)
+                    .into_iter()
+                    .for_each(|ident| register_opt_column(ident, at, cx, &mut out));
+            }
+        }
+    }
     let (numbers, opt, unknown, has_opt_field) = count_slots(&out.kinds);
     Some(PreparedTable {
         header: out.header,
-        rows,
+        slice: scan.slice,
+        row_count: scan.row_count,
         kinds: out.kinds,
         numbers,
         opt,
@@ -108,27 +144,9 @@ fn count_slots(kinds: &[ColKind<'_>]) -> (usize, usize, usize, bool) {
     (numbers, opt, unknown, has_opt_field)
 }
 
-fn max_array_lengths(schema: &RowSchema, rows: &[Value<'_>]) -> Vec<usize> {
-    let mut max_len = alloc::vec![0_usize; schema.arrays.len()];
-    for row in rows {
-        let Value::Object(members) = row else {
-            continue;
-        };
-        for (key, value) in members {
-            if let Value::Array(arr) = value
-                && let Some(Key::Array(index, _)) = row_key(schema, key)
-                && let Some(slot) = max_len.get_mut(index)
-            {
-                *slot = (*slot).max(arr.len());
-            }
-        }
-    }
-    max_len
-}
-
 fn register_array_columns(
     arr_idx: usize,
-    arr: crate::json::schema::ArrayMeta,
+    arr: ArrayMeta,
     len: usize,
     at: &Path,
     cx: &mut ReadCx,
@@ -168,84 +186,24 @@ fn register_array_columns(
     }
 }
 
-fn register_opt_columns<'a>(
-    opts: &[Value<'a>],
-    at: &Path,
-    cx: &mut ReadCx,
-    seen_opts: &mut BTreeSet<Cow<'a, str>>,
-    out: &mut InferCols<'a>,
-) {
-    for opt_node in opts {
-        let Some(ident) = super::rows::opt_name_cow(opt_node) else {
-            continue;
-        };
-        if ident.contains(['\t', '\n', '\r']) || seen_opts.contains(ident.as_ref()) {
-            continue;
-        }
-        let cloned = match ident {
-            Cow::Borrowed(s) => Cow::Borrowed(*s),
-            Cow::Owned(s) => Cow::Owned(s.clone()),
-        };
-        seen_opts.insert(cloned.clone());
-        let parsed = match ident {
-            Cow::Borrowed(s) => parse_opt_rest(s),
-            Cow::Owned(s) => parse_opt_rest(s).map(IntoOwned::into_owned),
-        };
-        if let Some(opt) = parsed {
-            out.header.push(HeaderToken::Opt(opt));
-            out.kinds.push(ColKind::Opt(cloned));
-        } else {
-            cx.report(Code::UnknownColumn, at, Detail::None);
-            out.header
-                .push(HeaderToken::Unknown(Raw::owned(format!("opt_{ident}"))));
-            out.kinds.push(ColKind::InvalidOpt(cloned));
-        }
-    }
-}
-
-fn infer_columns<'a>(
-    schema: &RowSchema,
-    rows: &[Value<'a>],
+fn register_opt_column<'a>(
+    ident: Cow<'a, str>,
     at: &Path,
     cx: &mut ReadCx,
     out: &mut InferCols<'a>,
 ) {
-    let max_len = max_array_lengths(schema, rows);
-    let mut seen_stable = 0_u32;
-    let mut seen_arrays = 0_u8;
-    let mut seen_ids = BTreeSet::new();
-    let mut seen_opts = BTreeSet::new();
-    for row in rows {
-        let Value::Object(members) = row else {
-            continue;
-        };
-        for (key, value) in members {
-            match row_key(schema, key) {
-                Some(Key::Stable(idx)) => {
-                    let bit = 1_u32 << u32_of(idx);
-                    if seen_stable & bit == 0 {
-                        seen_stable |= bit;
-                        let json_key = schema.stable_keys.get(idx).copied().unwrap_or("");
-                        out.header.push(HeaderToken::Stable(idx));
-                        out.kinds.push(ColKind::Stable(idx, json_key));
-                    }
-                }
-                Some(Key::Array(arr_idx, arr)) => {
-                    let bit = 1_u8 << u8::try_from(arr_idx).unwrap_or(0);
-                    if matches!(value, Value::Array(_)) && seen_arrays & bit == 0 {
-                        seen_arrays |= bit;
-                        let len = max_len.get(arr_idx).copied().unwrap_or(0);
-                        register_array_columns(arr_idx, arr, len, at, cx, &mut seen_ids, out);
-                    }
-                }
-                Some(Key::Opt) => {
-                    if let Value::Array(opts) = value {
-                        register_opt_columns(opts, at, cx, &mut seen_opts, out);
-                    }
-                }
-                Some(Key::Ignored) | None => {}
-            }
-        }
+    let parsed = match &ident {
+        Cow::Borrowed(s) => parse_opt_rest(s),
+        Cow::Owned(s) => parse_opt_rest(s).map(IntoOwned::into_owned),
+    };
+    if let Some(opt) = parsed {
+        out.header.push(HeaderToken::Opt(opt));
+        out.kinds.push(ColKind::Opt(ident));
+    } else {
+        cx.report(Code::UnknownColumn, at, Detail::None);
+        out.header
+            .push(HeaderToken::Unknown(Raw::owned(format!("opt_{ident}"))));
+        out.kinds.push(ColKind::InvalidOpt(ident));
     }
 }
 

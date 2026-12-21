@@ -1,23 +1,449 @@
-//! RFC 8259 JSON parser and number-lexeme scanner.
+//! RFC 8259 JSON parser, zero-alloc skipping scanner, and number-lexeme scanner.
 
 use alloc::borrow::Cow;
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::value::{SyntaxError, Value};
+use super::schema::TABLE_JSON_KEYS;
+use super::value::{ParsePool, SyntaxError, Value};
 
 /// Nesting deeper than this is refused (the parser recurses).
 const MAX_DEPTH: usize = 128;
 
-/// Parses one JSON text (surrounded by optional whitespace).
-pub(crate) fn parse(text: &str) -> Result<Value<'_>, SyntaxError> {
+/// A row object field seen while scanning a JSON table array.
+pub(crate) struct ScannedField<'a> {
+    pub(crate) key: Cow<'a, str>,
+    pub(crate) max_len: Option<usize>,
+}
+
+/// First-seen order of fields, array-valued fields, and `opt` identifiers in a table.
+pub(crate) enum ScanOrder {
+    Field(usize),
+    Array(usize),
+    Opt(usize),
+}
+
+/// Schema-agnostic metadata collected during the single syntax-validation pass
+/// over a JSON table array slice (`[...]`).
+pub(crate) struct RawTableScan<'a> {
+    pub(crate) slice: &'a str,
+    pub(crate) row_count: usize,
+    pub(crate) has_object: bool,
+    pub(crate) fields: Vec<ScannedField<'a>>,
+    pub(crate) opt_idents: Vec<Cow<'a, str>>,
+    pub(crate) order: Vec<ScanOrder>,
+}
+
+/// Top-level member value returned by [`parse_document`].
+pub(crate) enum TopValue<'a> {
+    /// Materialized DOM value (`metadata`, `comment`).
+    Value(Value<'a>),
+    /// Syntax-validated and scanned JSON table array slice (`[...]`).
+    TableArray(RawTableScan<'a>),
+    /// JSON `null` for a table section.
+    Null,
+    /// Syntax-validated non-null, non-array value for a table section.
+    NotArray,
+    /// Syntax-validated value whose contents are not needed (unknown top-level key).
+    Skipped,
+}
+
+/// Top-level document returned by [`parse_document`].
+pub(crate) enum TopDoc<'a> {
+    /// Valid JSON whose root is not an object.
+    NonObject,
+    /// Object members in input order (duplicates preserved).
+    Object(Vec<(Cow<'a, str>, TopValue<'a>)>),
+}
+
+/// Parses a top-level JSCH JSON document, materializing only `metadata` and
+/// `comment` while validating and scanning table arrays for streaming decoding.
+pub(crate) fn parse_document(text: &str) -> Result<TopDoc<'_>, SyntaxError> {
     let mut p = Parser { text, at: 0 };
-    let value = p.value(0)?;
+    p.space();
+    if p.peek() != Some(b'{') {
+        p.value(0, &mut SkipBuilder)?;
+        p.space();
+        if p.at < text.len() {
+            return Err(p.error("text after the JSON value"));
+        }
+        return Ok(TopDoc::NonObject);
+    }
+    p.at += 1;
+    let mut pool = ParsePool::default();
+    let mut members = Vec::new();
+    p.space();
+    if !p.eat(b'}') {
+        loop {
+            p.space();
+            if p.peek() != Some(b'"') {
+                return Err(p.error("expected a member name"));
+            }
+            let key = p.string(true)?.unwrap_or(Cow::Borrowed(""));
+            p.space();
+            if !p.eat(b':') {
+                return Err(p.error("expected `:`"));
+            }
+            p.space();
+            let val = if key == "metadata" || key == "comment" {
+                TopValue::Value(p.value(1, &mut DomBuilder(&mut pool))?)
+            } else if TABLE_JSON_KEYS.contains(&key.as_ref()) {
+                match p.peek() {
+                    Some(b'[') => {
+                        let start = p.at;
+                        let mut scan = TableScanBuilder::default();
+                        p.value(1, &mut scan)?;
+                        let slice = text.get(start..p.at).unwrap_or_default();
+                        TopValue::TableArray(scan.finish(slice))
+                    }
+                    Some(b'n') => {
+                        p.value(1, &mut SkipBuilder)?;
+                        TopValue::Null
+                    }
+                    _ => {
+                        p.value(1, &mut SkipBuilder)?;
+                        TopValue::NotArray
+                    }
+                }
+            } else {
+                p.value(1, &mut SkipBuilder)?;
+                TopValue::Skipped
+            };
+            members.push((key, val));
+            p.space();
+            if p.eat(b'}') {
+                break;
+            }
+            if !p.eat(b',') {
+                return Err(p.error("expected `,` or `}`"));
+            }
+        }
+    }
     p.space();
     if p.at < text.len() {
         return Err(p.error("text after the JSON value"));
     }
-    Ok(value)
+    Ok(TopDoc::Object(members))
+}
+
+/// Scanner over a syntax-validated JSON array slice (`[...]`) yielding one DOM row at a time.
+pub(crate) struct ArrayScanner<'a> {
+    parser: Parser<'a>,
+    first: bool,
+}
+
+impl<'a> ArrayScanner<'a> {
+    /// Creates a scanner positioned just after the opening `[`.
+    pub(crate) const fn new(slice: &'a str) -> Self {
+        Self {
+            parser: Parser { text: slice, at: 1 },
+            first: true,
+        }
+    }
+
+    /// Advances to the next array element, returning `false` at `]`.
+    pub(crate) fn next_elem(&mut self) -> bool {
+        self.parser.space();
+        if self.parser.peek() == Some(b']') {
+            return false;
+        }
+        if !self.first {
+            let _ = self.parser.eat(b',');
+            self.parser.space();
+        }
+        self.first = false;
+        true
+    }
+
+    /// Materializes one JSON value using `pool`.
+    pub(crate) fn parse_value(&mut self, pool: &mut ParsePool<'a>) -> Value<'a> {
+        self.parser
+            .value(2, &mut DomBuilder(pool))
+            .unwrap_or(Value::Null)
+    }
+}
+
+trait ValueBuilder<'a> {
+    const NEEDS_STRING: bool;
+    type Out;
+    type Arr;
+    type Obj;
+
+    fn needs_key(&self, _depth: usize) -> bool {
+        Self::NEEDS_STRING
+    }
+    fn needs_str(&self, _depth: usize) -> bool {
+        Self::NEEDS_STRING
+    }
+    fn before_field(&mut self, _depth: usize, _key: Option<&str>) {}
+
+    fn null(&mut self) -> Self::Out;
+    fn boolean(&mut self, b: bool) -> Self::Out;
+    fn number(&mut self, s: &'a str) -> Self::Out;
+    fn string(&mut self, depth: usize, s: Option<Cow<'a, str>>) -> Self::Out;
+    fn new_array(&mut self, depth: usize) -> Self::Arr;
+    fn push_array(&mut self, depth: usize, arr: &mut Self::Arr, val: Self::Out);
+    fn finish_array(&mut self, depth: usize, arr: Self::Arr) -> Self::Out;
+    fn new_object(&mut self, depth: usize) -> Self::Obj;
+    fn push_object(
+        &mut self,
+        depth: usize,
+        obj: &mut Self::Obj,
+        key: Option<Cow<'a, str>>,
+        val: Self::Out,
+    );
+    fn finish_object(&mut self, depth: usize, obj: Self::Obj) -> Self::Out;
+}
+
+struct DomBuilder<'p, 'a>(&'p mut ParsePool<'a>);
+
+impl<'a> ValueBuilder<'a> for DomBuilder<'_, 'a> {
+    const NEEDS_STRING: bool = true;
+    type Out = Value<'a>;
+    type Arr = Vec<Value<'a>>;
+    type Obj = Vec<(Cow<'a, str>, Value<'a>)>;
+
+    fn null(&mut self) -> Self::Out {
+        Value::Null
+    }
+
+    fn boolean(&mut self, b: bool) -> Self::Out {
+        Value::Bool(b)
+    }
+
+    fn number(&mut self, s: &'a str) -> Self::Out {
+        Value::Number(s)
+    }
+
+    fn string(&mut self, _depth: usize, s: Option<Cow<'a, str>>) -> Self::Out {
+        Value::String(s.unwrap_or(Cow::Borrowed("")))
+    }
+
+    fn new_array(&mut self, _depth: usize) -> Self::Arr {
+        self.0.take_array()
+    }
+
+    fn push_array(&mut self, _depth: usize, arr: &mut Self::Arr, val: Self::Out) {
+        arr.push(val);
+    }
+
+    fn finish_array(&mut self, _depth: usize, arr: Self::Arr) -> Self::Out {
+        Value::Array(arr)
+    }
+
+    fn new_object(&mut self, _depth: usize) -> Self::Obj {
+        self.0.take_object()
+    }
+
+    fn push_object(
+        &mut self,
+        _depth: usize,
+        obj: &mut Self::Obj,
+        key: Option<Cow<'a, str>>,
+        val: Self::Out,
+    ) {
+        obj.push((key.unwrap_or(Cow::Borrowed("")), val));
+    }
+
+    fn finish_object(&mut self, _depth: usize, obj: Self::Obj) -> Self::Out {
+        Value::Object(obj)
+    }
+}
+
+struct SkipBuilder;
+
+impl<'a> ValueBuilder<'a> for SkipBuilder {
+    const NEEDS_STRING: bool = false;
+    type Out = ();
+    type Arr = ();
+    type Obj = ();
+
+    fn null(&mut self) {}
+    fn boolean(&mut self, _b: bool) {}
+    fn number(&mut self, _s: &'a str) {}
+    fn string(&mut self, _depth: usize, _s: Option<Cow<'a, str>>) {}
+    fn new_array(&mut self, _depth: usize) {}
+    fn push_array(&mut self, _depth: usize, (): &mut (), (): ()) {}
+    fn finish_array(&mut self, _depth: usize, (): ()) {}
+    fn new_object(&mut self, _depth: usize) {}
+    fn push_object(&mut self, _depth: usize, (): &mut (), _key: Option<Cow<'a, str>>, (): ()) {}
+    fn finish_object(&mut self, _depth: usize, (): ()) {}
+}
+
+#[derive(Default)]
+enum OptIdent {
+    #[default]
+    Waiting,
+    Reading,
+    Done,
+}
+
+enum ScanOut<'a> {
+    Other,
+    ArrayLen(usize),
+    Str(Cow<'a, str>),
+}
+
+/// Collects table field order, max array lengths, and `opt` identifiers during Pass 0
+/// syntax validation so table decoding needs only one subsequent streaming pass.
+#[derive(Default)]
+struct TableScanBuilder<'a> {
+    row_count: usize,
+    has_object: bool,
+    fields: Vec<ScannedField<'a>>,
+    opt_idents: Vec<Cow<'a, str>>,
+    seen_opts: BTreeSet<Cow<'a, str>>,
+    order: Vec<ScanOrder>,
+    in_opt_field: bool,
+    in_opt_array: bool,
+    opt_ident: OptIdent,
+}
+
+impl<'a> TableScanBuilder<'a> {
+    fn finish(self, slice: &'a str) -> RawTableScan<'a> {
+        RawTableScan {
+            slice,
+            row_count: self.row_count,
+            has_object: self.has_object,
+            fields: self.fields,
+            opt_idents: self.opt_idents,
+            order: self.order,
+        }
+    }
+}
+
+impl<'a> ValueBuilder<'a> for TableScanBuilder<'a> {
+    const NEEDS_STRING: bool = false;
+    type Out = ScanOut<'a>;
+    type Arr = usize;
+    type Obj = ();
+
+    fn needs_key(&self, depth: usize) -> bool {
+        depth == 2 || (depth == 4 && self.in_opt_array)
+    }
+
+    fn needs_str(&self, depth: usize) -> bool {
+        depth == 5 && matches!(self.opt_ident, OptIdent::Reading)
+    }
+
+    fn before_field(&mut self, depth: usize, key: Option<&str>) {
+        if depth == 2 {
+            self.in_opt_field = key == Some("opt");
+        } else if depth == 4
+            && self.in_opt_array
+            && matches!(self.opt_ident, OptIdent::Waiting)
+            && key == Some("identifier")
+        {
+            self.opt_ident = OptIdent::Reading;
+        }
+    }
+
+    fn null(&mut self) -> Self::Out {
+        ScanOut::Other
+    }
+
+    fn boolean(&mut self, _b: bool) -> Self::Out {
+        ScanOut::Other
+    }
+
+    fn number(&mut self, _s: &'a str) -> Self::Out {
+        ScanOut::Other
+    }
+
+    fn string(&mut self, depth: usize, s: Option<Cow<'a, str>>) -> Self::Out {
+        if depth == 5 && matches!(self.opt_ident, OptIdent::Reading) {
+            s.map_or(ScanOut::Other, ScanOut::Str)
+        } else {
+            ScanOut::Other
+        }
+    }
+
+    fn new_array(&mut self, depth: usize) -> Self::Arr {
+        if depth == 3 && self.in_opt_field {
+            self.in_opt_array = true;
+        }
+        0
+    }
+
+    fn push_array(&mut self, _depth: usize, count: &mut Self::Arr, _val: Self::Out) {
+        *count += 1;
+    }
+
+    fn finish_array(&mut self, depth: usize, count: Self::Arr) -> Self::Out {
+        if depth == 1 {
+            self.row_count = count;
+            ScanOut::Other
+        } else if depth == 3 {
+            self.in_opt_array = false;
+            ScanOut::ArrayLen(count)
+        } else {
+            ScanOut::Other
+        }
+    }
+
+    fn new_object(&mut self, depth: usize) {
+        if depth == 2 {
+            self.has_object = true;
+        } else if depth == 4 && self.in_opt_array {
+            self.opt_ident = OptIdent::Waiting;
+        }
+    }
+
+    fn push_object(
+        &mut self,
+        depth: usize,
+        (): &mut (),
+        key: Option<Cow<'a, str>>,
+        val: Self::Out,
+    ) {
+        if depth == 2 {
+            self.in_opt_field = false;
+            let key = key.unwrap_or(Cow::Borrowed(""));
+            let arr_len = match val {
+                ScanOut::ArrayLen(len) => Some(len),
+                _ => None,
+            };
+            if let Some((idx, field)) = self
+                .fields
+                .iter_mut()
+                .enumerate()
+                .find(|(_, f)| f.key.as_ref() == key.as_ref())
+            {
+                if let Some(len) = arr_len {
+                    if field.max_len.is_none() {
+                        self.order.push(ScanOrder::Array(idx));
+                    }
+                    field.max_len = Some(field.max_len.map_or(len, |m| m.max(len)));
+                }
+            } else {
+                let idx = self.fields.len();
+                self.fields.push(ScannedField {
+                    key,
+                    max_len: arr_len,
+                });
+                self.order.push(ScanOrder::Field(idx));
+                if arr_len.is_some() {
+                    self.order.push(ScanOrder::Array(idx));
+                }
+            }
+        } else if depth == 4 && matches!(self.opt_ident, OptIdent::Reading) {
+            self.opt_ident = OptIdent::Done;
+            if let ScanOut::Str(ident) = val
+                && !ident.contains(['\t', '\n', '\r'])
+                && !self.seen_opts.contains(ident.as_ref())
+            {
+                self.seen_opts.insert(ident.clone());
+                let idx = self.opt_idents.len();
+                self.opt_idents.push(ident);
+                self.order.push(ScanOrder::Opt(idx));
+            }
+        }
+    }
+
+    fn finish_object(&mut self, _depth: usize, (): ()) -> Self::Out {
+        ScanOut::Other
+    }
 }
 
 struct Parser<'a> {
@@ -51,7 +477,7 @@ impl<'a> Parser<'a> {
         found
     }
 
-    fn literal(&mut self, word: &str, value: Value<'a>) -> Result<Value<'a>, SyntaxError> {
+    fn literal<O>(&mut self, word: &str, value: O) -> Result<O, SyntaxError> {
         let rest = self.text.get(self.at..).unwrap_or_default();
         if rest.starts_with(word) {
             self.at += word.len();
@@ -61,38 +487,49 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn value(&mut self, depth: usize) -> Result<Value<'a>, SyntaxError> {
+    fn value<B: ValueBuilder<'a>>(
+        &mut self,
+        depth: usize,
+        builder: &mut B,
+    ) -> Result<B::Out, SyntaxError> {
         self.space();
         match self.peek() {
             None => Err(self.error("expected a value")),
-            Some(b'n') => self.literal("null", Value::Null),
-            Some(b't') => self.literal("true", Value::Bool(true)),
-            Some(b'f') => self.literal("false", Value::Bool(false)),
-            Some(b'"') => self.string().map(Value::String),
+            Some(b'n') => self.literal("null", builder.null()),
+            Some(b't') => self.literal("true", builder.boolean(true)),
+            Some(b'f') => self.literal("false", builder.boolean(false)),
+            Some(b'"') => self
+                .string(builder.needs_str(depth))
+                .map(|s| builder.string(depth, s)),
             Some(b'[' | b'{') if depth >= MAX_DEPTH => Err(self.error("nesting too deep")),
-            Some(b'[') => self.array(depth),
-            Some(b'{') => self.object(depth),
+            Some(b'[') => self.array(depth, builder),
+            Some(b'{') => self.object(depth, builder),
             Some(_) => {
                 let rest = self.text.get(self.at..).unwrap_or_default();
                 let len = number_len(rest).ok_or_else(|| self.error("expected a value"))?;
                 self.at += len;
-                Ok(Value::Number(rest.get(..len).unwrap_or_default()))
+                Ok(builder.number(rest.get(..len).unwrap_or_default()))
             }
         }
     }
 
-    fn array(&mut self, depth: usize) -> Result<Value<'a>, SyntaxError> {
+    fn array<B: ValueBuilder<'a>>(
+        &mut self,
+        depth: usize,
+        builder: &mut B,
+    ) -> Result<B::Out, SyntaxError> {
         self.at += 1;
-        let mut items = Vec::new();
+        let mut items = builder.new_array(depth);
         self.space();
         if self.eat(b']') {
-            return Ok(Value::Array(items));
+            return Ok(builder.finish_array(depth, items));
         }
         loop {
-            items.push(self.value(depth + 1)?);
+            let val = self.value(depth + 1, builder)?;
+            builder.push_array(depth, &mut items, val);
             self.space();
             if self.eat(b']') {
-                return Ok(Value::Array(items));
+                return Ok(builder.finish_array(depth, items));
             }
             if !self.eat(b',') {
                 return Err(self.error("expected `,` or `]`"));
@@ -100,27 +537,33 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn object(&mut self, depth: usize) -> Result<Value<'a>, SyntaxError> {
+    fn object<B: ValueBuilder<'a>>(
+        &mut self,
+        depth: usize,
+        builder: &mut B,
+    ) -> Result<B::Out, SyntaxError> {
         self.at += 1;
-        let mut members = Vec::new();
+        let mut members = builder.new_object(depth);
         self.space();
         if self.eat(b'}') {
-            return Ok(Value::Object(members));
+            return Ok(builder.finish_object(depth, members));
         }
         loop {
             self.space();
             if self.peek() != Some(b'"') {
                 return Err(self.error("expected a member name"));
             }
-            let key = self.string()?;
+            let key = self.string(builder.needs_key(depth))?;
             self.space();
             if !self.eat(b':') {
                 return Err(self.error("expected `:`"));
             }
-            members.push((key, self.value(depth + 1)?));
+            builder.before_field(depth, key.as_deref());
+            let val = self.value(depth + 1, builder)?;
+            builder.push_object(depth, &mut members, key, val);
             self.space();
             if self.eat(b'}') {
-                return Ok(Value::Object(members));
+                return Ok(builder.finish_object(depth, members));
             }
             if !self.eat(b',') {
                 return Err(self.error("expected `,` or `}`"));
@@ -128,8 +571,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// A string, at its opening quote.
-    fn string(&mut self) -> Result<Cow<'a, str>, SyntaxError> {
+    /// A string, at its opening quote. When `keep` is `false`, validates
+    /// escapes without allocating.
+    fn string(&mut self, keep: bool) -> Result<Option<Cow<'a, str>>, SyntaxError> {
         self.at += 1;
         let start = self.at;
         let bytes = self.text.as_bytes().get(start..).unwrap_or_default();
@@ -146,7 +590,7 @@ impl<'a> Parser<'a> {
         let first = bytes.get(pos).copied();
         if first == Some(b'"') {
             self.at = at + 1;
-            return Ok(Cow::Borrowed(self.text.get(start..at).unwrap_or_default()));
+            return Ok(keep.then(|| Cow::Borrowed(self.text.get(start..at).unwrap_or_default())));
         }
         if first.is_some_and(|b| b < 0x20) {
             return Err(SyntaxError {
@@ -154,7 +598,11 @@ impl<'a> Parser<'a> {
                 what: "control character in string",
             });
         }
-        let mut owned = String::from(self.text.get(start..at).unwrap_or_default());
+        let mut owned = if keep {
+            String::from(self.text.get(start..at).unwrap_or_default())
+        } else {
+            String::new()
+        };
         let mut chars = self.text.get(at..).unwrap_or_default().chars();
         loop {
             let cur = self.offset(chars.as_str());
@@ -167,11 +615,13 @@ impl<'a> Parser<'a> {
             match c {
                 '"' => {
                     self.at = self.offset(chars.as_str());
-                    return Ok(Cow::Owned(owned));
+                    return Ok(keep.then_some(Cow::Owned(owned)));
                 }
                 '\\' => {
                     let escaped = self.escape(&mut chars)?;
-                    owned.push(escaped);
+                    if keep {
+                        owned.push(escaped);
+                    }
                 }
                 c if u32::from(c) < 0x20 => {
                     return Err(SyntaxError {
@@ -179,7 +629,11 @@ impl<'a> Parser<'a> {
                         what: "control character in string",
                     });
                 }
-                c => owned.push(c),
+                c => {
+                    if keep {
+                        owned.push(c);
+                    }
+                }
             }
         }
     }

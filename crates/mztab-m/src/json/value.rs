@@ -29,6 +29,54 @@ impl Value<'_> {
     pub(crate) const fn is_null(&self) -> bool {
         matches!(self, Self::Null)
     }
+
+    pub(crate) fn as_array(&self) -> Option<&[Self]> {
+        match self {
+            Self::Array(items) => Some(items),
+            _ => None,
+        }
+    }
+}
+
+const MAX_POOLED_VECS: usize = 64;
+
+/// Reusable container vectors recycled across streamed table rows.
+#[derive(Default)]
+pub(crate) struct ParsePool<'a> {
+    arrays: Vec<Vec<Value<'a>>>,
+    objects: Vec<Vec<(Cow<'a, str>, Value<'a>)>>,
+}
+
+impl<'a> ParsePool<'a> {
+    pub(crate) fn take_array(&mut self) -> Vec<Value<'a>> {
+        self.arrays.pop().unwrap_or_default()
+    }
+
+    pub(crate) fn take_object(&mut self) -> Vec<(Cow<'a, str>, Value<'a>)> {
+        self.objects.pop().unwrap_or_default()
+    }
+
+    pub(crate) fn recycle(&mut self, value: Value<'a>) {
+        match value {
+            Value::Array(mut items) => {
+                while let Some(item) = items.pop() {
+                    self.recycle(item);
+                }
+                if self.arrays.len() < MAX_POOLED_VECS {
+                    self.arrays.push(items);
+                }
+            }
+            Value::Object(mut members) => {
+                while let Some((_, val)) = members.pop() {
+                    self.recycle(val);
+                }
+                if self.objects.len() < MAX_POOLED_VECS {
+                    self.objects.push(members);
+                }
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
 }
 
 /// Adapts a `fmt::Write` sink to JSON-escape everything written to it.
@@ -104,10 +152,12 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
+    use alloc::borrow::Cow;
     use alloc::string::String;
+    use alloc::vec::Vec;
     use core::fmt;
 
-    use super::write_string;
+    use super::{MAX_POOLED_VECS, ParsePool, Value, write_string};
 
     struct NonEmptyWrite(String);
 
@@ -138,5 +188,25 @@ mod tests {
             );
             assert_eq!(out.0, expected, "{input:?}");
         }
+    }
+
+    #[test]
+    fn parse_pool_caps_recycled_containers() {
+        let mut pool = ParsePool::default();
+        let arrays = (0..=MAX_POOLED_VECS)
+            .map(|_| Value::Array(Vec::new()))
+            .collect();
+        pool.recycle(Value::Array(arrays));
+        assert_eq!(pool.arrays.len(), MAX_POOLED_VECS);
+
+        let objects = (0..=MAX_POOLED_VECS)
+            .map(|_| (Cow::Borrowed("k"), Value::Object(Vec::new())))
+            .collect();
+        pool.recycle(Value::Object(objects));
+        assert_eq!(pool.objects.len(), MAX_POOLED_VECS);
+
+        pool.recycle(Value::Null);
+        assert!(Value::Null.as_array().is_none());
+        assert!(Value::Array(Vec::new()).as_array().is_some());
     }
 }

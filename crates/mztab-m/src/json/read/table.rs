@@ -9,10 +9,12 @@ use alloc::vec::Vec;
 
 use super::cells::CellBad;
 use super::{LazyPath, ReadCx, take_first_member};
-use crate::diag::finding::Finding;
+use crate::diag::code::Code;
+use crate::diag::finding::{Detail, Finding};
 use crate::diag::location::Path;
+use crate::json::lexer::{ArrayScanner, RawTableScan, TopValue};
 use crate::json::schema::{ArrayMeta, SME_TABLE, SMF_TABLE, SML_TABLE, Table as TableSchema};
-use crate::json::value::Value;
+use crate::json::value::{ParsePool, Value};
 use crate::model::document::MzTab;
 use crate::model::table::{Column, Header, Table};
 use crate::tsv::table::{TableRow, u32_of};
@@ -73,14 +75,14 @@ enum ColKind<'a> {
     InvalidOpt(Cow<'a, str>),
 }
 
-/// Reads all present JSCH tables into `mztab`, dropping each table array after decoding it.
+/// Reads all present JSCH tables into `mztab`, streaming each table array one row at a time.
 pub(super) fn read_tables<'a>(
-    members: &mut [(Cow<'a, str>, Value<'a>)],
+    members: &mut [(Cow<'a, str>, TopValue<'a>)],
     mztab: &mut MzTab<'a>,
     cx: &mut ReadCx,
 ) {
-    if let Some(node) = take_first_member(members, SML_TABLE.json).filter(|n| !n.is_null()) {
-        mztab.sml = read_one_table(
+    if let Some(node) = take_first_member(members, SML_TABLE.json) {
+        mztab.sml = read_table_value(
             &SML_TABLE,
             node,
             &Path::new().key(SML_TABLE.json),
@@ -88,8 +90,8 @@ pub(super) fn read_tables<'a>(
             set_sml_stable,
         );
     }
-    if let Some(node) = take_first_member(members, SMF_TABLE.json).filter(|n| !n.is_null()) {
-        mztab.smf = read_one_table(
+    if let Some(node) = take_first_member(members, SMF_TABLE.json) {
+        mztab.smf = read_table_value(
             &SMF_TABLE,
             node,
             &Path::new().key(SMF_TABLE.json),
@@ -97,14 +99,31 @@ pub(super) fn read_tables<'a>(
             set_smf_stable,
         );
     }
-    if let Some(node) = take_first_member(members, SME_TABLE.json).filter(|n| !n.is_null()) {
-        mztab.sme = read_one_table(
+    if let Some(node) = take_first_member(members, SME_TABLE.json) {
+        mztab.sme = read_table_value(
             &SME_TABLE,
             node,
             &Path::new().key(SME_TABLE.json),
             cx,
             set_sme_stable,
         );
+    }
+}
+
+fn read_table_value<'a, S: Copy + PartialEq + 'static, R: TableRow<'a>>(
+    schema: &'static TableSchema<S>,
+    node: TopValue<'a>,
+    at: &Path,
+    cx: &mut ReadCx,
+    set_stable_fn: SetStableFn<'a, S, R>,
+) -> Option<Table<'a, S, R>> {
+    match node {
+        TopValue::TableArray(scan) => read_one_table(schema, scan, at, cx, set_stable_fn),
+        TopValue::NotArray => {
+            cx.report(Code::JsonShape, at, Detail::Expected("an array"));
+            None
+        }
+        _ => None,
     }
 }
 
@@ -170,7 +189,7 @@ type SetStableFn<'a, S, R> =
 
 fn read_one_table<'a, S: Copy + PartialEq + 'static, R: TableRow<'a>>(
     schema: &'static TableSchema<S>,
-    node: Value<'a>,
+    scan: RawTableScan<'a>,
     at: &Path,
     cx: &mut ReadCx,
     set_stable_fn: SetStableFn<'a, S, R>,
@@ -181,8 +200,8 @@ fn read_one_table<'a, S: Copy + PartialEq + 'static, R: TableRow<'a>>(
         arrays: schema.arrays.iter().map(|arr| arr.meta).collect(),
         stable_keys: schema.columns.iter().map(|&(_, json)| json).collect(),
     };
-    prepare_table(&row_schema, node, at, cx).map(|prep| {
-        let header_cols = if prep.rows.is_empty() {
+    prepare_table(&row_schema, scan, at, cx).map(|prep| {
+        let header_cols = if prep.row_count == 0 {
             schema.standard_columns(|element| cx.ids.get(element).cloned().unwrap_or_default())
         } else {
             let mut cols = Vec::with_capacity(prep.header.len());
@@ -203,29 +222,37 @@ fn read_one_table<'a, S: Copy + PartialEq + 'static, R: TableRow<'a>>(
             }
             cols
         };
-        let mut out_rows = Vec::with_capacity(prep.rows.len());
-        let mut scratch = RowScratch::default();
-        let layout = RowLayout {
-            schema: &row_schema,
-            kinds: &prep.kinds,
-            has_opt_field: prep.has_opt_field,
-        };
-        for (idx, row_node) in prep.rows.into_iter().enumerate() {
-            let mut builder = TypedRowBuilder {
-                row: R::with_capacity(prep.numbers, prep.opt, prep.unknown),
-                columns: schema.columns,
-                set_stable_fn: &set_stable_fn,
+        let mut out_rows = Vec::with_capacity(prep.row_count);
+        if prep.row_count > 0 {
+            let mut scratch = RowScratch::default();
+            let mut pool = ParsePool::default();
+            let layout = RowLayout {
+                schema: &row_schema,
+                kinds: &prep.kinds,
+                has_opt_field: prep.has_opt_field,
             };
-            if fill_table_row(
-                &layout,
-                row_node,
-                at,
-                u32_of(idx),
-                cx,
-                &mut scratch,
-                &mut builder,
-            ) {
-                out_rows.push(builder.row);
+            let mut scanner = ArrayScanner::new(prep.slice);
+            let mut idx = 0_usize;
+            while scanner.next_elem() {
+                let row_node = scanner.parse_value(&mut pool);
+                let mut builder = TypedRowBuilder {
+                    row: R::with_capacity(prep.numbers, prep.opt, prep.unknown),
+                    columns: schema.columns,
+                    set_stable_fn: &set_stable_fn,
+                };
+                if fill_table_row(
+                    &layout,
+                    &row_node,
+                    at,
+                    u32_of(idx),
+                    cx,
+                    &mut scratch,
+                    &mut builder,
+                ) {
+                    out_rows.push(builder.row);
+                }
+                pool.recycle(row_node);
+                idx += 1;
             }
         }
         Table {
