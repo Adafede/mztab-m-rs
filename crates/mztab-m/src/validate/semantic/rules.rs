@@ -64,30 +64,38 @@ pub(super) fn check_all(uses: &[Use<'_>], terms: &dyn TermLookup, report: &mut R
 /// `X007`-`X009` for one rule. User parameters are allowed in every field
 /// (format specification, "Params"), so only CV parameters are checked;
 /// a value the lookup cannot judge is skipped.
-fn check_rule(
+fn check_rule<'a>(
     rule: &Rule,
-    uses: &[RuleUse<'_>],
+    uses: &[RuleUse<'a>],
     terms: &dyn TermLookup,
     report: &mut Report<'_, '_>,
 ) {
+    let mut cache: BTreeMap<&'a str, (u64, bool, bool)> = BTreeMap::new();
     let mut seen: BTreeSet<(u32, &str)> = BTreeSet::new();
-    let mut xor_scopes: BTreeMap<u32, BTreeMap<usize, &'static str>> = BTreeMap::new();
+    let mut xor_scopes: BTreeMap<u32, u64> = BTreeMap::new();
     for u in uses {
-        let mut matched: Vec<(usize, &'static str)> = Vec::new();
-        let mut any_unknown = false;
-        let mut repeatable = false;
-        for (idx, t) in rule.terms.iter().enumerate() {
-            match matches(t, u.accession, terms) {
-                Match::Yes => {
-                    matched.push((idx, t.accession));
-                    repeatable |= t.repeatable;
+        let (mask, any_unknown, repeatable) = *cache.entry(u.accession).or_insert_with(|| {
+            let mut mask = 0_u64;
+            let mut any_unknown = false;
+            let mut repeatable = false;
+            for (idx, t) in rule.terms.iter().enumerate() {
+                match matches(t, u.accession, terms) {
+                    Match::Yes => {
+                        if let Some(bit) =
+                            u32::try_from(idx).ok().and_then(|s| 1_u64.checked_shl(s))
+                        {
+                            mask |= bit;
+                        }
+                        repeatable |= t.repeatable;
+                    }
+                    Match::Unknown => any_unknown = true,
+                    Match::No => {}
                 }
-                Match::Unknown => any_unknown = true,
-                Match::No => {}
             }
-        }
+            (mask, any_unknown, repeatable)
+        });
         let detail = || term(u.accession, None, Some(rule.id));
-        if matched.is_empty() {
+        if mask == 0 {
             if !any_unknown {
                 let severity = rule.requirement.severity();
                 report.add_at(Code::CvRule, severity, u.site, detail());
@@ -95,26 +103,44 @@ fn check_rule(
             continue;
         }
         if rule.logic == Logic::Xor {
-            let active = xor_scopes.entry(u.scope).or_default();
-            for &(idx, acc) in &matched {
-                active.entry(idx).or_insert(acc);
-            }
-            let non_subsumed = active
-                .iter()
-                .filter(|&(&i, &acc_i)| {
-                    !active
-                        .iter()
-                        .any(|(&j, &acc_j)| i != j && terms.is_descendant(acc_i, acc_j))
-                })
-                .count();
-            if non_subsumed > 1 {
+            let active = xor_scopes.entry(u.scope).or_insert(0);
+            *active |= mask;
+            if active.count_ones() > 1 && xor_non_subsumed(*active, rule.terms, terms) > 1 {
                 report.add(Code::CvRuleXor, u.site, detail());
             }
         }
-        if !seen.insert((u.scope, u.accession)) && !repeatable {
+        if !repeatable && !seen.insert((u.scope, u.accession)) {
             report.add(Code::CvRuleRepeat, u.site, detail());
         }
     }
+}
+
+fn xor_non_subsumed(mask: u64, rule_terms: &[RuleTerm], terms: &dyn TermLookup) -> usize {
+    let mut count = 0_usize;
+    let mut bits_i = mask;
+    while bits_i != 0 {
+        let i = usize::try_from(bits_i.trailing_zeros()).unwrap_or(0);
+        bits_i &= bits_i - 1;
+        if let Some(ti) = rule_terms.get(i) {
+            let mut subsumed = false;
+            let mut bits_j = mask;
+            while bits_j != 0 {
+                let j = usize::try_from(bits_j.trailing_zeros()).unwrap_or(0);
+                bits_j &= bits_j - 1;
+                if i != j
+                    && let Some(tj) = rule_terms.get(j)
+                    && terms.is_descendant(ti.accession, tj.accession)
+                {
+                    subsumed = true;
+                    break;
+                }
+            }
+            if !subsumed {
+                count += 1;
+            }
+        }
+    }
+    count
 }
 
 #[cfg(test)]
@@ -138,11 +164,8 @@ mod tests {
         fn term(&self, _accession: &str) -> Option<Term<'_>> {
             None
         }
-        fn is_descendant(&self, accession: &str, ancestor: &str) -> bool {
-            matches!(
-                (accession, ancestor),
-                ("MS:10", "MS:1") | ("MS:20" | "MS:1", "MS:2")
-            )
+        fn is_descendant(&self, _accession: &str, _ancestor: &str) -> bool {
+            false
         }
     }
 

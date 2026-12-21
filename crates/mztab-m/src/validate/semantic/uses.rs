@@ -1,7 +1,7 @@
 //! Collecting CV parameter sites and `opt_*_cv_*` column headers.
 
 use alloc::borrow::Cow;
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use crate::cv::Target;
@@ -57,7 +57,7 @@ fn collect_metadata<'r>(mztab: &'r MzTab<'_>, out: &mut Vec<Use<'r>>) {
                 .filter_map(|c| c.value().copied())
         })
         .collect();
-    let mut nth: BTreeMap<MtdKey, usize> = BTreeMap::new();
+    let (mut summary_nth, mut feature_nth, mut evidence_nth) = (0_usize, 0_usize, 0_usize);
     for (key, value) in mztab.metadata.entries() {
         let slot = slot(key);
         match value {
@@ -86,15 +86,31 @@ fn collect_metadata<'r>(mztab: &'r MzTab<'_>, out: &mut Vec<Use<'r>>) {
                 }
             }
             ValueRef::ColUnit(cell) => {
-                let n = nth.entry(key).or_default();
+                let n = match key {
+                    MtdKey::ColunitSmallMolecule => {
+                        let n = summary_nth;
+                        summary_nth += 1;
+                        n
+                    }
+                    MtdKey::ColunitSmallMoleculeFeature => {
+                        let n = feature_nth;
+                        feature_nth += 1;
+                        n
+                    }
+                    MtdKey::ColunitSmallMoleculeEvidence => {
+                        let n = evidence_nth;
+                        evidence_nth += 1;
+                        n
+                    }
+                    _ => 0,
+                };
                 if let Cell::Value(unit) = cell {
                     out.push(Use {
-                        site: Site::Nth(key, *n),
+                        site: Site::Nth(key, n),
                         param: Cow::Borrowed(&unit.param),
                         slot,
                     });
                 }
-                *n += 1;
             }
             _ => {}
         }

@@ -16,6 +16,33 @@ use crate::value::decimal::Decimal;
 use crate::value::text::Text;
 use crate::vocab::section::TableSection;
 
+/// Header position of each stable column, indexed by enum discriminant.
+/// Absent columns hold `header.columns.len()`.
+pub(super) struct StableCols<const N: usize> {
+    pos: [usize; N],
+    end: usize,
+}
+
+impl<const N: usize> StableCols<N> {
+    pub(super) fn of<S: Copy>(header: &Header<'_, S>, index: impl Fn(S) -> usize) -> Self {
+        let end = header.columns.len();
+        let mut pos = [end; N];
+        // Reverse scan lets the first (leftmost) occurrence overwrite later duplicates.
+        for (i, column) in header.columns.iter().enumerate().rev() {
+            if let Column::Stable(c) = column
+                && let Some(slot) = pos.get_mut(index(*c))
+            {
+                *slot = i;
+            }
+        }
+        Self { pos, end }
+    }
+
+    pub(super) fn at(&self, index: usize) -> usize {
+        self.pos.get(index).copied().unwrap_or(self.end)
+    }
+}
+
 /// The header position of each non-stable column kind, to locate row cells.
 pub(super) struct Positions {
     pub(super) numbers: Vec<usize>,

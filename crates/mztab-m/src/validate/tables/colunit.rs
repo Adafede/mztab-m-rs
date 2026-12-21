@@ -21,24 +21,26 @@ pub(super) fn check(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '
         rules,
         MtdKey::ColunitSmallMolecule,
         &m.colunit_small_molecule,
-        mztab.sml.as_ref().map(non_abundance_columns),
+        || mztab.sml.as_ref().map(non_abundance_columns),
         report,
     );
     check_table(
         rules,
         MtdKey::ColunitSmallMoleculeFeature,
         &m.colunit_small_molecule_feature,
-        mztab.smf.as_ref().map(non_abundance_columns),
+        || mztab.smf.as_ref().map(non_abundance_columns),
         report,
     );
     check_table(
         rules,
         MtdKey::ColunitSmallMoleculeEvidence,
         &m.colunit_small_molecule_evidence,
-        mztab
-            .sme
-            .as_ref()
-            .map(|t| t.header.columns.iter().map(ToString::to_string).collect()),
+        || {
+            mztab
+                .sme
+                .as_ref()
+                .map(|t| t.header.columns.iter().map(ToString::to_string).collect())
+        },
         report,
     );
 }
@@ -59,13 +61,13 @@ fn check_table(
     rules: RuleSet,
     key: MtdKey,
     units: &[Cell<'_, ColUnit<'_>>],
-    columns: Option<BTreeSet<alloc::string::String>>,
+    columns: impl FnOnce() -> Option<BTreeSet<alloc::string::String>>,
     report: &mut Report<'_, '_>,
 ) {
     if !units.iter().any(|c| !c.is_null()) {
         return;
     }
-    let Some(columns) = columns else {
+    let Some(columns) = columns() else {
         if rules == RuleSet::V2_1 {
             report.add(Code::ProfileField, Site::Key(key), Detail::Key(key));
         }

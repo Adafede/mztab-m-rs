@@ -844,7 +844,7 @@ fn orphan_colunits_emit_profile_field() {
 
 #[test]
 fn metadata_mandatory_edge_cases() {
-    // 1. ms_run[1]-location = null is valid placeholder per spec.
+    // ms_run[1]-location = null is valid placeholder per spec.
     let null_loc = BASE.replace(
         "MTD\tms_run[1]-location\tfile:///data/run1.mzML",
         "MTD\tms_run[1]-location\tnull",
@@ -855,8 +855,8 @@ fn metadata_mandatory_edge_cases() {
         "null ms_run location is valid placeholder: {f_loc:?}"
     );
 
-    // 2. "no database" accepts prefix = null and uri = null, rejects non-null values,
-    //    and reports omitted fields as MissingField.
+    // "no database" accepts prefix = null and uri = null, rejects non-null values,
+    // and reports omitted fields as MissingField.
     let no_db_ok = BASE
         .replace(
             "MTD\tdatabase[1]\t[MIRIAM, MIR:00100079, HMDB, ]",
@@ -887,7 +887,7 @@ fn metadata_mandatory_edge_cases() {
         "non-null prefix on no-database rejected even by validate::all: {f_no_db_bad:?}"
     );
 
-    // 3. software[1]-setting[1] without software[1] emits MissingField on software[1].
+    // software[1]-setting[1] without software[1] emits MissingField on software[1].
     let sw_setting_only = BASE
         .lines()
         .filter(|l| !l.starts_with("MTD\tsoftware[1]\t"))
@@ -900,7 +900,7 @@ fn metadata_mandatory_edge_cases() {
         "missing software[1] when software[1]-setting[1] present: {f_sw:?}"
     );
 
-    // 4. All-null SML database_identifier list with SMF/SME absent does not require database[1].
+    // All-null SML database_identifier list with SMF/SME absent does not require database[1].
     let ms_null_db_id = BASE
         .lines()
         .filter(|l| {
@@ -967,7 +967,7 @@ fn metadata_gap_and_profile_edge_cases() {
         "ProfileField points at actual first element id 2: {f_pf:?}"
     );
 
-    // 6. Declaring Profile::MSF emits DiscouragedProfile without ProfileValue error (#177).
+    // Declaring Profile::MSF emits DiscouragedProfile without ProfileValue error (#177).
     let mut msf_doc = parse(BASE).mztab;
     msf_doc.sme = None;
     msf_doc.metadata.profile = Some(Cell::Value(Profile::MSF));
@@ -978,7 +978,7 @@ fn metadata_gap_and_profile_edge_cases() {
         "M+S+F declaration emits DiscouragedProfile without ProfileValue error: {f_msf:?}"
     );
 
-    // 7. IndexGap reports ALL top-level gaps and nested [1-n] gaps.
+    // IndexGap reports ALL top-level gaps and nested [1-n] gaps.
     let gapped = BASE.replace("MTD\turi[1]\t", "MTD\turi[3]\t").replace(
         "MTD\tinstrument[1]-analyzer[1]\t",
         "MTD\tinstrument[1]-analyzer[2]\t",
@@ -995,8 +995,8 @@ fn metadata_gap_and_profile_edge_cases() {
 
 #[test]
 fn table_and_colunit_and_parsed_edge_cases() {
-    // 1. SMF M+S+F rejects non-null sme_id_refs; 2.0 checks dangling sme_id_refs without SME;
-    //    AmbiguityCode counts Invalid list items.
+    // SMF M+S+F rejects non-null sme_id_refs; 2.0 checks dangling sme_id_refs without SME;
+    // AmbiguityCode counts Invalid list items.
     let msf_sme_ref = BASE
         .lines()
         .filter(|l| !l.starts_with("SEH\t") && !l.starts_with("SME\t"))

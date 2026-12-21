@@ -5,8 +5,10 @@ mod rules;
 mod terms;
 mod uses;
 
+use alloc::collections::BTreeMap;
+
 use super::report::Report;
-use crate::cv::TermLookup;
+use crate::cv::{Term, TermLookup};
 use crate::diag::code::Code;
 use crate::model::document::MzTab;
 use crate::param::Param;
@@ -15,6 +17,7 @@ pub(super) fn check(mztab: &MzTab<'_>, terms: &dyn TermLookup, report: &mut Repo
     let uses = uses::collect(mztab);
     let columns = uses::column_terms(mztab);
     terms::declarations(mztab, &uses, &columns, report);
+    let mut cache: BTreeMap<&str, Option<Term<'_>>> = BTreeMap::new();
     for u in &uses {
         if let Param::Cv {
             accession,
@@ -38,12 +41,13 @@ pub(super) fn check(mztab: &MzTab<'_>, terms: &dyn TermLookup, report: &mut Repo
                 ),
                 u.site,
                 terms,
+                &mut cache,
                 report,
             );
         }
     }
     for c in &columns {
-        terms::term_checks(c.accession, (None, None), c.site, terms, report);
+        terms::term_checks(c.accession, (None, None), c.site, terms, &mut cache, report);
     }
     rules::check_all(&uses, terms, report);
     terms::versions(mztab, terms, report);

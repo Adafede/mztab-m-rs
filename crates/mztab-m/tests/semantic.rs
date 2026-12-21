@@ -418,6 +418,6 @@ fn xor_subsumption_and_opt_cv_column_prefix_cases() {
         !f_opt
             .iter()
             .any(|f| matches!(f.code, Code::CvUndeclared | Code::UnknownTerm)),
-        "non-accession opt_global_cv_* headers must not emit CvUndeclared or TermUnknown: {f_opt:?}"
+        "non-accession opt_global_cv_* headers must not emit CvUndeclared or UnknownTerm: {f_opt:?}"
     );
 }

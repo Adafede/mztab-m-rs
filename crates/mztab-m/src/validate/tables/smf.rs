@@ -3,63 +3,22 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use super::row::{Positions, Rows, duplicates, refs};
+use super::row::{Positions, Rows, StableCols, duplicates, refs};
 use crate::diag::code::Code;
 use crate::diag::finding::Detail;
 use crate::diag::severity::Severity;
 use crate::model::document::MzTab;
 use crate::model::rows::SmfRow;
-use crate::model::table::{Column, Header, SmeId, SmfColumn};
+use crate::model::table::{SmeId, SmfColumn};
 use crate::validate::label;
 use crate::validate::report::Report;
 use crate::vocab::section::TableSection;
 use crate::vocab::version::RuleSet;
 
-struct SmfCols {
-    smf_id: usize,
-    sme_id_refs: usize,
-    sme_id_ref_ambiguity_code: usize,
-    adduct_ion: usize,
-    isotopomer: usize,
-    exp_mass_to_charge: usize,
-    charge: usize,
-    retention_time_in_seconds: usize,
-    retention_time_in_seconds_start: usize,
-    retention_time_in_seconds_end: usize,
-}
+type SmfCols = StableCols<10>;
 
-impl SmfCols {
-    fn of(header: &Header<'_, SmfColumn>) -> Self {
-        let end = header.columns.len();
-        let mut cols = Self {
-            smf_id: end,
-            sme_id_refs: end,
-            sme_id_ref_ambiguity_code: end,
-            adduct_ion: end,
-            isotopomer: end,
-            exp_mass_to_charge: end,
-            charge: end,
-            retention_time_in_seconds: end,
-            retention_time_in_seconds_start: end,
-            retention_time_in_seconds_end: end,
-        };
-        for (i, column) in header.columns.iter().enumerate().rev() {
-            let Column::Stable(c) = column else { continue };
-            match c {
-                SmfColumn::SmfId => cols.smf_id = i,
-                SmfColumn::SmeIdRefs => cols.sme_id_refs = i,
-                SmfColumn::SmeIdRefAmbiguityCode => cols.sme_id_ref_ambiguity_code = i,
-                SmfColumn::AdductIon => cols.adduct_ion = i,
-                SmfColumn::Isotopomer => cols.isotopomer = i,
-                SmfColumn::ExpMassToCharge => cols.exp_mass_to_charge = i,
-                SmfColumn::Charge => cols.charge = i,
-                SmfColumn::RetentionTimeInSeconds => cols.retention_time_in_seconds = i,
-                SmfColumn::RetentionTimeInSecondsStart => cols.retention_time_in_seconds_start = i,
-                SmfColumn::RetentionTimeInSecondsEnd => cols.retention_time_in_seconds_end = i,
-            }
-        }
-        cols
-    }
+const fn smf_col(c: SmfColumn) -> usize {
+    c as usize
 }
 
 struct SmfCtx {
@@ -67,16 +26,17 @@ struct SmfCtx {
     positions: Positions,
     sme_ids: BTreeSet<SmeId>,
     has_sme: bool,
+    check_dangling: bool,
     rules: RuleSet,
 }
 
 pub(super) fn smf_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '_>) {
     let Some(table) = &mztab.smf else { return };
-    let cols = SmfCols::of(&table.header);
+    let cols = SmfCols::of(&table.header, smf_col);
     duplicates(
         report,
         TableSection::Smf,
-        cols.smf_id,
+        cols.at(smf_col(SmfColumn::SmfId)),
         table.rows.iter().map(|r| &r.smf_id),
     );
     let sme_ids = mztab
@@ -85,11 +45,13 @@ pub(super) fn smf_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_
         .flat_map(|t| &t.rows)
         .filter_map(|r| r.sme_id.value().copied())
         .collect();
+    let has_sme = mztab.sme.is_some();
     let ctx = SmfCtx {
         cols,
         positions: Positions::of(&table.header),
         sme_ids,
-        has_sme: mztab.sme.is_some(),
+        has_sme,
+        check_dangling: has_sme || rules == RuleSet::V2_0,
         rules,
     };
     let header_len = table.header.columns.len();
@@ -106,54 +68,57 @@ pub(super) fn smf_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_
 
 fn check_row(row: &SmfRow<'_>, ctx: &SmfCtx, r: &mut Rows<'_, '_, '_>) {
     let c = &ctx.cols;
-    r.not_null(&row.smf_id, c.smf_id, Severity::Error);
-    r.not_null(
-        &row.exp_mass_to_charge,
-        c.exp_mass_to_charge,
-        Severity::Error,
-    );
-    r.valid(&row.smf_id, c.smf_id);
-    r.valid_list(&row.sme_id_refs, c.sme_id_refs);
-    r.valid(&row.sme_id_ref_ambiguity_code, c.sme_id_ref_ambiguity_code);
-    r.valid(&row.adduct_ion, c.adduct_ion);
-    r.valid(&row.isotopomer, c.isotopomer);
-    r.charge(&row.charge, c.charge);
+    let smf_id = c.at(smf_col(SmfColumn::SmfId));
+    let sme_id_refs = c.at(smf_col(SmfColumn::SmeIdRefs));
+    let amb = c.at(smf_col(SmfColumn::SmeIdRefAmbiguityCode));
+    let adduct = c.at(smf_col(SmfColumn::AdductIon));
+    let exp_mz = c.at(smf_col(SmfColumn::ExpMassToCharge));
+    let charge = c.at(smf_col(SmfColumn::Charge));
+    r.not_null(&row.smf_id, smf_id, Severity::Error);
+    r.not_null(&row.exp_mass_to_charge, exp_mz, Severity::Error);
+    r.valid(&row.smf_id, smf_id);
+    r.valid_list(&row.sme_id_refs, sme_id_refs);
+    r.valid(&row.sme_id_ref_ambiguity_code, amb);
+    r.valid(&row.adduct_ion, adduct);
+    r.valid(&row.isotopomer, c.at(smf_col(SmfColumn::Isotopomer)));
+    r.charge(&row.charge, charge);
     for (cell, col) in [
-        (&row.exp_mass_to_charge, c.exp_mass_to_charge),
-        (&row.retention_time_in_seconds, c.retention_time_in_seconds),
+        (&row.exp_mass_to_charge, exp_mz),
+        (
+            &row.retention_time_in_seconds,
+            c.at(smf_col(SmfColumn::RetentionTimeInSeconds)),
+        ),
         (
             &row.retention_time_in_seconds_start,
-            c.retention_time_in_seconds_start,
+            c.at(smf_col(SmfColumn::RetentionTimeInSecondsStart)),
         ),
         (
             &row.retention_time_in_seconds_end,
-            c.retention_time_in_seconds_end,
+            c.at(smf_col(SmfColumn::RetentionTimeInSecondsEnd)),
         ),
     ] {
         r.number(cell, col);
     }
     r.numbers(&row.abundance, &ctx.positions.numbers);
     r.opts(&row.opt, &ctx.positions.opt);
-    r.adduct(&row.adduct_ion, c.adduct_ion);
-    for id in refs(&row.sme_id_refs) {
-        if (ctx.has_sme || ctx.rules == RuleSet::V2_0) && !ctx.sme_ids.contains(&id) {
-            r.add(Code::DanglingReference, c.sme_id_refs, label(id));
+    r.adduct(&row.adduct_ion, adduct);
+    if ctx.check_dangling {
+        for id in refs(&row.sme_id_refs) {
+            if !ctx.sme_ids.contains(&id) {
+                r.add(Code::DanglingReference, sme_id_refs, label(id));
+            }
         }
     }
     let ref_count = row.sme_id_refs.value().map_or(0, Vec::len);
     let several = ref_count > 1;
-    if c.sme_id_ref_ambiguity_code < r.header_len
+    if amb < r.header_len
         && row.sme_id_refs.invalid().is_none()
         && row.sme_id_ref_ambiguity_code.invalid().is_none()
         && several == row.sme_id_ref_ambiguity_code.is_null()
     {
-        r.add(
-            Code::AmbiguityCode,
-            c.sme_id_ref_ambiguity_code,
-            Detail::None,
-        );
+        r.add(Code::AmbiguityCode, amb, Detail::None);
     }
     if ctx.rules == RuleSet::V2_1 && !ctx.has_sme && !row.sme_id_refs.is_null() {
-        r.add(Code::CrossReference, c.sme_id_refs, Detail::None);
+        r.add(Code::CrossReference, sme_id_refs, Detail::None);
     }
 }

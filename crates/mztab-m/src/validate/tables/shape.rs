@@ -9,7 +9,7 @@ use crate::diag::finding::Detail;
 use crate::diag::severity::Severity;
 use crate::id::IdConfidenceMeasureId;
 use crate::model::document::MzTab;
-use crate::model::table::{AbundanceColumn, Column, Header, OptTarget, SmeColumn, Table};
+use crate::model::table::{AbundanceColumn, Column, OptTarget, SmeColumn, Table};
 use crate::validate::label;
 use crate::validate::report::{Report, Site};
 use crate::vocab::profile::Profile;
@@ -46,24 +46,6 @@ impl Kind {
     }
 }
 
-/// The kinds of a header's columns.
-fn kinds<S: Copy + Ord>(header: &Header<'_, S>, stable: &[S]) -> Vec<Kind> {
-    header
-        .columns
-        .iter()
-        .map(|column| match column {
-            Column::Stable(s) => {
-                let pos = stable.iter().position(|x| x == s).unwrap_or(stable.len());
-                Kind::Stable(pos * 10)
-            }
-            Column::Abundance(a) => Kind::Abundance(*a),
-            Column::IdConfidence(i) => Kind::IdConfidence(*i),
-            Column::Opt(o) => Kind::Opt(o.target),
-            Column::Unknown(_) => Kind::Unknown,
-        })
-        .collect()
-}
-
 struct ShapeCtx<'r, 'a> {
     mztab: &'r MzTab<'a>,
     declared: Option<Profile>,
@@ -81,17 +63,33 @@ pub(super) fn table_shape<S: Copy + Ord + core::fmt::Display, R>(
     stable: &[S],
     report: &mut Report<'_, '_>,
 ) {
-    for s in stable {
-        if !table
-            .header
-            .columns
-            .iter()
-            .any(|c| matches!(c, Column::Stable(x) if x == s))
-        {
+    let mut seen_stable = 0_u32;
+    let mut header_kinds = Vec::with_capacity(table.header.columns.len());
+    for column in &table.header.columns {
+        let kind = match column {
+            Column::Stable(s) => {
+                let pos = stable.iter().position(|x| x == s).unwrap_or(stable.len());
+                if let Some(bit) = u32::try_from(pos).ok().and_then(|p| 1_u32.checked_shl(p)) {
+                    seen_stable |= bit;
+                }
+                Kind::Stable(pos * 10)
+            }
+            Column::Abundance(a) => Kind::Abundance(*a),
+            Column::IdConfidence(i) => Kind::IdConfidence(*i),
+            Column::Opt(o) => Kind::Opt(o.target),
+            Column::Unknown(_) => Kind::Unknown,
+        };
+        header_kinds.push(kind);
+    }
+    for (pos, s) in stable.iter().enumerate() {
+        let bit = u32::try_from(pos)
+            .ok()
+            .and_then(|p| 1_u32.checked_shl(p))
+            .unwrap_or(0);
+        if seen_stable & bit == 0 {
             report.add(Code::MissingColumn, Site::Header(section), label(s));
         }
     }
-    let header_kinds = kinds(&table.header, stable);
     let ctx = ShapeCtx {
         mztab,
         declared,
@@ -131,45 +129,71 @@ fn check_shape(ctx: &ShapeCtx<'_, '_>, header_kinds: &[Kind], report: &mut Repor
             _ => None,
         })
         .collect();
-    for (kind, name) in expected_columns(ctx.mztab, ctx.section) {
-        if !present.contains(&kind) {
-            report.add(Code::MissingColumn, Site::Header(ctx.section), name);
-        }
-    }
+    report_missing_expected(ctx.mztab, ctx.section, &present, report);
     check_order_and_refs(ctx, header_kinds, report);
 }
 
-fn expected_columns(mztab: &MzTab<'_>, section: TableSection) -> Vec<(ExpectedKind, Detail)> {
+fn report_missing_expected(
+    mztab: &MzTab<'_>,
+    section: TableSection,
+    present: &BTreeSet<ExpectedKind>,
+    report: &mut Report<'_, '_>,
+) {
     let m = &mztab.metadata;
-    let mut expected = Vec::new();
-    let abundance = |column| (ExpectedKind::Abundance(column), label(column));
+    let mut check = |kind: ExpectedKind, make_label: &dyn Fn() -> Detail| {
+        if !present.contains(&kind) {
+            report.add(Code::MissingColumn, Site::Header(section), make_label());
+        }
+    };
     if matches!(section, TableSection::Sml | TableSection::Smf) {
-        expected.extend(
-            m.assay
-                .keys()
-                .map(|id| abundance(AbundanceColumn::Assay(id))),
-        );
+        for id in m.assay.keys() {
+            let col = AbundanceColumn::Assay(id);
+            check(ExpectedKind::Abundance(col), &|| label(col));
+        }
     }
     if section == TableSection::Sml {
-        expected.extend(
-            m.study_variable
-                .keys()
-                .map(|id| abundance(AbundanceColumn::StudyVariable(id))),
-        );
-        expected.extend(
-            m.study_variable
-                .keys()
-                .map(|id| abundance(AbundanceColumn::VariationStudyVariable(id))),
-        );
+        for id in m.study_variable.keys() {
+            let col = AbundanceColumn::StudyVariable(id);
+            check(ExpectedKind::Abundance(col), &|| label(col));
+        }
+        for id in m.study_variable.keys() {
+            let col = AbundanceColumn::VariationStudyVariable(id);
+            check(ExpectedKind::Abundance(col), &|| label(col));
+        }
     }
     if section == TableSection::Sme {
-        expected.extend(
-            m.id_confidence_measure
-                .keys()
-                .map(|id| (ExpectedKind::IdConfidence(id), label(id))),
-        );
+        for id in m.id_confidence_measure.keys() {
+            check(ExpectedKind::IdConfidence(id), &|| label(id));
+        }
     }
-    expected
+}
+
+const fn is_wrong_section(kind: Kind, section: TableSection) -> bool {
+    match kind {
+        Kind::Abundance(AbundanceColumn::Assay(_)) => {
+            !matches!(section, TableSection::Sml | TableSection::Smf)
+        }
+        Kind::Abundance(
+            AbundanceColumn::StudyVariable(_) | AbundanceColumn::VariationStudyVariable(_),
+        ) => !matches!(section, TableSection::Sml),
+        Kind::IdConfidence(_) => !matches!(section, TableSection::Sme),
+        _ => false,
+    }
+}
+
+fn is_dangling_ref(kind: Kind, m: &crate::model::metadata::Metadata<'_>) -> bool {
+    match kind {
+        Kind::Abundance(AbundanceColumn::Assay(id)) | Kind::Opt(OptTarget::Assay(id)) => {
+            !m.assay.contains_key(id)
+        }
+        Kind::Abundance(
+            AbundanceColumn::StudyVariable(id) | AbundanceColumn::VariationStudyVariable(id),
+        )
+        | Kind::Opt(OptTarget::StudyVariable(id)) => !m.study_variable.contains_key(id),
+        Kind::IdConfidence(id) => !m.id_confidence_measure.contains_key(id),
+        Kind::Opt(OptTarget::MsRun(id)) => !m.ms_run.contains_key(id),
+        Kind::Opt(OptTarget::Global) | Kind::Stable(_) | Kind::Unknown => false,
+    }
 }
 
 fn check_order_and_refs(
@@ -182,18 +206,8 @@ fn check_order_and_refs(
     let mut out_of_order = false;
     let mut first_opt: Option<usize> = None;
     let mut opt_misplaced = false;
-    for (i, kind) in header_kinds.iter().enumerate() {
-        let wrong_section = match *kind {
-            Kind::Abundance(AbundanceColumn::Assay(_)) => {
-                !matches!(ctx.section, TableSection::Sml | TableSection::Smf)
-            }
-            Kind::Abundance(
-                AbundanceColumn::StudyVariable(_) | AbundanceColumn::VariationStudyVariable(_),
-            ) => ctx.section != TableSection::Sml,
-            Kind::IdConfidence(_) => ctx.section != TableSection::Sme,
-            _ => false,
-        };
-        if wrong_section {
+    for (i, &kind) in header_kinds.iter().enumerate() {
+        if is_wrong_section(kind, ctx.section) {
             report.add(
                 Code::UnknownColumn,
                 Site::Column(ctx.section, i),
@@ -224,19 +238,7 @@ fn check_order_and_refs(
         if matches!(kind, Kind::Opt(_)) {
             first_opt.get_or_insert(i);
         }
-        let dangling = match *kind {
-            Kind::Abundance(AbundanceColumn::Assay(id)) | Kind::Opt(OptTarget::Assay(id)) => {
-                !m.assay.contains_key(id)
-            }
-            Kind::Abundance(
-                AbundanceColumn::StudyVariable(id) | AbundanceColumn::VariationStudyVariable(id),
-            )
-            | Kind::Opt(OptTarget::StudyVariable(id)) => !m.study_variable.contains_key(id),
-            Kind::IdConfidence(id) => !m.id_confidence_measure.contains_key(id),
-            Kind::Opt(OptTarget::MsRun(id)) => !m.ms_run.contains_key(id),
-            Kind::Opt(OptTarget::Global) | Kind::Stable(_) | Kind::Unknown => false,
-        };
-        if dangling {
+        if is_dangling_ref(kind, m) {
             report.add(
                 Code::DanglingReference,
                 Site::Column(ctx.section, i),

@@ -119,14 +119,20 @@ fn profile(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '_>) {
     }
 }
 
-fn check_gap(report: &mut Report<'_, '_>, name: &str, indices: impl Iterator<Item = (u32, Site)>) {
+fn check_gap(
+    report: &mut Report<'_, '_>,
+    mut make_name: impl FnMut() -> alloc::borrow::Cow<'static, str>,
+    indices: impl Iterator<Item = (u32, Site)>,
+) {
+    let mut name: Option<alloc::borrow::Cow<'static, str>> = None;
     let mut expected = 1_u32;
     for (index, site) in indices {
         if index > expected {
+            let label_name = name.get_or_insert_with(&mut make_name);
             report.add(
                 Code::IndexGap,
                 site,
-                label(alloc::format!("{name}[{expected}]")),
+                label(alloc::format!("{label_name}[{expected}]")),
             );
         }
         expected = index.saturating_add(1);
@@ -140,7 +146,7 @@ fn gaps(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
         ($field:ident, $id:ty) => {
             check_gap(
                 report,
-                stringify!($field),
+                || alloc::borrow::Cow::Borrowed(stringify!($field)),
                 m.$field.keys().map(|k| {
                     (
                         <$id>::get(k),
@@ -154,7 +160,14 @@ fn gaps(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
         ($parent:expr, $id:expr, $sub:expr, $label:expr, $make_key:expr) => {
             check_gap(
                 report,
-                &alloc::format!("{}[{}]-{}", $parent, $id.get(), $label),
+                || {
+                    alloc::borrow::Cow::Owned(alloc::format!(
+                        "{}[{}]-{}",
+                        $parent,
+                        $id.get(),
+                        $label
+                    ))
+                },
                 $sub.keys().map(|k| (k.get(), Site::Value($make_key(k)))),
             );
         };

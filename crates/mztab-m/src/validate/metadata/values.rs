@@ -1,7 +1,7 @@
 //! Metadata field value validation: invalid cells, URIs, e-mails, ORCIDs,
 //! hash methods, and study-variable datatypes.
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
 
 use super::present;
 use crate::diag::code::Code;
@@ -43,14 +43,31 @@ fn has_invalid(value: ValueRef<'_, '_>) -> bool {
     }
 }
 
-/// Field values: invalid cells, hash methods, ORCIDs, datatypes.
+/// Field values: invalid cells, URIs, e-mails, ORCIDs, hash methods,
+/// `no database` entries, and study-variable datatypes.
 pub(super) fn check(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
     let m = &mztab.metadata;
-    let mut seen = BTreeMap::<MtdKey, usize>::new();
+    let (mut summary_nth, mut feature_nth, mut evidence_nth) = (0_usize, 0_usize, 0_usize);
     for (key, value) in m.entries() {
-        let nth = seen.entry(key).or_default();
-        check_entry_value(key, value, *nth, report);
-        *nth += 1;
+        let nth = match key {
+            MtdKey::ColunitSmallMolecule => {
+                let n = summary_nth;
+                summary_nth += 1;
+                n
+            }
+            MtdKey::ColunitSmallMoleculeFeature => {
+                let n = feature_nth;
+                feature_nth += 1;
+                n
+            }
+            MtdKey::ColunitSmallMoleculeEvidence => {
+                let n = evidence_nth;
+                evidence_nth += 1;
+                n
+            }
+            _ => 0,
+        };
+        check_entry_value(key, value, nth, report);
     }
     for (n, run) in m.ms_run.iter() {
         if present(&run.hash) && !present(&run.hash_method) {

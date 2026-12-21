@@ -1,15 +1,16 @@
 //! Small molecule evidence (`SME`) row validation.
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::vec::Vec;
 
-use super::row::{Positions, Rows, duplicates, refs};
+use super::row::{Positions, Rows, StableCols, duplicates, refs};
 use crate::diag::code::Code;
 use crate::diag::finding::Detail;
 use crate::diag::severity::Severity;
 use crate::id::MsRunId;
 use crate::model::document::MzTab;
 use crate::model::rows::SmeRow;
-use crate::model::table::{Column, Header, SmeColumn, SmeId};
+use crate::model::table::{SmeColumn, SmeId};
 use crate::param::Param;
 use crate::validate::label;
 use crate::validate::patterns::{is_uri, native_id_ok};
@@ -18,76 +19,14 @@ use crate::value::cell::Cell;
 use crate::vocab::section::TableSection;
 use crate::vocab::version::RuleSet;
 
-struct SmeCols {
-    sme_id: usize,
-    evidence_input_id: usize,
-    database_identifier: usize,
-    chemical_formula: usize,
-    smiles: usize,
-    inchi: usize,
-    chemical_name: usize,
-    uri: usize,
-    derivatized_form: usize,
-    adduct_ion: usize,
-    exp_mass_to_charge: usize,
-    charge: usize,
-    theoretical_mass_to_charge: usize,
-    spectra_ref: usize,
-    identification_method: usize,
-    ms_level: usize,
-    rank: usize,
+type SmeCols = StableCols<17>;
+
+const fn sme_col(c: SmeColumn) -> usize {
+    c as usize
 }
 
-impl SmeCols {
-    fn of(header: &Header<'_, SmeColumn>) -> Self {
-        let end = header.columns.len();
-        let mut cols = Self {
-            sme_id: end,
-            evidence_input_id: end,
-            database_identifier: end,
-            chemical_formula: end,
-            smiles: end,
-            inchi: end,
-            chemical_name: end,
-            uri: end,
-            derivatized_form: end,
-            adduct_ion: end,
-            exp_mass_to_charge: end,
-            charge: end,
-            theoretical_mass_to_charge: end,
-            spectra_ref: end,
-            identification_method: end,
-            ms_level: end,
-            rank: end,
-        };
-        for (i, column) in header.columns.iter().enumerate().rev() {
-            let Column::Stable(c) = column else { continue };
-            match c {
-                SmeColumn::SmeId => cols.sme_id = i,
-                SmeColumn::EvidenceInputId => cols.evidence_input_id = i,
-                SmeColumn::DatabaseIdentifier => cols.database_identifier = i,
-                SmeColumn::ChemicalFormula => cols.chemical_formula = i,
-                SmeColumn::Smiles => cols.smiles = i,
-                SmeColumn::Inchi => cols.inchi = i,
-                SmeColumn::ChemicalName => cols.chemical_name = i,
-                SmeColumn::Uri => cols.uri = i,
-                SmeColumn::DerivatizedForm => cols.derivatized_form = i,
-                SmeColumn::AdductIon => cols.adduct_ion = i,
-                SmeColumn::ExpMassToCharge => cols.exp_mass_to_charge = i,
-                SmeColumn::Charge => cols.charge = i,
-                SmeColumn::TheoreticalMassToCharge => cols.theoretical_mass_to_charge = i,
-                SmeColumn::SpectraRef => cols.spectra_ref = i,
-                SmeColumn::IdentificationMethod => cols.identification_method = i,
-                SmeColumn::MsLevel => cols.ms_level = i,
-                SmeColumn::Rank => cols.rank = i,
-            }
-        }
-        cols
-    }
-}
-
-struct SmeCtx<'m, 'a> {
-    mztab: &'m MzTab<'a>,
+struct SmeCtx<'a> {
+    run_formats: BTreeMap<MsRunId, Option<&'a str>>,
     cols: SmeCols,
     positions: Positions,
     referenced: BTreeSet<SmeId>,
@@ -96,25 +35,42 @@ struct SmeCtx<'m, 'a> {
 
 pub(super) fn sme_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '_>) {
     let Some(table) = &mztab.sme else { return };
-    let cols = SmeCols::of(&table.header);
+    let cols = SmeCols::of(&table.header, sme_col);
     duplicates(
         report,
         TableSection::Sme,
-        cols.sme_id,
+        cols.at(sme_col(SmeColumn::SmeId)),
         table.rows.iter().map(|r| &r.sme_id),
     );
-    let referenced = mztab
-        .smf
+    let must_be_referenced = rules == RuleSet::V2_1 && mztab.smf.is_some();
+    let referenced = if must_be_referenced {
+        mztab
+            .smf
+            .iter()
+            .flat_map(|t| &t.rows)
+            .flat_map(|row| refs(&row.sme_id_refs))
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
+    let run_formats = mztab
+        .metadata
+        .ms_run
         .iter()
-        .flat_map(|t| &t.rows)
-        .flat_map(|row| refs(&row.sme_id_refs))
+        .map(|(id, run)| {
+            let acc = match run.id_format.as_ref().and_then(Cell::value) {
+                Some(Param::Cv { accession, .. }) => Some(accession.as_str()),
+                _ => None,
+            };
+            (id, acc)
+        })
         .collect();
     let ctx = SmeCtx {
-        mztab,
+        run_formats,
         cols,
         positions: Positions::of(&table.header),
         referenced,
-        must_be_referenced: rules == RuleSet::V2_1 && mztab.smf.is_some(),
+        must_be_referenced,
     };
     let header_len = table.header.columns.len();
     for (i, row) in table.rows.iter().enumerate() {
@@ -128,63 +84,12 @@ pub(super) fn sme_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_
     }
 }
 
-fn check_row(row: &SmeRow<'_>, ctx: &SmeCtx<'_, '_>, r: &mut Rows<'_, '_, '_>) {
+fn check_row(row: &SmeRow<'_>, ctx: &SmeCtx<'_>, r: &mut Rows<'_, '_, '_>) {
     let c = &ctx.cols;
-    let error = Severity::Error;
-    r.not_null(&row.sme_id, c.sme_id, error);
-    r.not_null(&row.evidence_input_id, c.evidence_input_id, error);
-    r.not_null(&row.exp_mass_to_charge, c.exp_mass_to_charge, error);
-    r.not_null(&row.charge, c.charge, error);
-    r.not_null(
-        &row.theoretical_mass_to_charge,
-        c.theoretical_mass_to_charge,
-        error,
-    );
-    r.not_null(&row.spectra_ref, c.spectra_ref, error);
-    r.not_null(&row.identification_method, c.identification_method, error);
-    r.not_null(&row.ms_level, c.ms_level, error);
-    r.not_null(&row.rank, c.rank, error);
-    r.valid(&row.sme_id, c.sme_id);
-    for (cell, col) in [
-        (&row.evidence_input_id, c.evidence_input_id),
-        (&row.database_identifier, c.database_identifier),
-        (&row.chemical_formula, c.chemical_formula),
-        (&row.smiles, c.smiles),
-        (&row.inchi, c.inchi),
-        (&row.chemical_name, c.chemical_name),
-        (&row.uri, c.uri),
-        (&row.adduct_ion, c.adduct_ion),
-    ] {
-        r.valid(cell, col);
-    }
-    for (cell, col) in [
-        (&row.derivatized_form, c.derivatized_form),
-        (&row.identification_method, c.identification_method),
-        (&row.ms_level, c.ms_level),
-    ] {
-        r.valid(cell, col);
-    }
-    check_row_tail(row, ctx, r);
-}
-
-fn check_row_tail(row: &SmeRow<'_>, ctx: &SmeCtx<'_, '_>, r: &mut Rows<'_, '_, '_>) {
-    let c = &ctx.cols;
-    let runs = &ctx.mztab.metadata.ms_run;
-    sme_references(ctx.mztab, c, row, r);
-    r.charge(&row.charge, c.charge);
-    r.valid(&row.rank, c.rank);
-    if row.rank.value() == Some(&0) {
-        r.add(Code::RankZero, c.rank, Detail::None);
-    }
-    r.number(&row.exp_mass_to_charge, c.exp_mass_to_charge);
-    r.number(
-        &row.theoretical_mass_to_charge,
-        c.theoretical_mass_to_charge,
-    );
-    r.valid_list(&row.spectra_ref, c.spectra_ref);
-    r.numbers(&row.id_confidence, &ctx.positions.numbers);
-    r.opts(&row.opt, &ctx.positions.opt);
-    r.adduct(&row.adduct_ion, c.adduct_ion);
+    let sme_id = c.at(sme_col(SmeColumn::SmeId));
+    let spectra_ref = c.at(sme_col(SmeColumn::SpectraRef));
+    check_nulls_and_valid(row, c, r);
+    let mut dangling = Vec::new();
     for spectrum in row
         .spectra_ref
         .value()
@@ -192,13 +97,45 @@ fn check_row_tail(row: &SmeRow<'_>, ctx: &SmeCtx<'_, '_>, r: &mut Rows<'_, '_, '
         .flatten()
         .filter_map(Cell::value)
     {
-        if !runs.contains_key(spectrum.ms_run) {
-            r.add(
-                Code::DanglingReference,
-                c.spectra_ref,
-                label(spectrum.ms_run),
-            );
+        match ctx.run_formats.get(&spectrum.ms_run) {
+            None => dangling.push(spectrum.ms_run),
+            Some(Some(accession)) => {
+                if let Some(ref_text) = &spectrum.reference
+                    && native_id_ok(accession, ref_text.as_str()) == Some(false)
+                {
+                    r.add(
+                        Code::SpectraRefFormat,
+                        spectra_ref,
+                        label(alloc::format!("{} ({accession})", ref_text.as_str())),
+                    );
+                }
+            }
+            Some(None) => {}
         }
+    }
+    if row.uri.value().is_some_and(|u| !is_uri(u.as_str())) {
+        r.add(Code::Uri, c.at(sme_col(SmeColumn::Uri)), Detail::None);
+    }
+    r.charge(&row.charge, c.at(sme_col(SmeColumn::Charge)));
+    let rank = c.at(sme_col(SmeColumn::Rank));
+    r.valid(&row.rank, rank);
+    if row.rank.value() == Some(&0) {
+        r.add(Code::RankZero, rank, Detail::None);
+    }
+    r.number(
+        &row.exp_mass_to_charge,
+        c.at(sme_col(SmeColumn::ExpMassToCharge)),
+    );
+    r.number(
+        &row.theoretical_mass_to_charge,
+        c.at(sme_col(SmeColumn::TheoreticalMassToCharge)),
+    );
+    r.valid_list(&row.spectra_ref, spectra_ref);
+    r.numbers(&row.id_confidence, &ctx.positions.numbers);
+    r.opts(&row.opt, &ctx.positions.opt);
+    r.adduct(&row.adduct_ion, c.at(sme_col(SmeColumn::AdductIon)));
+    for run in dangling {
+        r.add(Code::DanglingReference, spectra_ref, label(run));
     }
     // Every SME row MUST be referenced by an SMF row (profiles with
     // features and evidence).
@@ -208,43 +145,60 @@ fn check_row_tail(row: &SmeRow<'_>, ctx: &SmeCtx<'_, '_>, r: &mut Rows<'_, '_, '
             .value()
             .is_some_and(|id| !ctx.referenced.contains(id))
     {
-        r.add(Code::CrossReference, c.sme_id, Detail::None);
+        r.add(Code::CrossReference, sme_id, Detail::None);
     }
 }
 
-/// An SME row's `spectra_ref` against its runs' `id_format`, and its URI.
-fn sme_references(mztab: &MzTab<'_>, cols: &SmeCols, row: &SmeRow<'_>, r: &mut Rows<'_, '_, '_>) {
-    let refs = row.spectra_ref.value().into_iter().flatten();
-    for reference in refs.filter_map(Cell::value) {
-        let Some(ref_text) = &reference.reference else {
-            continue;
-        };
-        let format = run_id_format(mztab, reference.ms_run);
-        let Some(Param::Cv { accession, .. }) = format else {
-            continue;
-        };
-        if native_id_ok(accession.as_str(), ref_text.as_str()) == Some(false) {
-            r.add(
-                Code::SpectraRefFormat,
-                cols.spectra_ref,
-                label(alloc::format!(
-                    "{} ({})",
-                    ref_text.as_str(),
-                    accession.as_str()
-                )),
-            );
-        }
+fn check_nulls_and_valid(row: &SmeRow<'_>, c: &SmeCols, r: &mut Rows<'_, '_, '_>) {
+    let sme_id = c.at(sme_col(SmeColumn::SmeId));
+    let error = Severity::Error;
+    r.not_null(&row.sme_id, sme_id, error);
+    r.not_null(
+        &row.evidence_input_id,
+        c.at(sme_col(SmeColumn::EvidenceInputId)),
+        error,
+    );
+    r.not_null(
+        &row.exp_mass_to_charge,
+        c.at(sme_col(SmeColumn::ExpMassToCharge)),
+        error,
+    );
+    r.not_null(&row.charge, c.at(sme_col(SmeColumn::Charge)), error);
+    r.not_null(
+        &row.theoretical_mass_to_charge,
+        c.at(sme_col(SmeColumn::TheoreticalMassToCharge)),
+        error,
+    );
+    r.not_null(
+        &row.spectra_ref,
+        c.at(sme_col(SmeColumn::SpectraRef)),
+        error,
+    );
+    r.not_null(
+        &row.identification_method,
+        c.at(sme_col(SmeColumn::IdentificationMethod)),
+        error,
+    );
+    r.not_null(&row.ms_level, c.at(sme_col(SmeColumn::MsLevel)), error);
+    r.not_null(&row.rank, c.at(sme_col(SmeColumn::Rank)), error);
+    r.valid(&row.sme_id, sme_id);
+    for (cell, col) in [
+        (&row.evidence_input_id, SmeColumn::EvidenceInputId),
+        (&row.database_identifier, SmeColumn::DatabaseIdentifier),
+        (&row.chemical_formula, SmeColumn::ChemicalFormula),
+        (&row.smiles, SmeColumn::Smiles),
+        (&row.inchi, SmeColumn::Inchi),
+        (&row.chemical_name, SmeColumn::ChemicalName),
+        (&row.uri, SmeColumn::Uri),
+        (&row.adduct_ion, SmeColumn::AdductIon),
+    ] {
+        r.valid(cell, c.at(sme_col(col)));
     }
-    if row.uri.value().is_some_and(|u| !is_uri(u.as_str())) {
-        r.add(Code::Uri, cols.uri, Detail::None);
+    for (cell, col) in [
+        (&row.derivatized_form, SmeColumn::DerivatizedForm),
+        (&row.identification_method, SmeColumn::IdentificationMethod),
+        (&row.ms_level, SmeColumn::MsLevel),
+    ] {
+        r.valid(cell, c.at(sme_col(col)));
     }
-}
-
-fn run_id_format<'m, 'a>(mztab: &'m MzTab<'a>, id: MsRunId) -> Option<&'m Param<'a>> {
-    mztab
-        .metadata
-        .ms_run
-        .get(id)
-        .and_then(|run| run.id_format.as_ref())
-        .and_then(Cell::value)
 }

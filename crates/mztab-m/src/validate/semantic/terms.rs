@@ -1,12 +1,12 @@
 //! CV declaration, term-level checks, and declared CV version checks.
 
 use alloc::borrow::Cow;
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::ToString as _;
 use alloc::vec::Vec;
 
 use super::uses::{ColumnTerm, Use};
-use crate::cv::{self, TermLookup};
+use crate::cv::{self, Term, TermLookup};
 use crate::diag::code::Code;
 use crate::diag::finding::Detail;
 use crate::id::CvId;
@@ -64,17 +64,21 @@ pub(super) fn declarations(
 
 /// `X004`-`X006` and `X011` for one accession (with the parameter's name
 /// and value, if any), if the lookup covers it.
-pub(super) fn term_checks(
-    accession: &str,
+pub(super) fn term_checks<'a, 't>(
+    accession: &'a str,
     (name, value): (Option<&str>, Option<&str>),
     site: Site,
-    terms: &dyn TermLookup,
+    terms: &'t dyn TermLookup,
+    cache: &mut BTreeMap<&'a str, Option<Term<'t>>>,
     report: &mut Report<'_, '_>,
 ) {
     if !terms.covers(cv::prefix(accession)) {
         return;
     }
-    let Some(found) = terms.term(accession) else {
+    let Some(found) = *cache
+        .entry(accession)
+        .or_insert_with(|| terms.term(accession))
+    else {
         report.add(Code::UnknownTerm, site, term(accession, None, None));
         return;
     };
