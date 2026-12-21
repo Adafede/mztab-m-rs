@@ -1,35 +1,34 @@
 //! Lenient OBO 1.4 stanza and tag parser.
 
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
 use mztab_m::cv::prefix;
 
-use super::Ontology;
+use super::{EXTERNAL_PARENT, Ontology, TermRec};
 
-/// One `[Term]` stanza.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Entry<'a> {
-    pub(super) name: &'a str,
-    pub(super) obsolete: bool,
-    /// The local name of the `xsd:` value type (`relationship:
-    /// has_value_type`, or the older `xref: value-type:`).
-    pub(super) value_type: Option<&'a str>,
-    /// Exact synonyms (`synonym: "CID" EXACT []`).
-    pub(super) synonyms: Vec<&'a str>,
-    /// `is_a` and `relationship: part_of` targets.
-    pub(super) parents: Vec<&'a str>,
+/// Temporary stanza accumulator before flattening into arena pools.
+#[derive(Default)]
+struct Entry<'a> {
+    name: &'a str,
+    obsolete: bool,
+    value_type: Option<&'a str>,
+    synonyms: Vec<&'a str>,
+    parents: Vec<&'a str>,
 }
 
 pub(super) fn parse_ontology(text: &str) -> Ontology<'_> {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
-    let mut ontology = Ontology::default();
+    let mut data_version: Option<&str> = None;
     let mut namespace: Option<&str> = None;
+    let mut covered: BTreeSet<&str> = BTreeSet::new();
+    let mut raw_terms: BTreeMap<&str, Entry<'_>> = BTreeMap::new();
     let mut stanza: Option<(Option<&str>, Entry<'_>)> = None;
     let mut in_header = true;
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            close(&mut ontology, namespace, stanza.take());
+            close(&mut raw_terms, &mut covered, namespace, stanza.take());
             in_header = false;
             if target(line) == "[Term]" {
                 stanza = Some((None, Entry::default()));
@@ -41,17 +40,62 @@ pub(super) fn parse_ontology(text: &str) -> Ontology<'_> {
         };
         let value = value.trim();
         if in_header {
-            parse_header_tag(&mut ontology, &mut namespace, tag, value);
+            parse_header_tag(&mut data_version, &mut namespace, tag, value);
         } else if let Some((id, entry)) = stanza.as_mut() {
             parse_term_tag(id, entry, tag, value);
         }
     }
-    close(&mut ontology, namespace, stanza);
-    ontology
+    close(&mut raw_terms, &mut covered, namespace, stanza);
+    finalize(raw_terms, covered, data_version)
+}
+
+fn finalize<'a>(
+    raw_terms: BTreeMap<&'a str, Entry<'a>>,
+    covered: BTreeSet<&'a str>,
+    data_version: Option<&'a str>,
+) -> Ontology<'a> {
+    let ids: Vec<&'a str> = raw_terms.keys().copied().collect();
+    let mut terms = Vec::with_capacity(raw_terms.len());
+    let mut synonyms = Vec::new();
+    let mut parents = Vec::new();
+    for (id, entry) in raw_terms {
+        let syn_start = u32::try_from(synonyms.len()).unwrap_or(u32::MAX);
+        let syn_len = u32::try_from(entry.synonyms.len()).unwrap_or(u32::MAX);
+        synonyms.extend(entry.synonyms);
+        let par_start = u32::try_from(parents.len()).unwrap_or(u32::MAX);
+        let par_len = u32::try_from(entry.parents.len()).unwrap_or(u32::MAX);
+        for parent in entry.parents {
+            let parent_idx = ids
+                .binary_search(&parent)
+                .ok()
+                .and_then(|i| u32::try_from(i).ok())
+                .unwrap_or(EXTERNAL_PARENT);
+            parents.push((parent, parent_idx));
+        }
+        terms.push((
+            id,
+            TermRec {
+                name: entry.name,
+                obsolete: entry.obsolete,
+                value_type: entry.value_type,
+                syn_start,
+                syn_len,
+                par_start,
+                par_len,
+            },
+        ));
+    }
+    Ontology {
+        terms,
+        synonyms,
+        parents,
+        covered,
+        data_version,
+    }
 }
 
 fn parse_header_tag<'a>(
-    ontology: &mut Ontology<'a>,
+    data_version: &mut Option<&'a str>,
     namespace: &mut Option<&'a str>,
     tag: &str,
     value: &'a str,
@@ -59,7 +103,7 @@ fn parse_header_tag<'a>(
     match tag {
         "data-version" => {
             if let Some(version) = non_empty_target(value) {
-                ontology.data_version = Some(version);
+                *data_version = Some(version);
             }
         }
         "ontology" => {
@@ -112,16 +156,17 @@ fn parse_term_tag<'a>(id: &mut Option<&'a str>, entry: &mut Entry<'a>, tag: &str
 }
 
 fn close<'a>(
-    ontology: &mut Ontology<'a>,
+    raw_terms: &mut BTreeMap<&'a str, Entry<'a>>,
+    covered: &mut BTreeSet<&'a str>,
     namespace: Option<&'a str>,
     stanza: Option<(Option<&'a str>, Entry<'a>)>,
 ) {
     if let Some((Some(id), entry)) = stanza {
         let own = namespace.is_none_or(|ns| ns.eq_ignore_ascii_case(prefix(id)));
         if own {
-            ontology.covered.insert(prefix(id));
+            covered.insert(prefix(id));
         }
-        ontology.terms.entry(id).or_insert(entry);
+        raw_terms.entry(id).or_insert(entry);
     }
 }
 
@@ -142,6 +187,9 @@ fn exact_synonym(value: &str) -> Option<&str> {
     }
     let close = close?;
     let text = rest.get(..close)?;
+    if text.is_empty() {
+        return None;
+    }
     let scope = rest.get(close + 1..)?.trim_start();
     let after = scope.strip_prefix("EXACT")?;
     let boundary =
@@ -152,11 +200,13 @@ fn exact_synonym(value: &str) -> Option<&str> {
 /// The local name in `value-type:xsd\:int "…"` (`int`): the older PSI-MS
 /// form, as an `xref`.
 fn value_type(xref: &str) -> Option<&str> {
-    let rest = xref.strip_prefix("value-type:")?;
+    let rest = target(xref).strip_prefix("value-type:")?;
     let rest = rest
         .strip_prefix("xsd\\:")
         .or_else(|| rest.strip_prefix("xsd:"))?;
-    rest.split([' ', '"']).next().filter(|s| !s.is_empty())
+    rest.split([' ', '\t', '"'])
+        .next()
+        .filter(|s| !s.is_empty())
 }
 
 fn strip_rel<'a>(value: &'a str, rel: &str) -> Option<&'a str> {

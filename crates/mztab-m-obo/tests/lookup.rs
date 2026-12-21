@@ -296,3 +296,56 @@ fn obo_comments_qualifiers_tabs_empty_targets_and_eq() {
         "observationally identical ontologies compare equal"
     );
 }
+
+#[test]
+fn arena_eq_external_value_type_synonym_and_diamond_dfs() {
+    let fwd = Ontology::parse(
+        "[Term]\nid: MS:1\nname: root\n\
+         [Term]\nid: MS:2\nname: left\nis_a: MS:1\n\
+         [Term]\nid: MS:3\nname: right\nis_a: MS:1\n\
+         [Term]\nid: MS:4\nname: leaf\nis_a: MS:2\nis_a: MS:3\n",
+    );
+    let rev = Ontology::parse(
+        "[Term]\nid: MS:4\nname: leaf\nis_a: MS:2\nis_a: MS:3\n\
+         [Term]\nid: MS:3\nname: right\nis_a: MS:1\n\
+         [Term]\nid: MS:2\nname: left\nis_a: MS:1\n\
+         [Term]\nid: MS:1\nname: root\n",
+    );
+    assert_eq!(fwd, rev, "sorted arena makes PartialEq order-independent");
+    assert!(fwd.is_descendant("MS:4", "MS:1"), "diamond reaches root");
+    assert!(!fwd.is_descendant("MS:4", "MS:999"), "diamond miss");
+
+    let ext = Ontology::parse(
+        "[Term]\nid: MS:1\nis_a: EXT:1\n\
+         [Term]\nid: MS:2\nis_a: MS:1\n\
+         [Term]\nid: MS:3\nname: orphan\n",
+    );
+    assert!(ext.is_descendant("MS:1", "EXT:1"), "1-hop external parent");
+    assert!(!ext.is_descendant("MS:1", "EXT:2"), "missing external");
+    assert!(ext.is_descendant("MS:2", "EXT:1"), "transitive external");
+    assert!(!ext.is_descendant("MS:3", "EXT:1"), "no parents");
+
+    let edge = Ontology::parse(
+        "[Term]\nid: X:1\nxref: value-type:xsd\\:float!comment\nsynonym: \"\" EXACT []\n\
+         [Term]\nid: X:2\nxref: value-type:xsd:double\t\"doc\"\n\
+         [Term]\nid: X:3\nxref: value-type:xsd:int!inline\n",
+    );
+    assert_eq!(edge.term("X:1").and_then(|t| t.value_type), Some("float"));
+    assert_eq!(
+        edge.term("X:1").map(|t| t.synonyms),
+        Some(&[][..]),
+        "empty EXACT synonym rejected"
+    );
+    assert_eq!(edge.term("X:2").and_then(|t| t.value_type), Some("double"));
+    assert_eq!(edge.term("X:3").and_then(|t| t.value_type), Some("int"));
+
+    let cyc = Ontology::parse(
+        "[Term]\nid: C:1\nis_a: C:2\n\
+         [Term]\nid: C:2\nis_a: C:1\nis_a: C:3\n\
+         [Term]\nid: C:3\n",
+    );
+    assert!(cyc.is_descendant("C:1", "C:2"));
+    assert!(cyc.is_descendant("C:2", "C:1"));
+    assert!(cyc.is_descendant("C:1", "C:3"));
+    assert!(!cyc.is_descendant("C:1", "C:4"));
+}

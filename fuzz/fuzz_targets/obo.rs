@@ -26,12 +26,8 @@ fuzz_target!(|data: &[u8]| {
     }
     for &a in &ids {
         for &b in &ids {
-            if onto.is_descendant(a, b) {
-                assert!(
-                    !onto.is_descendant(b, a),
-                    "antisymmetric is_descendant: {a} vs {b}"
-                );
-            }
+            // Cyclic OBO graphs may satisfy both directions; ensure termination without panicking.
+            let _ = onto.is_descendant(a, b);
         }
     }
 });

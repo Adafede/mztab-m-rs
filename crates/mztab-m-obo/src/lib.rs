@@ -5,11 +5,23 @@ extern crate alloc;
 
 mod parse;
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use mztab_m::cv::{Term, TermLookup};
-use parse::Entry;
+
+pub(crate) const EXTERNAL_PARENT: u32 = u32::MAX;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TermRec<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) obsolete: bool,
+    pub(crate) value_type: Option<&'a str>,
+    pub(crate) syn_start: u32,
+    pub(crate) syn_len: u32,
+    pub(crate) par_start: u32,
+    pub(crate) par_len: u32,
+}
 
 /// The terms of one OBO 1.4 document, borrowed from its text.
 ///
@@ -20,6 +32,11 @@ use parse::Entry;
 /// Borrowed slices (`name` and `synonyms`) keep any OBO backslash escapes
 /// verbatim.
 ///
+/// Terms, synonyms, and parent edges are stored in flat sorted arenas so
+/// lookups use binary search, `is_descendant` traverses `u32` indices with
+/// zero-allocation fast paths for self, missing, leaf, and 1-hop queries,
+/// and `PartialEq` is independent of stanza order.
+///
 /// An ontology *covers* (answers for) its own namespace only: the prefix
 /// its header's `ontology:` names (`ms` covers `MS`), or, without that
 /// header, every prefix its terms use. Foreign terms that a file carries
@@ -27,9 +44,11 @@ use parse::Entry;
 /// this lookup answers for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ontology<'a> {
-    terms: BTreeMap<&'a str, Entry<'a>>,
-    covered: BTreeSet<&'a str>,
-    data_version: Option<&'a str>,
+    pub(crate) terms: Vec<(&'a str, TermRec<'a>)>,
+    pub(crate) synonyms: Vec<&'a str>,
+    pub(crate) parents: Vec<(&'a str, u32)>,
+    pub(crate) covered: BTreeSet<&'a str>,
+    pub(crate) data_version: Option<&'a str>,
 }
 
 impl<'a> Ontology<'a> {
@@ -64,13 +83,13 @@ impl<'a> Ontology<'a> {
 
     /// The number of terms.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.terms.len()
     }
 
     /// Whether the document has no terms.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.terms.is_empty()
     }
 
@@ -78,6 +97,21 @@ impl<'a> Ontology<'a> {
     #[must_use]
     pub const fn data_version(&self) -> Option<&'a str> {
         self.data_version
+    }
+
+    fn find(&self, accession: &str) -> Option<(usize, &TermRec<'a>)> {
+        let idx = self
+            .terms
+            .binary_search_by_key(&accession, |&(id, _)| id)
+            .ok()?;
+        let (_, rec) = self.terms.get(idx)?;
+        Some((idx, rec))
+    }
+
+    fn parents_of(&self, rec: &TermRec<'a>) -> &[(&'a str, u32)] {
+        let start = usize::try_from(rec.par_start).unwrap_or(0);
+        let len = usize::try_from(rec.par_len).unwrap_or(0);
+        self.parents.get(start..start + len).unwrap_or_default()
     }
 }
 
@@ -87,11 +121,15 @@ impl TermLookup for Ontology<'_> {
     }
 
     fn term(&self, accession: &str) -> Option<Term<'_>> {
-        self.terms.get(accession).map(|entry| Term {
-            name: entry.name,
-            obsolete: entry.obsolete,
-            value_type: entry.value_type,
-            synonyms: &entry.synonyms,
+        let (_, rec) = self.find(accession)?;
+        let start = usize::try_from(rec.syn_start).unwrap_or(0);
+        let len = usize::try_from(rec.syn_len).unwrap_or(0);
+        let synonyms = self.synonyms.get(start..start + len).unwrap_or_default();
+        Some(Term {
+            name: rec.name,
+            obsolete: rec.obsolete,
+            value_type: rec.value_type,
+            synonyms,
         })
     }
 
@@ -101,21 +139,36 @@ impl TermLookup for Ontology<'_> {
         if accession == ancestor {
             return false;
         }
+        let Some((start_idx, start_rec)) = self.find(accession) else {
+            return false;
+        };
+        let direct = self.parents_of(start_rec);
+        if direct.is_empty() {
+            return false;
+        }
+        if direct.iter().any(|&(id, _)| id == ancestor) {
+            return true;
+        }
+        if !direct.iter().any(|&(_, idx)| idx != EXTERNAL_PARENT) {
+            return false;
+        }
         let mut seen = BTreeSet::new();
-        seen.insert(accession);
-        let mut stack: Vec<&[&str]> = self
-            .terms
-            .get(accession)
-            .map_or_else(Vec::new, |e| alloc::vec![e.parents.as_slice()]);
-        while let Some(parents) = stack.pop() {
-            for &term in parents {
-                if term == ancestor {
-                    return true;
-                }
-                if seen.insert(term)
-                    && let Some(entry) = self.terms.get(term)
-                {
-                    stack.push(&entry.parents);
+        seen.insert(u32::try_from(start_idx).unwrap_or(u32::MAX));
+        let mut stack: Vec<u32> = Vec::new();
+        for &(_, idx) in direct {
+            if idx != EXTERNAL_PARENT && seen.insert(idx) {
+                stack.push(idx);
+            }
+        }
+        while let Some(idx) = stack.pop() {
+            if let Some((_, rec)) = usize::try_from(idx).ok().and_then(|i| self.terms.get(i)) {
+                for &(parent_id, parent_idx) in self.parents_of(rec) {
+                    if parent_id == ancestor {
+                        return true;
+                    }
+                    if parent_idx != EXTERNAL_PARENT && seen.insert(parent_idx) {
+                        stack.push(parent_idx);
+                    }
                 }
             }
         }
