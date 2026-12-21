@@ -126,25 +126,23 @@ impl OwnedOntology {
             let syn_start = u32::try_from(synonyms.len()).unwrap_or(u32::MAX);
             let s_start = usize::try_from(rec.syn_start).unwrap_or(0);
             let s_len = usize::try_from(rec.syn_len).unwrap_or(0);
-            if let Some(slice) = s_start
+            for &syn in s_start
                 .checked_add(s_len)
                 .and_then(|e| ont.synonyms.get(s_start..e))
+                .unwrap_or_default()
             {
-                for &syn in slice {
-                    synonyms.push(push_span(&mut buf, syn));
-                }
+                synonyms.push(push_span(&mut buf, syn));
             }
             let par_start = u32::try_from(parents.len()).unwrap_or(u32::MAX);
             let p_start = usize::try_from(rec.par_start).unwrap_or(0);
             let p_len = usize::try_from(rec.par_len).unwrap_or(0);
-            if let Some(slice) = p_start
+            for &(parent_id, parent_idx) in p_start
                 .checked_add(p_len)
                 .and_then(|e| ont.parents.get(p_start..e))
+                .unwrap_or_default()
             {
-                for &(parent_id, parent_idx) in slice {
-                    let parent_span = push_span(&mut buf, parent_id);
-                    parents.push((parent_span, parent_idx));
-                }
+                let parent_span = push_span(&mut buf, parent_id);
+                parents.push((parent_span, parent_idx));
             }
             terms.push((
                 id_span,

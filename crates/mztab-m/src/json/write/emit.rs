@@ -220,10 +220,8 @@ impl<'a> JsonWriter<'a> {
             Some(Cell::Invalid(r)) => self.str(r.as_str()),
             Some(Cell::Value(list)) => {
                 if list.iter().all(|c| c.value().is_some()) {
-                    self.write_array(list, |w, item| {
-                        if let Some(p) = item.value() {
-                            w.write_param(p, None);
-                        }
+                    self.write_array_iter(list.iter().filter_map(Cell::value), |w, p| {
+                        w.write_param(p, None);
                     });
                 } else {
                     self.write_joined_tsv(list);
@@ -238,14 +236,12 @@ impl<'a> JsonWriter<'a> {
             Cell::Invalid(r) => self.str(r.as_str()),
             Cell::Value(list) => {
                 if list.iter().all(|c| c.value().is_some()) {
-                    self.write_array(list, |w, item| {
-                        if let Some(pub_item) = item.value() {
-                            w.raw("{\"type\":");
-                            w.str(pub_item.kind.as_str());
-                            w.raw(",\"accession\":");
-                            w.str(pub_item.accession.as_str());
-                            w.char('}');
-                        }
+                    self.write_array_iter(list.iter().filter_map(Cell::value), |w, pub_item| {
+                        w.raw("{\"type\":");
+                        w.str(pub_item.kind.as_str());
+                        w.raw(",\"accession\":");
+                        w.str(pub_item.accession.as_str());
+                        w.char('}');
                     });
                 } else {
                     self.write_joined_tsv(list);
@@ -349,18 +345,16 @@ impl<'a> JsonWriter<'a> {
             Cell::Invalid(r) => self.str(r.as_str()),
             Cell::Value(list) => {
                 if list.iter().all(|c| c.value().is_some()) {
-                    self.write_array(list, |w, item| {
-                        if let Some(sr) = item.value() {
-                            w.fmt(format_args!(
-                                "{{\"ms_run\":{},\"reference\":",
-                                sr.ms_run.get()
-                            ));
-                            match &sr.reference {
-                                Some(reference) => w.str(reference.as_str()),
-                                None => w.raw("null"),
-                            }
-                            w.char('}');
+                    self.write_array_iter(list.iter().filter_map(Cell::value), |w, sr| {
+                        w.fmt(format_args!(
+                            "{{\"ms_run\":{},\"reference\":",
+                            sr.ms_run.get()
+                        ));
+                        match &sr.reference {
+                            Some(reference) => w.str(reference.as_str()),
+                            None => w.raw("null"),
                         }
+                        w.char('}');
                     });
                 } else {
                     self.write_joined_tsv(list);
@@ -396,11 +390,19 @@ impl<'a> JsonWriter<'a> {
         items: &[T],
         mut write_item: impl FnMut(&mut Self, &T),
     ) {
+        self.write_array_iter(items, |w, item| write_item(w, item));
+    }
+
+    pub(super) fn write_array_iter<T>(
+        &mut self,
+        items: impl IntoIterator<Item = T>,
+        mut write_item: impl FnMut(&mut Self, T),
+    ) {
         if self.err {
             return;
         }
         self.char('[');
-        for (i, item) in items.iter().enumerate() {
+        for (i, item) in items.into_iter().enumerate() {
             if self.err {
                 return;
             }

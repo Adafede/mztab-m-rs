@@ -154,14 +154,13 @@ where
         }
     }
     while let Some(idx) = stack.pop() {
-        if let Ok(i) = usize::try_from(idx) {
-            for (parent_id, parent_idx) in parents_at(i) {
-                if parent_id == ancestor {
-                    return true;
-                }
-                if parent_idx != EXTERNAL_PARENT && seen.insert(parent_idx) {
-                    stack.push(parent_idx);
-                }
+        let i = usize::try_from(idx).unwrap_or(usize::MAX);
+        for (parent_id, parent_idx) in parents_at(i) {
+            if parent_id == ancestor {
+                return true;
+            }
+            if parent_idx != EXTERNAL_PARENT && seen.insert(parent_idx) {
+                stack.push(parent_idx);
             }
         }
     }

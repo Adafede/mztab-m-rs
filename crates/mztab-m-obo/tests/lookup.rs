@@ -393,5 +393,21 @@ fn owned_ontology_matches_borrowed_behavior() {
         OwnedOntology::parse(text).cover("A").cover("B"),
         OwnedOntology::parse(text).cover("B").cover("A")
     );
+    assert_eq!(covered.clone().cover("MS"), covered);
     assert!(OwnedOntology::default().is_empty());
+
+    let mixed_obo = "[Term]\nid: MS:1\nis_a: EXT:1\n\
+                     [Term]\nid: MS:2\nis_a: EXT:2\nis_a: MS:1\n\
+                     [Term]\nid: MS:3\nis_a: MS:2\n";
+    let mixed_b = Ontology::parse(mixed_obo);
+    let mixed_o = OwnedOntology::parse(mixed_obo);
+    assert!(mixed_b.is_descendant("MS:3", "EXT:1"));
+    assert!(mixed_o.is_descendant("MS:3", "EXT:1"));
+    assert!(mixed_b.is_descendant("MS:3", "EXT:2"));
+    assert!(mixed_o.is_descendant("MS:3", "EXT:2"));
+    assert!(!mixed_b.is_descendant("MS:3", "EXT:3"));
+    assert!(!mixed_o.is_descendant("MS:3", "EXT:3"));
+    assert!(mixed_b.is_descendant("MS:2", "EXT:1"));
+    assert!(mixed_o.is_descendant("MS:2", "EXT:1"));
+    assert!(!mixed_o.is_descendant("MS:1", "EXT:3"));
 }

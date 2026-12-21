@@ -1154,3 +1154,56 @@ fn json_writer_covers_invalid_colunit_smf_abundance_and_raw_errors() {
         );
     }
 }
+
+#[test]
+fn write_joined_tsv_errors_and_wrong_table_special_columns() {
+    use mztab_m::{
+        AbundanceColumn, AssayId, Header, IdConfidenceMeasureId, SmeColumn, SmlColumn, Table,
+    };
+
+    let edge = build_metadata_edge_model();
+    for n in 0.. {
+        let mut failing = FailAfter(n);
+        if json::write(&edge, &mut failing).is_ok() {
+            assert!(n > 0);
+            break;
+        }
+    }
+
+    let sml_id_conf = MzTab {
+        sml: Some(Table {
+            header: Header {
+                columns: vec![
+                    Column::Stable(SmlColumn::SmlId),
+                    Column::IdConfidence(IdConfidenceMeasureId::new(1).expect("nz")),
+                ],
+            },
+            rows: vec![],
+        }),
+        ..MzTab::default()
+    };
+    let sme_abund = MzTab {
+        sme: Some(Table {
+            header: Header {
+                columns: vec![
+                    Column::Stable(SmeColumn::SmeId),
+                    Column::Abundance(AbundanceColumn::Assay(AssayId::new(1).expect("nz"))),
+                ],
+            },
+            rows: vec![],
+        }),
+        ..MzTab::default()
+    };
+    for bad in [&sml_id_conf, &sme_abund] {
+        assert!(
+            matches!(
+                json::to_string(bad),
+                Err(mztab_m::WriteError::Unwritable {
+                    reason: "column has no JSON form",
+                    ..
+                })
+            ),
+            "expected unwritable special column for {bad:?}"
+        );
+    }
+}

@@ -321,5 +321,10 @@ mod tests {
             "part forbids control"
         );
         assert_eq!(PartText::new(""), Err(TextError::Empty), "part empty");
+        assert_eq!(
+            PartText::owned("ok".into()).map(|p| p.as_str().to_string()),
+            Ok("ok".into()),
+            "part owned ok"
+        );
     }
 }

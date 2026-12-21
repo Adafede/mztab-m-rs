@@ -152,9 +152,8 @@ fn check_all_padding(
     entries: &[(MtdKey, ValueRef<'_, '_>)],
 ) -> Result<(), WriteError> {
     for (id, inst) in meta.instrument.iter() {
-        check_param_map(&inst.analyzer, entries, |m| {
-            MtdKey::Instrument(id, InstrumentKey::Analyzer(m))
-        })?;
+        let make = |m| MtdKey::Instrument(id, InstrumentKey::Analyzer(m));
+        check_param_map(&inst.analyzer, entries, make)?;
     }
     for (id, sample) in meta.sample.iter() {
         for (map, make) in [
@@ -164,7 +163,8 @@ fn check_all_padding(
             (&sample.cell_type, SampleKey::CellType),
             (&sample.disease, SampleKey::Disease),
         ] {
-            check_param_map(map, entries, |m| MtdKey::Sample(id, make(m)))?;
+            let make_key = |m| MtdKey::Sample(id, make(m));
+            check_param_map(map, entries, make_key)?;
         }
     }
     for (id, sw) in meta.software.iter() {
@@ -179,9 +179,11 @@ fn check_all_padding(
             entries,
         )?;
     }
-    check_param_map(&meta.derivatization_agent, entries, |m| {
-        MtdKey::DerivatizationAgent(m)
-    })?;
+    check_param_map(
+        &meta.derivatization_agent,
+        entries,
+        MtdKey::DerivatizationAgent,
+    )?;
     for (id, run) in meta.ms_run.iter() {
         for (map, make) in [
             (
@@ -190,13 +192,13 @@ fn check_all_padding(
             ),
             (&run.scan_polarity, MsRunKey::ScanPolarity),
         ] {
-            check_param_map(map, entries, |m| MtdKey::MsRun(id, make(m)))?;
+            let make_key = |m| MtdKey::MsRun(id, make(m));
+            check_param_map(map, entries, make_key)?;
         }
     }
     for (id, assay) in meta.assay.iter() {
-        check_param_map(&assay.custom, entries, |m| {
-            MtdKey::Assay(id, AssayKey::Custom(m))
-        })?;
+        let make = |m| MtdKey::Assay(id, AssayKey::Custom(m));
+        check_param_map(&assay.custom, entries, make)?;
     }
     check_param_map(&meta.custom, entries, MtdKey::Custom)?;
     check_param_map(
@@ -357,10 +359,8 @@ fn write_refs_cell<I: ElementId + fmt::Display>(
         Some(Cell::Invalid(r)) => w.str(r.as_str()),
         Some(Cell::Value(list)) => {
             if list.iter().all(|c| c.value().is_some()) {
-                w.write_array(list, |w, item| {
-                    if let Some(id) = item.value() {
-                        w.u32(id.index());
-                    }
+                w.write_array_iter(list.iter().filter_map(Cell::value), |w, id| {
+                    w.u32(id.index());
                 });
             } else {
                 w.write_joined_tsv(list);

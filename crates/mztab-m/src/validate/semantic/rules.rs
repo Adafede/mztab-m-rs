@@ -81,11 +81,10 @@ fn check_rule<'a>(
             for (idx, t) in rule.terms.iter().enumerate() {
                 match matches(t, u.accession, terms) {
                     Match::Yes => {
-                        if let Some(bit) =
-                            u32::try_from(idx).ok().and_then(|s| 1_u64.checked_shl(s))
-                        {
-                            mask |= bit;
-                        }
+                        mask |= u32::try_from(idx)
+                            .ok()
+                            .and_then(|s| 1_u64.checked_shl(s))
+                            .unwrap_or(0);
                         repeatable |= t.repeatable;
                     }
                     Match::Unknown => any_unknown = true,
@@ -117,27 +116,23 @@ fn check_rule<'a>(
 
 fn xor_non_subsumed(mask: u64, rule_terms: &[RuleTerm], terms: &dyn TermLookup) -> usize {
     let mut count = 0_usize;
-    let mut bits_i = mask;
-    while bits_i != 0 {
-        let i = usize::try_from(bits_i.trailing_zeros()).unwrap_or(0);
-        bits_i &= bits_i - 1;
-        if let Some(ti) = rule_terms.get(i) {
-            let mut subsumed = false;
-            let mut bits_j = mask;
-            while bits_j != 0 {
-                let j = usize::try_from(bits_j.trailing_zeros()).unwrap_or(0);
-                bits_j &= bits_j - 1;
-                if i != j
-                    && let Some(tj) = rule_terms.get(j)
-                    && terms.is_descendant(ti.accession, tj.accession)
-                {
-                    subsumed = true;
-                    break;
-                }
-            }
-            if !subsumed {
-                count += 1;
-            }
+    for (i, ti) in rule_terms.iter().enumerate() {
+        let bit_i = u32::try_from(i)
+            .ok()
+            .and_then(|s| 1_u64.checked_shl(s))
+            .unwrap_or(0);
+        if mask & bit_i == 0 {
+            continue;
+        }
+        let subsumed = rule_terms.iter().enumerate().any(|(j, tj)| {
+            let bit_j = u32::try_from(j)
+                .ok()
+                .and_then(|s| 1_u64.checked_shl(s))
+                .unwrap_or(0);
+            i != j && mask & bit_j != 0 && terms.is_descendant(ti.accession, tj.accession)
+        });
+        if !subsumed {
+            count += 1;
         }
     }
     count

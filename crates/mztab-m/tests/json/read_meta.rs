@@ -1125,3 +1125,59 @@ fn json_bom_zero_exponent_and_write_latch_edges() {
         }
     }
 }
+
+#[test]
+fn nested_lexer_errors_and_owned_meta_strings() {
+    let syntax_cases = [
+        r#"{"metadata":{ 1:2}}"#,
+        r#"{"metadata":{"a" 1}}"#,
+        r#"{"metadata":{"a":1 "b":2}}"#,
+        r#"{"metadata":{"title":[1 2]}}"#,
+        "{\"metadata\":{\"title\":\"a\\n",
+        "{\"metadata\":{\"title\":\"a\\n\u{1}\"}}",
+    ];
+    for input in syntax_cases {
+        assert_eq!(
+            codes(&json::parse(input).findings),
+            [Code::JsonSyntax],
+            "{input:?}"
+        );
+    }
+    assert_eq!(
+        codes(&json::parse(r#"{"extra":{"k":[]}}"#).findings),
+        [Code::JsonUnknownKey],
+        "skip builder object member"
+    );
+
+    let owned_meta = json::parse(
+        r#"{"metadata":{
+            "quantification_method":{"name":"x","value":"x\u0079"},
+            "colunit-small_molecule":["SML_ID=\u005bMS, MS:1000040, m/z, \u005d"],
+            "assay":[{"id":1,"ms_run_ref":["a|b\tc"]}]
+        }}"#,
+    );
+    let qm = owned_meta
+        .mztab
+        .metadata
+        .quantification_method
+        .and_then(|c| c.value().cloned());
+    assert!(
+        matches!(qm, Some(mztab_m::Param::User { value: Some(ref v), .. }) if v.as_str() == "xy"),
+        "escaped param value decoded: {qm:?}"
+    );
+    assert_eq!(
+        owned_meta.mztab.metadata.colunit_small_molecule.len(),
+        1,
+        "escaped colunit string kept"
+    );
+    assert_eq!(
+        owned_meta
+            .findings
+            .iter()
+            .filter(|f| f.code == Code::JsonText)
+            .count(),
+        1,
+        "combined pipe + tab emits single JsonText: {:?}",
+        owned_meta.findings
+    );
+}

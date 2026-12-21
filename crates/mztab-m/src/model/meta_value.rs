@@ -167,7 +167,8 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    use super::InsertError;
+    use super::{InsertError, MtdValue, ValueRef};
+    use crate::meta::key::ValueKind as K;
     use alloc::string::ToString as _;
 
     #[test]
@@ -179,5 +180,47 @@ mod tests {
             wrong.to_string(),
             "metadata value does not match the key kind"
         );
+    }
+
+    #[test]
+    fn empty_invalid_covers_all_value_kinds() {
+        let kinds = [
+            K::Version,
+            K::Profile,
+            K::Datatype,
+            K::Text,
+            K::Param,
+            K::ParamList,
+            K::Publication,
+            K::InstrumentRef,
+            K::SampleRef,
+            K::MsRunRefs,
+            K::ProtocolRefs,
+            K::AssayRefs,
+            K::StudyVariableRefs,
+            K::ColUnit,
+        ];
+        for kind in kinds {
+            let val = MtdValue::empty_invalid(kind);
+            let is_empty_invalid = match val.as_ref() {
+                ValueRef::Version(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::Profile(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::Datatype(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::Text(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::Param(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::ParamList(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::Publication(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::InstrumentRef(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::SampleRef(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::MsRunRefs(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::ProtocolRefs(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::AssayRefs(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::StudyVariableRefs(c) => {
+                    c.invalid().is_some_and(|r| r.as_str().is_empty())
+                }
+                ValueRef::ColUnit(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+            };
+            assert!(is_empty_invalid, "{kind:?}");
+        }
     }
 }

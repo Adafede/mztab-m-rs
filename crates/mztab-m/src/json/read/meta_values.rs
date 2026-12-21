@@ -55,10 +55,7 @@ fn insert_mtd_borrowed<'a>(
     meta: &mut Metadata<'a>,
     cx: &mut ReadCx,
 ) {
-    if has_bad_tsv_chars(text, true) {
-        cx.report(Code::JsonText, at, Detail::None);
-        return;
-    }
+    // Borrowed RFC 8259 strings are unescaped, so they cannot contain control bytes (`< 0x20`).
     let val = type_borrowed(text, LazyPath::Exact(at), &mut cx.findings, |tcx, raw| {
         mtd_value(tcx, key.kind(), raw)
     });
@@ -278,9 +275,8 @@ fn scan_meta_array<'n, 'a>(
             false
         };
         if single && single_item_is_unwritable(item) {
-            if !bad_chars {
-                cx.report(Code::JsonText, here, Detail::None);
-            }
+            // Unwritable single items are `Null` or whitespace/`"null"`, never `\t`/`\n`/`\r`.
+            cx.report(Code::JsonText, here, Detail::None);
             aborted = true;
             continue;
         }
@@ -296,9 +292,8 @@ fn scan_meta_array<'n, 'a>(
         match visit(item, here, &mut cx.findings) {
             MetaScanItem::Ok => {}
             MetaScanItem::Pipe => {
-                if !bad_chars {
-                    cx.report(Code::JsonText, here, Detail::None);
-                }
+                // Only `Value::Object` returns `Pipe`, and `bad_chars` is only set for `Value::String`.
+                cx.report(Code::JsonText, here, Detail::None);
                 aborted = true;
             }
             MetaScanItem::Error => aborted = true,

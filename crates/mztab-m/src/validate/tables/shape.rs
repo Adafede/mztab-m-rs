@@ -69,9 +69,10 @@ pub(super) fn table_shape<S: Copy + Ord + core::fmt::Display, R>(
         let kind = match column {
             Column::Stable(s) => {
                 let pos = stable.iter().position(|x| x == s).unwrap_or(stable.len());
-                if let Some(bit) = u32::try_from(pos).ok().and_then(|p| 1_u32.checked_shl(p)) {
-                    seen_stable |= bit;
-                }
+                seen_stable |= u32::try_from(pos)
+                    .ok()
+                    .and_then(|p| 1_u32.checked_shl(p))
+                    .unwrap_or(0);
                 Kind::Stable(pos * 10)
             }
             Column::Abundance(a) => Kind::Abundance(*a),

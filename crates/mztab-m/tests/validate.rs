@@ -1275,3 +1275,27 @@ fn scientific_and_numerical_hardening_rules() {
     let f_rt = validate::all(rt_doc, &Config::default(), &NoTerms);
     assert_eq!(with(Code::RetentionTimeRange, &f_rt).len(), 2, "{f_rt:?}");
 }
+
+#[test]
+fn metadata_section_header_and_row_layout_lines_are_ignored() {
+    use mztab_m::{LineContent, LineEnding, Location, Section, SourceLine};
+
+    let mut doc = parse("MTD\tmzTab-version\t2.1.0-M\nMTD\tassay[1]\ta\n").mztab;
+    doc.layout.lines.push(SourceLine {
+        content: LineContent::Header(Section::Mtd),
+        ending: LineEnding::Lf,
+        verbatim: None,
+    });
+    doc.layout.lines.push(SourceLine {
+        content: LineContent::Row(Section::Mtd),
+        ending: LineEnding::Lf,
+        verbatim: None,
+    });
+    let findings = validate::structure(&doc, &Config::default());
+    assert!(
+        findings
+            .iter()
+            .any(|f| matches!(f.location, Location::Text { .. })),
+        "expected line-located finding to exercise Report::lines(): {findings:?}"
+    );
+}

@@ -963,3 +963,92 @@ fn json_bad_row_strings_emit_json_text_in_typed_cells() {
         [Some("100.5")]
     );
 }
+
+#[test]
+fn table_row_duplicates_escaped_opts_and_cell_edges() {
+    let input = r#"{
+        "metadata": {"assay": [{"id": 2}]},
+        "smallMoleculeSummary": [
+            {},
+            {"sml_id": true, "abundance_assay": null, "opt": []},
+            {
+                "sml_id": 1,
+                "prefix": "SML", "prefix": "SML",
+                "abundance_assay": [1, 1e2],
+                "abundance_assay": [],
+                "abundance_assay": [2, 3],
+                "opt": [
+                    {"identifier": "global_a\u0062", "value": "1"},
+                    {"identifier": "bad\u0020id", "value": "v\u0021"},
+                    {"value": {"identifier": "nested"}, "identifier": "global_ok"},
+                    {"identifier": 123, "identifier": "ignored"}
+                ],
+                "opt": [{"identifier": "global_dup", "value": "2"}],
+                "extra": [[1]], "extra": 2
+            },
+            {"sml_id": 2, "theoretical_neutral_mass": ["1\t2"]}
+        ],
+        "smallMoleculeEvidence": [
+            {"sme_id": 1, "spectra_ref": ["ms_run[1]:a\tb"]},
+            {"sme_id": 2, "spectra_ref": [123]}
+        ]
+    }"#;
+    let parsed = json::parse(input);
+    let cols = names(&parsed.mztab, "SMH");
+    assert!(
+        cols.contains(&"opt_global_ab".to_owned())
+            && cols.contains(&"opt_global_ok".to_owned())
+            && cols.contains(&"opt_global_dup".to_owned()),
+        "opt columns inferred: {cols:?}"
+    );
+    assert!(
+        !cols.contains(&"opt_ignored".to_owned()) && !cols.contains(&"opt_nested".to_owned()),
+        "nested/second opt identifier ignored: {cols:?}"
+    );
+    assert!(
+        parsed
+            .findings
+            .iter()
+            .filter(|f| f.code == Code::JsonShape)
+            .count()
+            >= 5,
+        "duplicate row keys reported as JsonShape: {:?}",
+        parsed.findings
+    );
+    assert!(
+        parsed.findings.iter().any(|f| {
+            f.code == Code::JsonUnknownKey && f.location == pointer("/smallMoleculeSummary/2/extra")
+        }),
+        "unknown row key reported once: {:?}",
+        parsed.findings
+    );
+    assert!(
+        parsed
+            .findings
+            .iter()
+            .filter(|f| f.code == Code::JsonText)
+            .count()
+            >= 2,
+        "tab in decimal list and spectra_ref reported: {:?}",
+        parsed.findings
+    );
+    assert!(
+        parsed.findings.iter().any(|f| {
+            f.code == Code::JsonShape
+                && f.location == pointer("/smallMoleculeEvidence/1/spectra_ref/0")
+        }),
+        "non-string/object spectra_ref element reported: {:?}",
+        parsed.findings
+    );
+    let row = parsed
+        .mztab
+        .sml
+        .as_ref()
+        .and_then(|t| t.rows.get(2))
+        .expect("SML row 2");
+    assert!(
+        row.unknown.iter().any(|r| r.as_str() == "100"),
+        "DupArray scientific number normalized: {:?}",
+        row.unknown
+    );
+}

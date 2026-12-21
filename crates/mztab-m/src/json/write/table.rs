@@ -439,9 +439,10 @@ fn build_table_members<'a, R: JsonRow<'a>>(
                 let Some((array_idx, id)) = R::classify_special(other) else {
                     return Err(unwritable(header_line, "column has no JSON form"));
                 };
-                if let Some(slot) = found_arrays.get_mut(array_idx) {
-                    slot.push(id);
-                }
+                found_arrays
+                    .get_mut(array_idx)
+                    .into_iter()
+                    .for_each(|slot| slot.push(id));
                 let json_key = expected_arrays.get(array_idx).map_or("", |(key, _)| *key);
                 slot_kinds.push(SlotKind::Number(number_slot));
                 if let Some(idx) = array_member_idx.get(array_idx).copied().flatten()
@@ -449,9 +450,10 @@ fn build_table_members<'a, R: JsonRow<'a>>(
                 {
                     indices.push(number_slot);
                 } else {
-                    if let Some(slot) = array_member_idx.get_mut(array_idx) {
-                        *slot = Some(members.len());
-                    }
+                    array_member_idx
+                        .get_mut(array_idx)
+                        .into_iter()
+                        .for_each(|slot| *slot = Some(members.len()));
                     members.push(RowMember::Array(json_key, Vec::from([number_slot])));
                 }
                 number_slot += 1;

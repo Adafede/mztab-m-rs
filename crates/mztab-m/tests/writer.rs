@@ -624,4 +624,20 @@ fn verbatim_newline_unrecognized_blank_and_single_null_text_list_rejected() {
         "NumberForm points at 1e5, not leading spaces: {:?}",
         padded_num.findings
     );
+
+    let mut meta_lines = parse("MTD\tmzTab-version\t2.1.0-M\n").mztab;
+    meta_lines.layout.lines.push(mztab_m::SourceLine {
+        content: mztab_m::LineContent::Header(mztab_m::Section::Mtd),
+        ending: mztab_m::LineEnding::Lf,
+        verbatim: None,
+    });
+    meta_lines.layout.lines.push(mztab_m::SourceLine {
+        content: mztab_m::LineContent::Row(mztab_m::Section::Mtd),
+        ending: mztab_m::LineEnding::Lf,
+        verbatim: None,
+    });
+    assert!(
+        to_string(&meta_lines).is_ok(),
+        "metadata Header/Row layout lines ignored by writer"
+    );
 }

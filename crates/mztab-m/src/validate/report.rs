@@ -62,11 +62,11 @@ struct Lines {
     first: Option<u32>,
 }
 
-const fn colunit_slot(key: MtdKey) -> Option<usize> {
+const fn colunit_slot(key: MtdKey) -> Option<TableSection> {
     match key {
-        MtdKey::ColunitSmallMolecule => Some(0),
-        MtdKey::ColunitSmallMoleculeFeature => Some(1),
-        MtdKey::ColunitSmallMoleculeEvidence => Some(2),
+        MtdKey::ColunitSmallMolecule => Some(TableSection::Sml),
+        MtdKey::ColunitSmallMoleculeFeature => Some(TableSection::Smf),
+        MtdKey::ColunitSmallMoleculeEvidence => Some(TableSection::Sme),
         _ => None,
     }
 }
@@ -74,7 +74,7 @@ const fn colunit_slot(key: MtdKey) -> Option<usize> {
 fn key_line(lines: &Lines, key: MtdKey) -> Option<u32> {
     colunit_slot(key).map_or_else(
         || lines.unique_keys.get(&key).copied(),
-        |slot| lines.colunits.get(slot)?.first().copied(),
+        |ts| ts.pick(&lines.colunits).first().copied(),
     )
 }
 
@@ -198,10 +198,8 @@ impl<'m, 'a> Report<'m, 'a> {
                 let number = u32_of(i + 1);
                 match &line.content {
                     LineContent::Metadata(key) => {
-                        if let Some(slot) = colunit_slot(*key) {
-                            if let Some(vec) = lines.colunits.get_mut(slot) {
-                                vec.push(number);
-                            }
+                        if let Some(ts) = colunit_slot(*key) {
+                            ts.pick_mut(&mut lines.colunits).push(number);
                         } else {
                             lines.unique_keys.entry(*key).or_insert(number);
                         }
@@ -272,7 +270,7 @@ impl<'m, 'a> Report<'m, 'a> {
             Site::Nth(key, nth) => {
                 let lines = self.lines();
                 colunit_slot(key)
-                    .and_then(|slot| lines.colunits.get(slot)?.get(nth).copied())
+                    .and_then(|ts| ts.pick(&lines.colunits).get(nth).copied())
                     .map(|n| (n, 3, Item::Key(key)))
             }
             Site::Element(name, n) => self

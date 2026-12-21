@@ -307,5 +307,20 @@ mod tests {
                 "no row at index 0"
             );
         }
+        let with_rows =
+            parse("SMH\tSML_ID\nSML\t1\nSFH\tSMF_ID\nSMF\t1\nSEH\tSME_ID\nSME\t1\n").mztab;
+        let row_slots = TableSlots::of(&with_rows);
+        for section in TableSection::ALL {
+            buf.clear();
+            assert!(
+                write_header_to(&with_rows, section, &mut buf) && !buf.is_empty(),
+                "header written for {section:?}"
+            );
+            buf.clear();
+            assert!(
+                write_row_to(&with_rows, &row_slots, section, 0, &mut buf) && !buf.is_empty(),
+                "row written for {section:?}"
+            );
+        }
     }
 }

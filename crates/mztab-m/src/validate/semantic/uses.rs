@@ -97,12 +97,12 @@ fn collect_metadata<'r>(mztab: &'r MzTab<'_>, out: &mut Vec<Use<'r>>) {
                         feature_nth += 1;
                         n
                     }
-                    MtdKey::ColunitSmallMoleculeEvidence => {
+                    // `ValueRef::ColUnit` only comes from the three `Colunit*` keys.
+                    _ => {
                         let n = evidence_nth;
                         evidence_nth += 1;
                         n
                     }
-                    _ => 0,
                 };
                 if let Cell::Value(unit) = cell {
                     out.push(Use {
