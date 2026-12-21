@@ -1208,3 +1208,70 @@ fn short_row_column_clamp_abundance_section_and_sml_ref_rules() {
         "2.1.0-M M+S without SMF must not double-report DanglingReference: {f_ms:?}"
     );
 }
+
+#[test]
+fn scientific_and_numerical_hardening_rules() {
+    // D-092: mzTab-version = null triggers MZT-T009.
+    let null_ver = "MTD\tmzTab-version\tnull\nMTD\tmzTab-ID\tx\n";
+    let f_ver = validate::all(null_ver, &Config::default(), &NoTerms);
+    assert!(
+        f_ver
+            .iter()
+            .any(|f| f.code == Code::MissingField && f.to_string().contains("mzTab-version")),
+        "mzTab-version=null must emit MZT-T009: {f_ver:?}"
+    );
+
+    // D-090: xsd:boolean accepts "0" and "1".
+    let bool_doc = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "MTD\tstudy_variable_group[1]\t[, , flag, ]\n",
+        "MTD\tstudy_variable_group[1]-datatype\txsd:boolean\n",
+        "MTD\tstudy_variable[1]\t0\n",
+        "MTD\tstudy_variable[2]\t1\n",
+        "MTD\tstudy_variable[1]-group_ref\tstudy_variable_group[1]\n",
+        "MTD\tstudy_variable[2]-group_ref\tstudy_variable_group[1]\n",
+    );
+    let f_bool = validate::all(bool_doc, &Config::default(), &NoTerms);
+    assert!(
+        !f_bool.iter().any(|f| f.code == Code::StudyVariableDatatype),
+        "0 and 1 must pass xsd:boolean: {f_bool:?}"
+    );
+
+    // D-093: zero stoichiometry / zero charge adducts rejected.
+    let bad_adduct = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "SFH\tSMF_ID\tadduct_ion\texp_mass_to_charge\n",
+        "SMF\t1\t[0M+H]+\t100.5\n",
+        "SMF\t2\t[M+H]0+\t100.5\n",
+    );
+    let f_add = validate::all(bad_adduct, &Config::default(), &NoTerms);
+    assert_eq!(with(Code::AdductIon, &f_add).len(), 2, "{f_add:?}");
+
+    // D-094: m/z must be strictly positive (not NaN, 0, or negative).
+    let mz_doc = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "SFH\tSMF_ID\texp_mass_to_charge\n",
+        "SMF\t1\tNaN\n",
+        "SMF\t2\t0\n",
+        "SMF\t3\t-1.5\n",
+        "SMF\t4\t+0.001\n",
+        "SEH\tSME_ID\texp_mass_to_charge\ttheoretical_mass_to_charge\n",
+        "SME\t1\t0.0\t-2.0\n",
+    );
+    let f_mz = validate::all(mz_doc, &Config::default(), &NoTerms);
+    assert_eq!(with(Code::MassToCharge, &f_mz).len(), 5, "{f_mz:?}");
+
+    // D-094: RT start > end emits MZT-T043; equal, ascending, null, and NaN do not.
+    let rt_doc = concat!(
+        "MTD\tmzTab-version\t2.1.0-M\n",
+        "SFH\tSMF_ID\texp_mass_to_charge\tretention_time_in_seconds_start\tretention_time_in_seconds_end\n",
+        "SMF\t1\t100.5\t10.5\t10.4\n",
+        "SMF\t2\t100.5\t10.0\t10\n",
+        "SMF\t3\t100.5\t2\t10\n",
+        "SMF\t4\t100.5\t-1\t-2\n",
+        "SMF\t5\t100.5\t5\tnull\n",
+        "SMF\t6\t100.5\tNaN\t1\n",
+    );
+    let f_rt = validate::all(rt_doc, &Config::default(), &NoTerms);
+    assert_eq!(with(Code::RetentionTimeRange, &f_rt).len(), 2, "{f_rt:?}");
+}

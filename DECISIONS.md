@@ -1181,3 +1181,63 @@ place in `validate/` to change if you decide otherwise.
   writer's check in `write/layout.rs`, are unchanged.
 - **Evidence:** callgrind instructions for `parse_bytes` fell 4.7 % on the
   13.6 MB corpus file and 3.2 % on the 1.17 MB one (`docs/BENCHMARKS.md`).
+
+## Numerical and scientific hardening
+
+### D-090: Accept `"0"` and `"1"` for `xsd:boolean` study-variable values — PROPOSED
+
+- **Context:** `xsd_matches("boolean", ...)` accepted `"true"`, `"false"`,
+  `"1"`, and `"0"` (XML Schema lexical space), while
+  `matches_datatype(Datatype::Boolean, ...)` accepted only `"true"` and
+  `"false"`.
+- **Choice:** accept `"true" | "false" | "1" | "0"` in
+  `matches_datatype(Datatype::Boolean, ...)` so study-variable group datatypes
+  match XML Schema `xs:boolean`.
+
+### D-091: Enforce `i64` bounds on `NativeValue::Long` nativeID keys — PROPOSED
+
+- **Context:** `MS:1001526` and `MS:1001531` declare `databasekey` as
+  `xsd:long`, but `native_id_ok` only checked `signed_digits(v)`.
+- **Choice:** check `v.parse::<i64>().is_ok()` for `NativeValue::Long`.
+
+### D-092: Treat `mzTab-version = null` as missing (`MZT-T009`) — PROPOSED
+
+- **Context:** `validate::metadata::version` emitted `MZT-T009` only when
+  `mzTab-version` was absent (`None`), letting an explicit `null` bypass
+  mandatory-field validation.
+- **Choice:** treat `None | Some(Cell::Null)` as missing (`MZT-T009`).
+- **Corpus check:** zero corpus files declare `mzTab-version = null`.
+
+### D-093: Reject zero stoichiometry and zero charge in adduct ions — PROPOSED
+
+- **Context:** the JSCH adduct regex `^\[\d*M([+-][\w\d]+)*\]\d*[+-]$`
+  matched non-physical forms such as `[0M+H]+` and `[M+H]0+`.
+- **Choice:** reject explicit all-zero stoichiometry prefixes before `M` and
+  explicit all-zero charge digits before `+`/`-` (`MZT-T033`).
+- **Corpus check:** zero corpus files contain zero-stoichiometry or
+  zero-charge adducts.
+
+### D-094: Require positive finite `m/z` (`MZT-T042`) and ordered RT ranges (`MZT-T043`) — PROPOSED
+
+- **Context:** `exp_mass_to_charge` (`SMF`/`SME`) and
+  `theoretical_mass_to_charge` (`SME`) accepted `NaN`, `0`, and negative
+  values, and `SMF` did not check `retention_time_in_seconds_start <=
+  retention_time_in_seconds_end`.
+- **Choice:** add `MZT-T042` (`Code::MassToCharge`, `Structure`, `MUST`)
+  for non-positive or `NaN` conforming `m/z` values (exact lexical check;
+  infinities/scientific forms remain reported by `MZT-T028`), and `MZT-T043`
+  (`Code::RetentionTimeRange`, `Structure`, `MUST`) when both RT bounds are
+  valid `DecimalKind::Decimal` values with `start > end` (exact lexical
+  comparison, normalizing `-0`/`+0`/`0.0`).
+- **Corpus check:** zero corpus files violate either rule.
+
+### D-095: Checked `Decimal::to_finite_f64` and R `count_robj` `<= 2^53` guard — PROPOSED
+
+- **Context:** `Decimal::to_f64` follows `f64::from_str` and rounds values
+  above `1.8e308` to `±inf`; R's `count_robj` casts `usize as f64` without
+  guarding exact integer representability (`2^53`).
+- **Choice:** keep `Decimal::to_f64` for backwards compatibility and add
+  `Decimal::to_finite_f64(&self) -> Option<f64>` returning `None` for `NaN`,
+  infinities, and overflows. In `bindings/r/src/rust/src/lib.rs`, guard
+  `n <= (1_u64 << 53)` when R build headers (`r-base-core`) are available to
+  verify compilation.

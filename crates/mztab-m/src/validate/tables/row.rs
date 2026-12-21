@@ -125,6 +125,16 @@ impl Rows<'_, '_, '_> {
         }
     }
 
+    pub(super) fn positive_mz(&mut self, cell: &Cell<'_, Decimal<'_>>, col: usize) {
+        self.number(cell, col);
+        if let Some(d) = cell.value()
+            && d.kind().is_conforming()
+            && !d.is_strictly_positive()
+        {
+            self.add(Code::MassToCharge, col, Detail::None);
+        }
+    }
+
     pub(super) fn charge(&mut self, cell: &Cell<'_, i32>, col: usize) {
         self.valid(cell, col);
         if cell.value() == Some(&0) {

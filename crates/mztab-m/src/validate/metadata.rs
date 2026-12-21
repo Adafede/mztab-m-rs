@@ -42,7 +42,9 @@ pub(super) fn missing(report: &mut Report<'_, '_>, site: Site, key: MtdKey) {
 
 fn version(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
     match mztab.metadata.version.as_ref() {
-        None => missing(report, Site::Document, MtdKey::Version),
+        None | Some(crate::value::cell::Cell::Null) => {
+            missing(report, Site::Document, MtdKey::Version);
+        }
         Some(cell) => {
             if cell.value().is_some_and(|v| !v.is_known()) {
                 report.add(
@@ -141,7 +143,11 @@ fn check_gap(
 
 /// Element and repeatable-subelement indices that are not `1..=n`.
 fn gaps(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
-    let m = &mztab.metadata;
+    element_gaps(&mztab.metadata, report);
+    subelement_gaps(&mztab.metadata, report);
+}
+
+fn element_gaps(m: &crate::model::metadata::Metadata<'_>, report: &mut Report<'_, '_>) {
     macro_rules! gap {
         ($field:ident, $id:ty) => {
             check_gap(
@@ -156,6 +162,27 @@ fn gaps(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
             );
         };
     }
+    gap!(sample_processing, Ix);
+    gap!(instrument, InstrumentId);
+    gap!(software, SoftwareId);
+    gap!(publication, PublicationId);
+    gap!(contact, ContactId);
+    gap!(uri, Ix);
+    gap!(external_study_uri, Ix);
+    gap!(sample, SampleId);
+    gap!(ms_run, MsRunId);
+    gap!(assay, AssayId);
+    gap!(study_variable, StudyVariableId);
+    gap!(study_variable_group, StudyVariableGroupId);
+    gap!(protocol, ProtocolId);
+    gap!(custom, Ix);
+    gap!(cv, CvId);
+    gap!(database, DatabaseId);
+    gap!(derivatization_agent, Ix);
+    gap!(id_confidence_measure, IdConfidenceMeasureId);
+}
+
+fn subelement_gaps(m: &crate::model::metadata::Metadata<'_>, report: &mut Report<'_, '_>) {
     macro_rules! subgap {
         ($parent:expr, $id:expr, $sub:expr, $label:expr, $make_key:expr) => {
             check_gap(
@@ -172,24 +199,16 @@ fn gaps(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
             );
         };
     }
-    gap!(sample_processing, Ix);
-    gap!(instrument, InstrumentId);
     for (id, inst) in m.instrument.iter() {
         subgap!("instrument", id, inst.analyzer, "analyzer", |k| {
             MtdKey::Instrument(id, InstrumentKey::Analyzer(k))
         });
     }
-    gap!(software, SoftwareId);
     for (id, sw) in m.software.iter() {
         subgap!("software", id, sw.setting, "setting", |k| {
             MtdKey::Software(id, SoftwareKey::Setting(k))
         });
     }
-    gap!(publication, PublicationId);
-    gap!(contact, ContactId);
-    gap!(uri, Ix);
-    gap!(external_study_uri, Ix);
-    gap!(sample, SampleId);
     for (id, sample) in m.sample.iter() {
         subgap!("sample", id, sample.species, "species", |k| {
             MtdKey::Sample(id, SampleKey::Species(k))
@@ -207,7 +226,6 @@ fn gaps(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
             MtdKey::Sample(id, SampleKey::Custom(k))
         });
     }
-    gap!(ms_run, MsRunId);
     for (id, run) in m.ms_run.iter() {
         subgap!(
             "ms_run",
@@ -220,18 +238,9 @@ fn gaps(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
             MtdKey::MsRun(id, MsRunKey::ScanPolarity(k))
         });
     }
-    gap!(assay, AssayId);
     for (id, assay) in m.assay.iter() {
         subgap!("assay", id, assay.custom, "custom", |k| {
             MtdKey::Assay(id, AssayKey::Custom(k))
         });
     }
-    gap!(study_variable, StudyVariableId);
-    gap!(study_variable_group, StudyVariableGroupId);
-    gap!(protocol, ProtocolId);
-    gap!(custom, Ix);
-    gap!(cv, CvId);
-    gap!(database, DatabaseId);
-    gap!(derivatization_agent, Ix);
-    gap!(id_confidence_measure, IdConfidenceMeasureId);
 }

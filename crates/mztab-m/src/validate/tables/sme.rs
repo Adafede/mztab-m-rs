@@ -122,11 +122,11 @@ fn check_row(row: &SmeRow<'_>, ctx: &SmeCtx<'_>, r: &mut Rows<'_, '_, '_>) {
     if row.rank.value() == Some(&0) {
         r.add(Code::RankZero, rank, Detail::None);
     }
-    r.number(
+    r.positive_mz(
         &row.exp_mass_to_charge,
         c.at(sme_col(SmeColumn::ExpMassToCharge)),
     );
-    r.number(
+    r.positive_mz(
         &row.theoretical_mass_to_charge,
         c.at(sme_col(SmeColumn::TheoreticalMassToCharge)),
     );

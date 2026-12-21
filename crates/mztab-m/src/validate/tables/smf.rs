@@ -82,22 +82,25 @@ fn check_row(row: &SmfRow<'_>, ctx: &SmfCtx, r: &mut Rows<'_, '_, '_>) {
     r.valid(&row.adduct_ion, adduct);
     r.valid(&row.isotopomer, c.at(smf_col(SmfColumn::Isotopomer)));
     r.charge(&row.charge, charge);
+    r.positive_mz(&row.exp_mass_to_charge, exp_mz);
+    let rt_start_col = c.at(smf_col(SmfColumn::RetentionTimeInSecondsStart));
+    let rt_end_col = c.at(smf_col(SmfColumn::RetentionTimeInSecondsEnd));
     for (cell, col) in [
-        (&row.exp_mass_to_charge, exp_mz),
         (
             &row.retention_time_in_seconds,
             c.at(smf_col(SmfColumn::RetentionTimeInSeconds)),
         ),
-        (
-            &row.retention_time_in_seconds_start,
-            c.at(smf_col(SmfColumn::RetentionTimeInSecondsStart)),
-        ),
-        (
-            &row.retention_time_in_seconds_end,
-            c.at(smf_col(SmfColumn::RetentionTimeInSecondsEnd)),
-        ),
+        (&row.retention_time_in_seconds_start, rt_start_col),
+        (&row.retention_time_in_seconds_end, rt_end_col),
     ] {
         r.number(cell, col);
+    }
+    if let (Some(start), Some(end)) = (
+        row.retention_time_in_seconds_start.value(),
+        row.retention_time_in_seconds_end.value(),
+    ) && start.cmp_decimal(end) == Some(core::cmp::Ordering::Greater)
+    {
+        r.add(Code::RetentionTimeRange, rt_start_col, Detail::None);
     }
     r.numbers(&row.abundance, &ctx.positions.numbers);
     r.opts(&row.opt, &ctx.positions.opt);

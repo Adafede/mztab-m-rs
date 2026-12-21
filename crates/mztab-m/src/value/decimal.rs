@@ -173,7 +173,8 @@ impl<'a> Decimal<'a> {
     }
 
     /// The value as the nearest `f64`. Lexemes beyond the `f64` range
-    /// round to an infinity or to zero.
+    /// round to an infinity or to zero; see [`Self::to_finite_f64`] to reject
+    /// `NaN`, infinities, and overflows.
     ///
     /// # Examples
     ///
@@ -192,6 +193,89 @@ impl<'a> Decimal<'a> {
         // parser (which is case-insensitive for `inf`, `infinity` and `nan`).
         self.lexeme.parse().unwrap_or(f64::NAN)
     }
+
+    /// The value as a finite `f64`, or `None` for `NaN`, infinities, and
+    /// lexemes that overflow `f64`.
+    ///
+    /// ```
+    /// use mztab_m::Decimal;
+    ///
+    /// assert_eq!(Decimal::parse("12.5")?.to_finite_f64(), Some(12.5));
+    /// assert_eq!(Decimal::parse("NaN")?.to_finite_f64(), None);
+    /// assert_eq!(Decimal::parse("INF")?.to_finite_f64(), None);
+    /// assert_eq!(Decimal::parse("1e309")?.to_finite_f64(), None);
+    /// # Ok::<(), mztab_m::NumberError>(())
+    /// ```
+    #[must_use]
+    pub fn to_finite_f64(&self) -> Option<f64> {
+        matches!(self.kind, DecimalKind::Decimal | DecimalKind::Scientific)
+            .then(|| self.to_f64())
+            .filter(|v| v.is_finite())
+    }
+
+    /// Exact lexical check for a strictly positive plain decimal (`> 0`).
+    pub(crate) fn is_strictly_positive(&self) -> bool {
+        if self.kind != DecimalKind::Decimal {
+            return false;
+        }
+        let s = self.lexeme.as_ref();
+        if s.starts_with('-') {
+            return false;
+        }
+        let rest = s.strip_prefix('+').unwrap_or(s);
+        rest.bytes().any(|b| (b'1'..=b'9').contains(&b))
+    }
+
+    /// Exact lexical comparison of two plain decimals, normalizing `-0`, `+0`, and `0.0`.
+    pub(crate) fn cmp_decimal(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        if self.kind != DecimalKind::Decimal || other.kind != DecimalKind::Decimal {
+            return None;
+        }
+        let (a_neg, a_int, a_frac) = decimal_parts(&self.lexeme);
+        let (b_neg, b_int, b_frac) = decimal_parts(&other.lexeme);
+        Some(match (a_neg, b_neg) {
+            (true, false) => core::cmp::Ordering::Less,
+            (false, true) => core::cmp::Ordering::Greater,
+            (neg, _) => {
+                let mag = a_int
+                    .len()
+                    .cmp(&b_int.len())
+                    .then_with(|| a_int.cmp(b_int))
+                    .then_with(|| a_frac.cmp(b_frac));
+                if neg { mag.reverse() } else { mag }
+            }
+        })
+    }
+}
+
+fn decimal_parts(s: &str) -> (bool, &[u8], &[u8]) {
+    let (neg, unsigned) = match s.as_bytes().split_first() {
+        Some((b'-', rest)) => (true, rest),
+        Some((b'+', rest)) => (false, rest),
+        _ => (false, s.as_bytes()),
+    };
+    let (int_raw, frac_raw) =
+        unsigned
+            .iter()
+            .position(|&b| b == b'.')
+            .map_or((unsigned, &[][..]), |dot| {
+                (
+                    unsigned.get(..dot).unwrap_or_default(),
+                    unsigned.get(dot + 1..).unwrap_or_default(),
+                )
+            });
+    let int_start = int_raw
+        .iter()
+        .position(|&b| b != b'0')
+        .unwrap_or(int_raw.len());
+    let int = int_raw.get(int_start..).unwrap_or_default();
+    let frac_end = frac_raw
+        .iter()
+        .rposition(|&b| b != b'0')
+        .map_or(0, |i| i + 1);
+    let frac = frac_raw.get(..frac_end).unwrap_or_default();
+    let is_neg = neg && !(int.is_empty() && frac.is_empty());
+    (is_neg, int, frac)
 }
 
 impl fmt::Display for Decimal<'_> {
@@ -332,5 +416,49 @@ mod tests {
         assert_eq!(Decimal::from_f64(f64::NEG_INFINITY), None, "-inf");
         let nan = Decimal::from_f64(f64::NAN).expect("valid fixture");
         assert_eq!((nan.as_str(), nan.kind()), ("NaN", DecimalKind::NaN), "nan");
+    }
+
+    #[test]
+    fn decimal_finite_positive_and_cmp() {
+        use core::cmp::Ordering;
+
+        assert_eq!(
+            Decimal::parse("12.5").expect("d").to_finite_f64(),
+            Some(12.5)
+        );
+        assert_eq!(Decimal::parse("NaN").expect("d").to_finite_f64(), None);
+        assert_eq!(Decimal::parse("INF").expect("d").to_finite_f64(), None);
+        assert_eq!(Decimal::parse("1e309").expect("d").to_finite_f64(), None);
+        let huge = alloc::format!("1{}", "0".repeat(310));
+        assert_eq!(Decimal::parse(&huge).expect("d").to_finite_f64(), None);
+
+        for pos in ["0.0001", "+1", "10", "0.00000000000000000000000001"] {
+            assert!(
+                Decimal::parse(pos).expect("d").is_strictly_positive(),
+                "{pos}"
+            );
+        }
+        for non_pos in ["0", "-0", "+0.0", "-1.5", "NaN", "INF", "1e5"] {
+            assert!(
+                !Decimal::parse(non_pos).expect("d").is_strictly_positive(),
+                "{non_pos}"
+            );
+        }
+
+        let cmp = |a: &str, b: &str| {
+            Decimal::parse(a)
+                .expect("a")
+                .cmp_decimal(&Decimal::parse(b).expect("b"))
+        };
+        assert_eq!(cmp("-0", "+0.00"), Some(Ordering::Equal));
+        assert_eq!(cmp("1.20", "1.2"), Some(Ordering::Equal));
+        assert_eq!(cmp("1.25", "1.2"), Some(Ordering::Greater));
+        assert_eq!(cmp("10", "2"), Some(Ordering::Greater));
+        assert_eq!(cmp("-1", "0"), Some(Ordering::Less));
+        assert_eq!(cmp("0", "-1"), Some(Ordering::Greater));
+        assert_eq!(cmp("-10", "-2"), Some(Ordering::Less));
+        assert_eq!(cmp("-2", "-10"), Some(Ordering::Greater));
+        assert_eq!(cmp("NaN", "1"), None);
+        assert_eq!(cmp("1", "1e2"), None);
     }
 }

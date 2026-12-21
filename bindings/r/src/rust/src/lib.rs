@@ -49,12 +49,22 @@ fn format(given: Nullable<&str>, bytes: &[u8]) -> Result<Format> {
     Format::resolve(given, "", bytes).map_err(api_err)
 }
 
+const MAX_EXACT_R_DOUBLE: u64 = 1_u64 << 53;
+
 #[expect(
     clippy::cast_precision_loss,
-    reason = "R double numeric represents integer counts above i32::MAX up to 2^53 exactly"
+    reason = "guarded to <= 2^53, where R double represents integer counts exactly"
 )]
-fn count_robj(n: usize) -> Robj {
-    i32::try_from(n).map_or_else(|_| Robj::from(n as f64), Robj::from)
+fn count_robj(n: usize) -> Result<Robj> {
+    if let Ok(i) = i32::try_from(n) {
+        return Ok(Robj::from(i));
+    }
+    if u64::try_from(n).is_ok_and(|v| v <= MAX_EXACT_R_DOUBLE) {
+        return Ok(Robj::from(n as f64));
+    }
+    Err(Error::Other(
+        "count exceeds exact R double integer range (2^53)".to_owned(),
+    ))
 }
 
 /// Text or NA.
@@ -203,11 +213,11 @@ fn inspect(text: &Robj, format: Nullable<&str>) -> Result<List> {
     let values: Vec<Robj> = facts
         .into_iter()
         .map(|(_, fact)| match fact {
-            Fact::Text(t) => t.map_or_else(|| Robj::from(Rstr::na()), Robj::from),
+            Fact::Text(t) => Ok(t.map_or_else(|| Robj::from(Rstr::na()), Robj::from)),
             Fact::Count(n) => count_robj(n),
-            Fact::Rows(n) => n.map_or_else(|| Robj::from(Rint::na()), count_robj),
+            Fact::Rows(n) => n.map_or_else(|| Ok(Robj::from(Rint::na())), count_robj),
         })
-        .collect();
+        .collect::<Result<Vec<Robj>>>()?;
     List::from_names_and_values(names, values)
 }
 
@@ -251,7 +261,7 @@ fn vocabulary_size(text: &Robj) -> Result<Robj> {
             "`text` must be one non-NA character string".to_owned(),
         ));
     };
-    Ok(count_robj(mztab_m_api::vocabulary_size(s)))
+    count_robj(mztab_m_api::vocabulary_size(s))
 }
 
 extendr_module! {

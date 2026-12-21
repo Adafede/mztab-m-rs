@@ -271,6 +271,12 @@ codes! {
     /// An SME `rank` cell is zero (ranks start at `1`).
     RankZero = "MZT-T041", Structure, Must, FieldReference # "sme-rank",
         jmztab [], "rank must be a positive integer";
+    /// An `exp_mass_to_charge` or `theoretical_mass_to_charge` cell is `NaN` or not positive.
+    MassToCharge = "MZT-T042", Structure, Must, FieldReference # "smf-exp_mass_to_charge",
+        jmztab [], "mass-to-charge value must be positive and finite";
+    /// `retention_time_in_seconds_start` is greater than `retention_time_in_seconds_end`.
+    RetentionTimeRange = "MZT-T043", Structure, Must, FieldReference # "smf-retention_time_in_seconds_start",
+        jmztab [], "retention_time_in_seconds_start must not exceed retention_time_in_seconds_end";
     /// A CV parameter's label is not declared by any `cv[n]-label`.
     CvUndeclared = "MZT-X001", Semantic, Should, FieldReference # "cv1-n-label",
         jmztab [3013], "CV label is not declared";

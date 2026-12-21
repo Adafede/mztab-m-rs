@@ -435,6 +435,16 @@ fn cases() -> Vec<(Code, Vec<u8>)> {
         (Code::ChargeZero, d().cell(smf, 1, "charge", "0").bytes()),
         (Code::RankZero, d().cell(sme, 1, "rank", "0").bytes()),
         (
+            Code::MassToCharge,
+            d().cell(smf, 1, "exp_mass_to_charge", "0").bytes(),
+        ),
+        (
+            Code::RetentionTimeRange,
+            d().cell(smf, 1, "retention_time_in_seconds_start", "50")
+                .cell(smf, 1, "retention_time_in_seconds_end", "10")
+                .bytes(),
+        ),
+        (
             Code::TermValueType,
             d().cell(sme, 1, "ms_level", "[MS, MS:1000511, ms level, two]")
                 .bytes(),

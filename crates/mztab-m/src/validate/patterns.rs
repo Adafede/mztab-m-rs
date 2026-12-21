@@ -165,7 +165,7 @@ pub(super) fn matches_datatype(datatype: Datatype, value: &str) -> bool {
         }
         Datatype::Integer => signed_digits(value),
         Datatype::Decimal => Decimal::parse(value).is_ok_and(|d| d.kind() == DecimalKind::Decimal),
-        Datatype::Boolean => matches!(value, "true" | "false"),
+        Datatype::Boolean => matches!(value, "true" | "false" | "1" | "0"),
         Datatype::Date => is_date(value),
         Datatype::Time => is_time(value),
         Datatype::DateTime => value
@@ -272,6 +272,9 @@ mod tests {
             (Datatype::Decimal, "NaN", false),
             (Datatype::Decimal, "1e5", false),
             (Datatype::Boolean, "true", true),
+            (Datatype::Boolean, "false", true),
+            (Datatype::Boolean, "1", true),
+            (Datatype::Boolean, "0", true),
             (Datatype::Boolean, "TRUE", false),
             (Datatype::Date, "2025-03-14", true),
             (Datatype::Time, "09:45:30Z", true),

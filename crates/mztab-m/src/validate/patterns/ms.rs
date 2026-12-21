@@ -1,15 +1,20 @@
 //! Mass spectrometry adduct and nativeID format predicates.
 
-use super::{digits, is_positive_digits, signed_digits};
+use super::{digits, is_positive_digits};
 
 /// Whether `text` matches `^\[\d*M([+-][\w\d]+)*\]\d*[+-]$` (the SML and
-/// SME pattern of the JSON Schema, used for SMF too; DECISIONS D-016).
+/// SME pattern of the JSON Schema, used for SMF too; DECISIONS D-016),
+/// rejecting explicit all-zero stoichiometry or charge (D-093).
 pub(in crate::validate) fn is_adduct(text: &str) -> bool {
     let Some(rest) = text.strip_prefix('[') else {
         return false;
     };
-    let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-    let Some(mut rest) = rest.strip_prefix('M') else {
+    let after_stoich = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    let stoich_len = rest.len() - after_stoich.len();
+    if stoich_len > 0 && rest.bytes().take(stoich_len).all(|b| b == b'0') {
+        return false;
+    }
+    let Some(mut rest) = after_stoich.strip_prefix('M') else {
         return false;
     };
     while let Some(after) = rest.strip_prefix(['+', '-']) {
@@ -23,6 +28,10 @@ pub(in crate::validate) fn is_adduct(text: &str) -> bool {
         return false;
     };
     let charge = tail.trim_start_matches(|c: char| c.is_ascii_digit());
+    let charge_len = tail.len() - charge.len();
+    if charge_len > 0 && tail.bytes().take(charge_len).all(|b| b == b'0') {
+        return false;
+    }
     charge == "+" || charge == "-"
 }
 
@@ -152,7 +161,7 @@ pub(in crate::validate) fn native_id_ok(accession: &str, reference: &str) -> Opt
                 k == *key
                     && match kind {
                         NativeValue::IdRef => !v.is_empty(),
-                        NativeValue::Long => signed_digits(v),
+                        NativeValue::Long => v.parse::<i64>().is_ok(),
                         NativeValue::NonNegativeInt => digits(v),
                         NativeValue::PositiveInt => is_positive_digits(v),
                     }
@@ -183,7 +192,8 @@ mod tests {
             assert!(is_adduct(ok), "{ok}");
         }
         for bad in [
-            "M+H", "[M+H]", "[M+]1+", "[X+H]1+", "[M+H]1", "[M+H]1+x", "[M*H]+", "[M+H",
+            "M+H", "[M+H]", "[M+]1+", "[X+H]1+", "[M+H]1", "[M+H]1+x", "[M*H]+", "[M+H", "[0M+H]+",
+            "[00M]+", "[M+H]0+", "[M-H]0-", "[M+H]00+",
         ] {
             assert!(!is_adduct(bad), "{bad}");
         }
@@ -248,6 +258,18 @@ mod tests {
             Some(true)
         );
         assert_eq!(native_id_ok("MS:1001526", "databasekey=-42"), Some(true));
+        assert_eq!(
+            native_id_ok("MS:1001526", "databasekey=9223372036854775807"),
+            Some(true)
+        );
+        assert_eq!(
+            native_id_ok("MS:1001526", "databasekey=-9223372036854775808"),
+            Some(true)
+        );
+        assert_eq!(
+            native_id_ok("MS:1001526", "databasekey=9223372036854775808"),
+            Some(false)
+        );
         assert_eq!(native_id_ok("MS:1001526", "databasekey=abc"), Some(false));
         assert_eq!(native_id_ok("MS:1001532", "databasekey=k1"), Some(true));
         assert_eq!(native_id_ok("MS:1001528", "query=5"), Some(true));

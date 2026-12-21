@@ -80,6 +80,8 @@ Reported on the typed model for mandatory fields, profiles, index gaps, cross-re
 | `MZT-T039` | `error` (MUST) | An SML identification list column (`chemical_formula`, `smiles`, `inchi`, `chemical_name`, `uri`, or `theoretical_neutral_mass`) has a different number of `\|`-separated items than `database_identifier`. | [`sml-chemical_formula`](https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_m_2_1_schema.adoc#sml-chemical_formula) | 2046 |
 | `MZT-T040` | `error` (MUST) | An SMF or SME `charge` cell is zero (`0` has no defined ion polarity or m/z charge state). | [`smf-charge`](https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_m_2_1_schema.adoc#smf-charge) | — |
 | `MZT-T041` | `error` (MUST) | An SME `rank` cell is zero (ranks start at `1`). | [`sme-rank`](https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_m_2_1_schema.adoc#sme-rank) | — |
+| `MZT-T042` | `error` (MUST) | An `exp_mass_to_charge` or `theoretical_mass_to_charge` cell is `NaN` or not positive. | [`smf-exp_mass_to_charge`](https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_m_2_1_schema.adoc#smf-exp_mass_to_charge) | — |
+| `MZT-T043` | `error` (MUST) | `retention_time_in_seconds_start` is greater than `retention_time_in_seconds_end`. | [`smf-retention_time_in_seconds_start`](https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_m_2_1_schema.adoc#smf-retention_time_in_seconds_start) | — |
 
 ## Semantic (`MZT-X`)
 
