@@ -1,6 +1,6 @@
 [book]
 title = "mztab-m-rs"
-description = "Read, write, validate, and convert HUPO-PSI mzTab-M metabolomics files in Rust, CLI, Python, R, and WebAssembly."
+description = "Lossless parser, three-layer validator, and TSV/JSON converter for HUPO-PSI mzTab-M metabolomics files in Rust, CLI, Python, R, and WebAssembly."
 language = "en"
 src = "src"
 
@@ -12,3 +12,8 @@ after = ["links"]
 git-repository-url = "https://github.com/zamboni-lab/mztab-m-rs"
 default-theme = "light"
 preferred-dark-theme = "navy"
+additional-css = ["theme/custom.css"]
+no-section-label = true
+
+[output.html.redirect]
+"/bindings.html" = "python.html"

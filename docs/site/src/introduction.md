@@ -1,31 +1,66 @@
+<div class="site-hero">
+  <img class="site-lockup-light" src="assets/mztab-m-rs-lockup-light-transparent.svg" alt="mztab-m-rs">
+  <img class="site-lockup-dark" src="assets/mztab-m-rs-lockup-dark-transparent.svg" alt="mztab-m-rs">
+</div>
+
 # mztab-m-rs
 
-Read, write, validate, and convert
-[mzTab-M](https://github.com/HUPO-PSI/mzTab-M) files: the HUPO-PSI / MSI
-exchange format for mass-spectrometry-based metabolomics results.
+Lossless parser, writer, three-layer validator, and TSV/JSON converter for
+[mzTab-M](https://github.com/HUPO-PSI/mzTab-M) metabolomics files. One pure
+Rust core drives the `mztab-m` command-line tool, Python and R bindings, and a
+client-side WebAssembly validator.
 
-- **Browser demo:** [Live Browser Demo](demo/index.html) — runs client-side
-  in WebAssembly without uploading files.
-- **Validation codes:** [Validation Findings Reference](findings.md) — every
-  `MZT-*` code with severity, meaning, and pinned spec anchor.
-- **Rust API:** [`mztab-m`](api/mztab_m/index.html) |
-  [`mztab-m-obo`](api/mztab_m_obo/index.html) |
-  [`mztab-m-api`](api/mztab_m_api/index.html) |
-  [`mztab-m-cli`](api/mztab_m_cli/index.html)
+<div class="site-actions">
+  <a class="primary" href="demo/index.html">Live browser demo</a>
+  <a href="quickstart.md">Command-line guide</a>
+  <a href="findings.md">Findings reference</a>
+  <a href="api/mztab_m/index.html">Rust API docs</a>
+  <a href="llms.txt">llms.txt</a>
+</div>
 
-## Overview
+<div class="site-callout">
 
-`mztab-m-rs` targets the pinned HUPO-PSI mzTab-M `2.1.0-M` draft (`e66c19e`)
-and validates `2.0.0-M` files under 2.0 rules across three layers: syntax
-(`MZT-S*`), structure (`MZT-T*`), and controlled-vocabulary semantics (`MZT-X*`).
+**Pre-1.0 draft status.** `mztab-m-rs` targets the unreleased HUPO-PSI mzTab-M
+`2.1.0-M` draft (pinned at [`e66c19e`](https://github.com/HUPO-PSI/mzTab-M/tree/e66c19e1d5c2e61cd721cb3bd6134389184cf778))
+and validates `2.0.0-M` files under 2.0 rules. Nothing is published to
+crates.io, PyPI, or CRAN yet. Every TSV example in the pinned specification
+reads, streams, and validates without panicking; **4 of 21 files pass with
+zero `error`-level findings** (see [Specification Example Corpus](corpus.md)).
+Open spec readings are tracked in [Specification Decisions](decisions.md).
 
-- **Core (`mztab-m`):** `#![no_std]` + `alloc`, zero dependencies, no I/O,
-  whole-document and streaming TSV readers, byte-exact round-trip writer, and
-  optional `json` feature.
-- **Vocabulary (`mztab-m-obo`):** Zero-copy OBO 1.4 term lookup (`is_a` and
-  `part_of` traversal, exact synonyms).
-- **CLI & bindings:** `mztab-m` CLI (`mztab-m-cli`), shared `mztab-m-api`,
-  WebAssembly demo (`mztab-m-wasm`), and prototype Python (`mztab_m`) and R
-  (`mztabm`) packages.
-- **Specification & architecture:** See [Spec Decisions](decisions.md),
-  [Design](design.md), and [Benchmarks](benchmarks.md).
+</div>
+
+## Pick an interface
+
+| Interface | Use when | Entry point |
+|---|---|---|
+| Browser (WebAssembly) | Quick file check with no install; files never leave the machine | [Live browser demo](demo/index.html) · [WebAssembly](wasm.md) |
+| CLI (`mztab-m`) | Batch validation, CI checks, canonical formatting, TSV/JSON conversion | [Install](install.md) · [Command-line guide](quickstart.md) |
+| Rust (`mztab-m`, `mztab-m-obo`) | Embedding parsing, streaming, or custom rules in `#![no_std]` + `alloc` Rust | [Rust Core (`mztab-m`)](library.md) |
+| Python (`mztab_m`) | Scripts and notebooks (prototype, PyO3 `abi3`, Python 3.9+) | [Python (`mztab_m`)](python.md) |
+| R (`mztabm`) | Metabolomics workflows on macOS and Linux (prototype, `extendr`) | [R (`mztabm`)](r.md) |
+
+## Four ideas behind the design
+
+- **Lossless, 3-state values (`Cell<T>`).** Every parsed cell is `Value(T)`,
+  `Null`, or `Invalid(Raw)`. Malformed text keeps its exact bytes and
+  `Decimal` keeps its original lexeme, so reading never aborts and writing an
+  unmodified document reproduces the input byte for byte.
+- **Three independent validation layers.** Run `syntax` (`MZT-S*`), `structure`
+  (`MZT-T*`), and `semantic` (`MZT-X*`) separately or together. Every finding
+  carries a stable code, default severity from its RFC 2119 requirement level,
+  exact location (line/column/cell, JSON pointer, or model path), and a link to
+  the pinned spec anchor.
+- **One typed model for TSV and JSCH JSON.** Both formats read into and write
+  from `MzTab`, including two-pass streaming JSON table decoding. Conversions
+  refuse data that cannot round-trip unless you opt into `--lossy`.
+- **Offline, reusable OBO 1.4 vocabularies.** No crate hits the network. Pass
+  local OBO files such as `psi-ms.obo` or `uo.obo`; parse them once into
+  `Vocabularies` (or `OwnedOntology`) when validating many files.
+
+## For LLMs and coding agents
+
+Every page on this site is also published as plain Markdown (replace `.html`
+with `.md`). Start with [`llms.txt`](llms.txt) for a compact index and
+invariants, or fetch [`llms-full.txt`](llms-full.txt) for the guides, bindings,
+findings reference, design, and benchmarks in a single file.

@@ -1,13 +1,13 @@
 # Install
 
-Nothing is published to crates.io, PyPI, or CRAN yet. All targets build cleanly
-from source, and the [Live Browser Demo](demo/index.html) runs validation in the
-browser without installation.
+No packages are published to crates.io, PyPI, or CRAN yet. Everything builds
+from source, or you can open the [Live Browser Demo](demo/index.html) to
+validate and convert files directly in the browser without installing anything.
 
 ## Command-line tool (`mztab-m`)
 
-Requires Rust `>= 1.100.0` (the pinned toolchain installs automatically through
-`rust-toolchain.toml` under `rustup`).
+Requires Rust `>= 1.100.0`. `rustup` automatically selects the pinned
+toolchain from `rust-toolchain.toml`.
 
 ```sh
 git clone --recurse-submodules https://github.com/zamboni-lab/mztab-m-rs
@@ -16,31 +16,46 @@ cargo install --path crates/mztab-m-cli --locked
 mztab-m --version
 ```
 
-The command never goes to the network. To enable controlled-vocabulary term
-checks (`--cv`), download an OBO file such as `psi-ms.obo` from
-[HUPO-PSI/psi-ms-CV](https://github.com/HUPO-PSI/psi-ms-CV) (tested against
-release `v4.2.17`).
+`--recurse-submodules` fetches the pinned HUPO-PSI specification examples and
+reference oracle under `third_party/`.
 
 ## Rust libraries
 
-While crates are unpublished, depend on the repository path or git URL in
-`Cargo.toml`:
+Depend on the repository directly in `Cargo.toml`:
 
 ```toml
 [dependencies]
 mztab-m = { git = "https://github.com/zamboni-lab/mztab-m-rs" }
-# Optional OBO 1.4 vocabulary loader:
+# Optional zero-copy / owned OBO 1.4 vocabulary reader:
 mztab-m-obo = { git = "https://github.com/zamboni-lab/mztab-m-rs" }
 ```
 
-To enable JSON schema read/write support on `mztab-m`, turn on the `json`
-feature:
+Enable the optional `json` feature on `mztab-m` for JSCH JSON reading, writing,
+and JSON finding output:
 
 ```toml
 mztab-m = { git = "https://github.com/zamboni-lab/mztab-m-rs", features = ["json"] }
 ```
 
-## Python and R packages
+## Python, R & WebAssembly
 
-Both bindings are prototypes outside the Rust workspace and build from source.
-See [Python & R Bindings](bindings.md) for prerequisites and build commands.
+- **Python (`mztab_m`, Python 3.9+, macOS/Linux/Windows):** from the repo root,
+  run `uv pip install .` or `pip install .`. See [Python (`mztab_m`)](python.md).
+- **R (`mztabm`, macOS/Linux only, Rust `>= 1.100`):** run
+  `R CMD INSTALL bindings/r` or `devtools::install("bindings/r")`. See
+  [R (`mztabm`)](r.md) for `RUSTUP_TOOLCHAIN` notes on source tarballs.
+- **WebAssembly (`mztab-m-wasm`):** run `./mk demo` to build the browser module
+  and `./mk wasm` to test it. See [WebAssembly (`mztab-m-wasm`)](wasm.md).
+
+## Controlled vocabularies (offline)
+
+`mztab-m-rs` never accesses the network. For semantic checks against real term
+hierarchies, download local OBO 1.4 files:
+
+- PSI-MS (`psi-ms.obo`): [HUPO-PSI/psi-ms-CV](https://github.com/HUPO-PSI/psi-ms-CV) (tested against `v4.2.17`).
+- Units (`uo.obo`): [bio-ontology-research-group/unit-ontology](https://github.com/bio-ontology-research-group/unit-ontology).
+- Additional ontologies used in mzTab-M metadata: `bto.obo`, `chmo.obo`,
+  `msio.obo`, `obi.obo`, and `stato.obo`.
+
+Pass one or more files with `--cv` in the CLI, or read their text and pass it
+to `Ontology::parse`, `OwnedOntology::parse`, or `Vocabularies`.

@@ -1,18 +1,20 @@
 # mztab-m-obo
 
 [OBO 1.4](https://owlcollab.github.io/oboformat/doc/GO.format.obo-1_4.html)
-vocabularies (such as `psi-ms.obo`) as a
+vocabularies (such as `psi-ms.obo` and `uo.obo`) as a
 [`TermLookup`](https://zamboni-lab.github.io/mztab-m-rs/api/mztab_m/cv/trait.TermLookup.html)
-for semantic validation with
+for semantic validation in
 [`mztab-m`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/mztab-m).
 
-- `#![no_std]` + `alloc`, no dependencies besides `mztab-m`, no `unsafe`.
-- Pure: parses caller-supplied text; never downloads anything.
-- Zero-copy: an `Ontology` borrows the text it was parsed from (keeping OBO backslash escapes verbatim).
+- `#![no_std]` + `alloc`, depends only on `mztab-m`, zero `unsafe`.
+- Offline and pure: parses caller-supplied text and never touches the disk or network.
+- Two storage forms:
+  - `Ontology<'a>`: zero-copy, borrowing term names and synonyms directly from the input `&str` (keeping OBO backslash escapes verbatim).
+  - `OwnedOntology`: `'static` flat sorted `u32`-indexed arena suitable for caching across files or FFI boundaries.
 
 ## Quickstart
 
-Parse an OBO document and inspect terms:
+Parse a borrowed ontology and query hierarchy/version metadata:
 
 ```rust
 use mztab_m::cv::TermLookup;
@@ -28,7 +30,20 @@ assert!(ms.is_descendant("MS:1000483", "MS:1000031"));
 assert_eq!(ms.version("MS"), Some("4.1.195"));
 ```
 
-Read, semantically validate with an `Ontology`, and write back:
+Store a parsed vocabulary without retaining the source buffer (`OwnedOntology`):
+
+```rust
+use mztab_m::cv::TermLookup;
+use mztab_m_obo::OwnedOntology;
+
+let text = String::from("ontology: ms\n\n[Term]\nid: MS:1000031\nname: instrument model\n");
+let ms = OwnedOntology::parse(&text).cover("PSI-MS");
+drop(text);
+assert!(ms.covers("MS") && ms.covers("PSI-MS"));
+assert_eq!(ms.len(), 1);
+```
+
+Validate a parsed document against an ontology and write it back unchanged:
 
 ```rust
 use mztab_m::{parse, to_string, validate};
@@ -49,5 +64,5 @@ assert_eq!(to_string(&parsed.mztab)?, mztab);
 # Ok::<(), mztab_m::WriteError>(())
 ```
 
-Several vocabularies combine as an array or slice: `&[&psi_ms, &uo]` asks
-each in turn for the prefixes it covers.
+Combine multiple vocabularies as a slice (`&[&psi_ms, &uo]`); each lookup is
+queried in order for the prefixes it covers.

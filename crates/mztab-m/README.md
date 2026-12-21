@@ -1,52 +1,52 @@
 # mztab-m
 
-Reader, writer and validator for [mzTab-M](https://github.com/HUPO-PSI/mzTab-M),
-the HUPO-PSI / MSI exchange format for mass-spectrometry metabolomics results.
+Lossless reader, writer, and validator for [mzTab-M](https://github.com/HUPO-PSI/mzTab-M)
+metabolomics files (TSV and optional JSCH JSON).
 
-**Status: early development (0.1).** The API, finding codes, and severities
-are pre-`1.0` and follow the pinned `2.1.0-M` specification draft.
+**Status: pre-`1.0` (0.1).** APIs, finding codes, and severities track the
+pinned `2.1.0-M` specification draft (`e66c19e`). `2.0.0-M` files are also read
+and validated under 2.0 rules.
 
-- Implements mzTab-M **2.1.0-M**, a draft pinned to one commit of the
-  specification. It also reads and validates **2.0.0-M**.
-- `#![no_std]` + `alloc`, **zero dependencies**, no `unsafe`. Builds and
-  tests on `wasm32-unknown-unknown`.
-- **Pure.** No I/O, no global state: caller supplies input bytes and
-  vocabularies.
-- **Never fails, never panics on input.** A malformed document still
-  gives a model plus findings, each with a stable code, a severity, a
-  location and a link to the spec section that states its rule.
-- **Lossless.** Writing what was read reproduces it byte for byte, and
-  invalid cells are kept, not dropped.
+- `#![no_std]` + `alloc`, **zero runtime dependencies**, zero `unsafe`. Builds
+  and tests on `wasm32-unknown-unknown`.
+- No I/O, no global state: the caller supplies input bytes and vocabulary
+  lookups.
+- Never panics on malformed input. Readers return a typed `MzTab` model plus
+  findings carrying stable codes (`MZT-S*`, `MZT-T*`, `MZT-X*`), severities,
+  source locations, and pinned specification URLs.
+- Lossless round trips: parsed values are 3-state `Cell<T>` (`Value`, `Null`,
+  `Invalid(Raw)`) and `Decimal` preserves original lexemes, so writing an
+  unmodified document reproduces its bytes.
 
 ## Quickstart
 
-Read, validate, write:
+Read, validate across all three layers, and write back unchanged:
 
 ```rust
 use mztab_m::{cv::NoTerms, parse, to_string, validate};
 
 let text = "MTD\tmzTab-version\t2.1.0-M\nMTD\tmzTab-ID\tEXAMPLE\n";
 
-// Reading never fails: a model and the reader's findings.
 let parsed = parse(text);
-assert_eq!(parsed.mztab.metadata.id.as_ref().and_then(|c| c.value()).map(|t| t.as_str()), Some("EXAMPLE"));
+assert_eq!(
+    parsed.mztab.metadata.id.as_ref().and_then(|c| c.value()).map(|t| t.as_str()),
+    Some("EXAMPLE")
+);
 
-// All three layers: syntax, structure (fields, profiles, references)
-// and semantic (controlled vocabulary; `NoTerms` holds no vocabulary).
+// Runs syntax, structure, and semantic layers (`NoTerms` holds no vocabulary).
 let findings = validate::all(text, &validate::Config::default(), &NoTerms);
 for finding in &findings {
     // e.g. "error[MZT-T009] document: a mandatory metadata field is missing: `assay[1]`"
     let _line = finding.to_string();
-    let _spec = finding.code.spec_ref().to_string(); // URL of the rule
+    let _spec = finding.code.spec_ref().to_string();
 }
 assert!(findings.has_errors(), "no assays, study variables or software yet");
 
-// Writing reproduces the input byte for byte.
 assert_eq!(to_string(&parsed.mztab)?, text);
 # Ok::<(), mztab_m::WriteError>(())
 ```
 
-Change severities, or switch codes off:
+Override severities or disable individual codes:
 
 ```rust
 use mztab_m::{Code, Severity, validate::Config};
@@ -57,7 +57,7 @@ let config = Config::default()
 assert_eq!(config.severity_of(Code::CvUnused), None);
 ```
 
-Stream a large file in chunks, holding only the current line:
+Stream a large file in chunks, retaining only the incomplete trailing line:
 
 ```rust
 use mztab_m::{Event, StreamReader};
@@ -75,7 +75,7 @@ reader.finish(&mut |_| {});
 assert_eq!(rows, 2);
 ```
 
-JSON in the shape of the specification's JSON schema (feature `json`):
+Read and write JSCH JSON (requires feature `json`):
 
 ```rust
 # #[cfg(feature = "json")] {
@@ -83,37 +83,29 @@ use mztab_m::{json, parse};
 
 let model = parse("MTD\tmzTab-version\t2.1.0-M\n").mztab;
 let text = json::to_string(&model)?;
-let back = json::parse(&text); // findings located by JSON pointer
+let back = json::parse(&text); // findings located by RFC 6901 JSON pointer
 assert!(back.findings.is_empty());
 # }
 # Ok::<(), mztab_m::WriteError>(())
 ```
 
-To check terms against real vocabularies, parse OBO files with
+For real controlled-vocabulary checks, load OBO 1.4 files with
 [`mztab-m-obo`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/mztab-m-obo)
-and pass them to `validate::semantic` or `validate::all`. The command-line tool
-is [`mztab-m-cli`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/mztab-m-cli).
+and pass them to `validate::semantic` or `validate::all`. The CLI lives in
+[`mztab-m-cli`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/mztab-m-cli).
 
 ## Features
 
-| Feature | Default | What it adds |
+| Feature | Default | Adds |
 |---|---|---|
 | `json` | off | `json::parse`, `json::parse_bytes`, `json::to_string`, `json::write`, `json::write_string`, `json::write_findings` |
 
-## Where the rules come from
+## References
 
-- Every finding code's documentation links the section of the pinned
-  specification that states its rule; the generated
-  [findings reference](https://zamboni-lab.github.io/mztab-m-rs/findings.html)
-  lists them all.
-- Where the specification is ambiguous, or where this crate deviates from
-  the reference implementation [jmzTab-m](https://github.com/lifs-tools/jmzTab-m),
-  the choice is recorded in
-  [DECISIONS.md](https://github.com/zamboni-lab/mztab-m-rs/blob/main/DECISIONS.md).
-- [DESIGN.md](https://github.com/zamboni-lab/mztab-m-rs/blob/main/docs/DESIGN.md)
-  explains the architecture; the full
-  [documentation site](https://zamboni-lab.github.io/mztab-m-rs/) includes the live
-  browser demo.
+- [Findings reference](https://zamboni-lab.github.io/mztab-m-rs/findings.html): every `MZT-*` code, severity, spec anchor, and jmzTab-m mapping.
+- [DECISIONS.md](https://github.com/zamboni-lab/mztab-m-rs/blob/main/DECISIONS.md): spec ambiguities and deviations from [jmzTab-m](https://github.com/lifs-tools/jmzTab-m).
+- [DESIGN.md](https://github.com/zamboni-lab/mztab-m-rs/blob/main/docs/DESIGN.md): module layout, DAG, and invariants.
+- [Documentation site](https://zamboni-lab.github.io/mztab-m-rs/) and [live browser demo](https://zamboni-lab.github.io/mztab-m-rs/demo/).
 
 ## License
 

@@ -66,13 +66,17 @@
   <header>
     <nav aria-label="Site navigation">
       <a href="../index.html">&larr; Documentation</a>
+      <a href="../quickstart.html">CLI guide</a>
+      <a href="../wasm.html">WebAssembly API</a>
       <a href="../findings.html">Findings reference</a>
+      <a href="../llms.txt">llms.txt</a>
     </nav>
     <h1>mzTab-M browser validator</h1>
-    <p class="lede">Check and convert mzTab-M files (TSV or JSON) against the draft 2.1
-      specification. <strong>Everything runs locally in this page via WebAssembly: your
-      files never leave your computer.</strong> Early development preview; finding codes,
-      messages and severities may change.</p>
+    <p class="lede">Validate and convert mzTab-M files (TSV or JSON) against the
+      pinned 2.1 draft. <strong>Everything runs locally in WebAssembly: your
+      files and OBO vocabularies never leave your computer.</strong> Loaded
+      vocabularies are parsed once and reused across files. Pre-1.0 preview;
+      finding codes and severities may change.</p>
   </header>
 
   <div id="drop" tabindex="0" role="button" aria-label="Choose an mzTab-M file" aria-describedby="drop-hint" aria-disabled="true">

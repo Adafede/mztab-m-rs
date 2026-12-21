@@ -1,15 +1,29 @@
 # Summary
 
-- [Introduction](introduction.md)
+[Overview](introduction.md)
+
+# Getting Started
+
 - [Install](install.md)
-- [Quickstart (CLI)](quickstart.md)
-- [Using the Library (Rust)](library.md)
+- [Command-Line Guide](quickstart.md)
+
+# Libraries & Bindings
+
+- [Rust Core (`mztab-m`)](library.md)
   - [OBO Vocabularies (`mztab-m-obo`)](library-obo.md)
-  - [Internal Shared API (`mztab-m-api`)](library-api.md)
-- [Python & R Bindings](bindings.md)
-- [Validation Findings Reference](findings.md)
+  - [Shared Adapter Crate (`mztab-m-api`)](library-api.md)
+- [Python (`mztab_m`)](python.md)
+- [R (`mztabm`)](r.md)
+- [WebAssembly (`mztab-m-wasm`)](wasm.md)
+
+# Validation & Specification
+
+- [Findings Reference](findings.md)
 - [Specification Example Corpus](corpus.md)
-- [Spec Decisions](decisions.md)
+- [Specification Decisions](decisions.md)
+
+# Architecture & Project
+
 - [Design](design.md)
 - [Benchmarks](benchmarks.md)
 - [Contributing](contributing.md)

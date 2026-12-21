@@ -1,48 +1,67 @@
 # mztab-m (Python)
 
-**Status: prototype.** Builds from source and passes its tests on macOS
-(arm64), Linux (`x86_64`), and Windows (`x86_64`) in CI; not on PyPI.
+**Status: prototype.** Builds from source and passes tests on macOS (`arm64`),
+Linux (`x86_64`), and Windows (`x86_64`) in CI. Not on PyPI yet.
 
-Read, validate, convert and inspect [mzTab-M](https://github.com/HUPO-PSI/mzTab-M)
-metabolomics files, as TSV or JSON, from Python. It is the Rust library
-[`mztab-m`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/mztab-m),
-compiled: the same reader, validator and writer as the `mztab-m` command.
+PyO3 bindings over `mztab-m-api`: read, validate, convert, and inspect TSV or
+JSCH JSON mzTab-M files in process with the same rules as the `mztab-m` CLI.
 
 ```python
 from pathlib import Path
 import mztab_m
 
-text = Path("study.mztab").read_text()
+# Parse OBO vocabularies once and reuse across files.
 obo = Path("psi-ms.obo").read_text()
-for f in mztab_m.validate(text, vocabularies=[obo]):
+vocab = mztab_m.Vocabularies([obo])
+print(len(vocab), vocab.term_count)
+
+text = Path("study.mztab").read_text()
+for f in vocab.validate(text):
     print(f["severity"], f["code"], f["location"], f["summary"], f["detail"])
 
-json_text = mztab_m.convert(text, "json")          # refuses what JSON cannot carry
-json_text = mztab_m.convert(text, "json", lossy=True)
+# One-shot validation also accepts raw OBO strings:
+findings = mztab_m.validate(text, vocabularies=[obo], layer="semantic")
+
+json_text = mztab_m.convert(text, "json")             # strict (refuses non-schema fields)
+json_text = mztab_m.convert(text, "json", lossy=True) # drops non-schema fields
 print(mztab_m.inspect(text)["sml_rows"])
 ```
 
-- `validate(text, *, vocabularies=None, layer="semantic", severities=None, format=None)`
-  returns a list of dicts (`code`, `severity`, `layer`, `line`, `column`,
-  `cell`, `location`, `summary`, `detail`, `spec`).
-- `convert(text, to, *, lossy=False, format=None)`, `canonical(text, *, format=None)`,
-  `inspect(text, *, format=None)`, `codes()`, `vocabulary_size(text)`.
-- `text` may be `str`, `bytes`, or `bytearray` (`vocabulary_size` takes `str`);
-  the format is detected (`{` means JSON) unless `format="tsv"` or `"json"` is given.
-  Invalid argument values raise `ValueError`; wrong argument types raise `TypeError`.
+## API summary
 
-Install directly from the repository root with `uv` or `pip` (uses
-[maturin](https://www.maturin.rs) via `pyproject.toml`), or sync the project
-environment for development:
+- `Vocabularies(vocabularies: Sequence[str])` — pre-parses OBO 1.4 texts once.
+  Supports `len(v)`, `v.term_count`, and `v.validate(text, *, layer="semantic", severities=None, format=None)`.
+- `validate(text, *, vocabularies=None, layer="semantic", severities=None, format=None) -> list[Finding]` —
+  `vocabularies` accepts a `Vocabularies` instance or a sequence of OBO strings.
+  Each `Finding` dict has keys: `code`, `severity`, `layer`, `line`, `column`,
+  `cell`, `location`, `summary`, `detail`, `spec`.
+- `convert(text, to, *, lossy=False, format=None) -> str` — converts between `"tsv"` and `"json"`.
+- `canonical(text, *, format=None) -> str` — writes canonical form in the input's format.
+- `inspect(text, *, format=None) -> InspectResult` — dict with `version`, `id`,
+  `title`, `profile`, `tables_profile`, `ms_runs`, `assays`, `study_variables`,
+  `samples`, `cvs`, `sml_rows`, `smf_rows`, `sme_rows`, `reader_findings`,
+  `reader_errors`.
+- `codes() -> list[CodeInfo]` — catalog of every finding code (`code`, `layer`,
+  `requirement`, `summary`, `spec`).
+- `vocabulary_size(text: str) -> int` — term count for one OBO 1.4 document.
+- Module constants: `SPEC_COMMIT`, `SPEC_VERSION`, `__version__`.
+
+`text` accepts `str`, `bytes`, or `bytearray` (`vocabulary_size` takes `str`).
+Format is sniffed (leading `{` selects JSON) unless `format="tsv"` or `"json"`
+is passed. Invalid values raise `ValueError`; wrong types raise `TypeError`.
+
+## Install
+
+From the repository root (uses [maturin](https://www.maturin.rs) via
+`pyproject.toml`):
 
 ```sh
 uv pip install .
 # or:
 pip install .
-# or for local development:
+# or for development:
 uv sync
 ```
 
-Or build a wheel from the repository root with `maturin build --release`. One
-`abi3` wheel per platform serves Python 3.9 and later, with PEP 484 type stubs
-(`py.typed`) bundled in the package.
+Build a wheel with `maturin build --release`. One `abi3` wheel per platform
+targets Python 3.9+ and bundles PEP 484 type stubs (`py.typed`).

@@ -78,6 +78,8 @@ task_site() {
     cargo test -p mztab-m --test findings_doc --locked
     rm -rf target/site
     mdbook build docs/site -d "$PWD/target/site"
+    mkdir -p target/site/assets
+    cp -R docs/assets/. target/site/assets/
     task_demo
     mkdir -p target/site/demo
     cp -R crates/mztab-m-wasm/www/. target/site/demo/
@@ -97,6 +99,7 @@ task_site() {
 </body>
 </html>
 HTML
+    python3 scripts/generate-llms.py target/site
     : >target/site/.nojekyll
     lychee --offline --include-fragments --root-dir "$PWD/target/site" --exclude-path 'target/site/api' target/site
 }

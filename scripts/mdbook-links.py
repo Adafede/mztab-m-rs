@@ -8,6 +8,7 @@ import re
 import sys
 
 REPO_BASE = "https://github.com/zamboni-lab/mztab-m-rs"
+SITE_BASE = "https://zamboni-lab.github.io/mztab-m-rs/"
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Map normalized repo-root paths to (book_page, default_fragment).
@@ -20,8 +21,12 @@ SITE_PAGES = {
     "CONTRIBUTING.md": ("contributing.md", ""),
     "SECURITY.md": ("security.md", ""),
     "CHANGELOG.md": ("changelog.md", ""),
-    "bindings/python/README.md": ("bindings.md", "#python-mztab-m"),
-    "bindings/r/README.md": ("bindings.md", "#r-mztabm"),
+    "crates/mztab-m/README.md": ("library.md", ""),
+    "crates/mztab-m-obo/README.md": ("library-obo.md", ""),
+    "crates/mztab-m-api/README.md": ("library-api.md", ""),
+    "crates/mztab-m-cli/README.md": ("quickstart.md", ""),
+    "bindings/python/README.md": ("python.md", ""),
+    "bindings/r/README.md": ("r.md", ""),
 }
 
 # Directory in the repository where each chapter's included content lives.
@@ -37,7 +42,9 @@ SITE_LOCAL = {
     "library.md",
     "library-obo.md",
     "library-api.md",
-    "bindings.md",
+    "python.md",
+    "r.md",
+    "wasm.md",
     "findings.md",
     "corpus.md",
     "decisions.md",
@@ -46,6 +53,8 @@ SITE_LOCAL = {
     "contributing.md",
     "security.md",
     "changelog.md",
+    "llms.txt",
+    "llms-full.txt",
 }
 
 REPO_TOP_FILES = {
@@ -74,10 +83,25 @@ REPO_DIRS = (
 FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 
 
+def rewrite_site_url(rest: str) -> str:
+    """Map an absolute docs-site URL back to a local site target."""
+    path_part, sep, frag = rest.partition("#")
+    fragment = f"{sep}{frag}" if sep else ""
+    if not path_part:
+        return f"introduction.md{fragment}"
+    if path_part.endswith(".html"):
+        md_name = f"{path_part[:-5]}.md"
+        if md_name in SITE_LOCAL:
+            return f"{md_name}{fragment}"
+    return rest
+
+
 def rewrite_target(target: str, base_dir: str) -> str:
+    if target.startswith(SITE_BASE):
+        return rewrite_site_url(target[len(SITE_BASE) :])
     if target.startswith(("http://", "https://", "mailto:", "#")):
         return target
-    if target.startswith(("demo/", "api/")):
+    if target.startswith(("demo/", "api/", "assets/")):
         return target
 
     path_part, sep, frag = target.partition("#")

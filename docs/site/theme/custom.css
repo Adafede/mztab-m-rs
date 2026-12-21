@@ -1,0 +1,143 @@
+:root {
+  --content-max-width: 840px;
+}
+
+/* Note: mdBook sets html { font-size: 62.5%; } so 1rem = 10px and body = 1.6rem (16px). */
+
+/* Theme-aware hero lockup (matches mdBook's 5 built-in theme classes). */
+.site-hero {
+  margin: 1.2rem 0 1.6rem;
+}
+
+.site-hero img {
+  height: 64px;
+  max-width: 100%;
+  width: auto;
+}
+
+/* The lockup SVG already displays the project title; keep the H1 accessible
+   for screen readers, anchor links, and Markdown mirrors without visual duplication. */
+.site-hero + h1 {
+  border: 0;
+  clip: rect(0 0 0 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+.site-lockup-dark {
+  display: none;
+}
+
+html.coal .site-lockup-light,
+html.navy .site-lockup-light,
+html.ayu .site-lockup-light {
+  display: none;
+}
+
+html.coal .site-lockup-dark,
+html.navy .site-lockup-dark,
+html.ayu .site-lockup-dark {
+  display: inline-block;
+}
+
+/* Primary action row below the hero lead. */
+.site-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin: 1.6rem 0 2.0rem;
+}
+
+.site-actions a {
+  border: 1px solid var(--table-border-color);
+  border-radius: 6px;
+  color: var(--links);
+  display: inline-block;
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 1.3;
+  padding: 0.65rem 1.25rem;
+  text-decoration: none;
+}
+
+.site-actions a:hover {
+  border-color: var(--links);
+  text-decoration: none;
+}
+
+.site-actions a.primary {
+  background: var(--links);
+  border-color: var(--links);
+  color: var(--bg);
+}
+
+/* Subtle status callout using mdBook's quote surface. */
+.site-callout {
+  background: var(--quote-bg);
+  border-left: 3px solid var(--links);
+  border-radius: 0 6px 6px 0;
+  font-size: 1.45rem;
+  line-height: 1.55;
+  margin: 1.8rem 0 2.2rem;
+  padding: 1.2rem 1.6rem;
+}
+
+.site-callout p {
+  margin: 0;
+}
+
+.site-callout p + p {
+  margin-top: 0.8rem;
+}
+
+/* Tighten headings and keep reference tables full-width inside mdBook's .table-wrapper. */
+.content main h2 {
+  margin-top: 2em;
+}
+
+.content main h3 {
+  margin-top: 1.5em;
+}
+
+.content main .table-wrapper {
+  margin: 1.4rem 0 2.0rem;
+  overflow-x: auto;
+}
+
+.content main table {
+  border-collapse: collapse;
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+}
+
+.content main th,
+.content main td {
+  padding: 0.7rem 1.2rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.content main td code,
+.content main th code {
+  font-size: 0.88em;
+}
+
+.content main td:first-child code {
+  white-space: nowrap;
+}
+
+/* Sidebar part headers (mdBook renders <li class="part-title"> inside .chapter). */
+.sidebar .chapter li.part-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  margin: 1.8rem 0 0.4rem;
+  opacity: 0.65;
+  text-transform: uppercase;
+}

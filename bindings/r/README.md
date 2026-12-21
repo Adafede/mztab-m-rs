@@ -1,33 +1,67 @@
 # mztabm (R)
 
-**Status: prototype.** Installs from source and passes its tests on macOS
-(arm64) and Linux (`x86_64` in CI); Windows is not supported (no `Makevars.win`
-or `configure.win`), and it is not on CRAN.
+**Status: prototype.** Installs from source and passes tests on macOS (`arm64`)
+and Linux (`x86_64`) in CI. Windows is not supported (no `Makevars.win` or
+`configure.win`), and the package is not on CRAN yet.
 
-Read, validate, convert and inspect [mzTab-M](https://github.com/HUPO-PSI/mzTab-M)
-metabolomics files, as TSV or JSON, from R. It is the Rust library
-[`mztab-m`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/mztab-m),
-compiled through [extendr](https://extendr.rs/): the same reader,
-validator and writer as the `mztab-m` command.
+[extendr](https://extendr.rs/) bindings over `mztab-m-api`: read, validate,
+convert, and inspect TSV or JSCH JSON mzTab-M files from R with the same rules
+as the `mztab-m` CLI.
 
 ```r
 library(mztabm)
-text <- paste(readLines("study.mztab", warn = FALSE), collapse = "\n")
-findings <- validate(text, vocabularies = paste(readLines("psi-ms.obo", warn = FALSE), collapse = "\n"))
+
+read_text <- function(path) paste(readLines(path, warn = FALSE), collapse = "\n")
+
+# Parse OBO vocabularies once and reuse across files.
+vocab <- vocabularies(read_text("psi-ms.obo"))
+length(vocab)
+vocabulary_size(vocab)
+
+text <- read_text("study.mztab")
+findings <- validate(text, vocabularies = vocab)
 findings[findings$severity == "error", c("code", "location", "summary")]
+
 json <- convert(text, "json", lossy = TRUE)
 inspect(text)$sml_rows
 ```
 
-`validate()` returns a data frame (`code`, `severity`, `layer`, `line`,
-`column`, `cell`, `location`, `summary`, `detail`, `spec`); `convert()`,
-`canonical()`, `inspect()`, `codes()`, `spec_commit()`, `spec_version()`,
-and `vocabulary_size()` complete it.
+## Exported functions
 
-Install from the repository with `R CMD INSTALL bindings/r` or from R with
-`devtools::install("bindings/r")` (needs a Rust toolchain, 1.100 or later;
-`bootstrap.R` automatically stages the workspace crates when building a
-self-contained source tarball). A tarball is built outside the repository,
-where `rust-toolchain.toml` does not apply: with rustup, set
-`RUSTUP_TOOLCHAIN` if your default toolchain is older (`./mk bindings r`
-and `./mk local:r-check` do this for you).
+- `vocabularies(text = character())` — pre-parses OBO 1.4 texts into a reusable
+  `mztabm_vocabularies` object (supports `length()` and `print()`).
+- `validate(text, vocabularies = character(), layer = "semantic", severities = character(), format = NULL)` —
+  accepts a character vector of OBO texts or an `mztabm_vocabularies` object.
+  Returns a data frame with columns: `code`, `severity`, `layer`, `line`,
+  `column`, `cell`, `location`, `summary`, `detail`, `spec`.
+- `convert(text, to, lossy = FALSE, format = NULL)` — converts between `"tsv"` and `"json"`.
+- `canonical(text, format = NULL)` — returns canonical form in the input's format.
+- `inspect(text, format = NULL)` — returns a 15-element named list (`version`,
+  `id`, `title`, `profile`, `tables_profile`, `ms_runs`, `assays`,
+  `study_variables`, `samples`, `cvs`, `reader_findings`, `reader_errors`,
+  `sml_rows`, `smf_rows`, `sme_rows`).
+- `codes()` — data frame of finding codes (`code`, `layer`, `requirement`, `summary`, `spec`).
+- `vocabulary_size(text)` — unique term count for an OBO string or `mztabm_vocabularies` object.
+- `spec_commit()`, `spec_version()` — pinned HUPO-PSI specification metadata.
+
+`text` accepts one non-`NA` string or a `raw` vector.
+
+## Install
+
+Requires Rust `>= 1.100`:
+
+```r
+devtools::install("bindings/r")
+```
+
+Or from a shell:
+
+```sh
+R CMD INSTALL bindings/r
+```
+
+`bootstrap.R` stages the workspace crates automatically when building a
+self-contained source tarball. Tarball builds run outside the repository where
+`rust-toolchain.toml` is not read; set `RUSTUP_TOOLCHAIN` if your default
+toolchain is older (`./mk bindings r` and `./mk local:r-check` set it
+automatically).

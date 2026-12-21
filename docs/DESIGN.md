@@ -53,13 +53,13 @@ Layer 0: Domain Core (no_std + alloc, zero external dependencies, zero I/O)
 | Crate / Package | Responsibility | Public Surface |
 |---|---|---|
 | `mztab-m` | Pure mzTab-M domain model, lossless TSV/JSON codecs, and three-layer validator | Curated flat re-exports at crate root + `cv`, `validate`, `json` submodules; internal helpers `pub(crate)` |
-| `mztab-m-obo` | Zero-copy OBO 1.4 text parser implementing `mztab_m::cv::TermLookup` | `Ontology` struct + `TermLookup` impl |
-| `mztab-m-api` | Stateless application operations shared by CLI, WASM, and bindings (internal crate published as dependency of `mztab-m-cli`; D-076) | `read`, `read_borrowed`, `check`, `validate`, `validate_json`, `write`, `convert`, `canonical`, `inspect`, `facts`, `facts_json`, `codes`, `findings_json`, `vocabulary_size`, `Format`, `Layer`, `Settings`, `Record`, `CodeRecord`, `Fact`, `Error`, plus re-exports (`Config`, `Findings`, `MzTab`, `Parsed`, `SPEC_COMMIT`, `SPEC_VERSION`, `Severity`, `Stripped`, `WriteError`) |
-| `mztab-m-cli` | CLI parsing (`Command`, `Action`), `Io` abstraction, and `std` process entrypoint | `run`, `Io`, exit codes (`OK`, `FINDINGS`, `USAGE`, `FAILED`) |
-| `mztab-m-wasm` | `wasm-bindgen` entrypoints for the browser validator demo (not published) | `validate`, `convert` |
+| `mztab-m-obo` | Zero-copy and owned OBO 1.4 text parsers implementing `mztab_m::cv::TermLookup` | `Ontology<'a>`, `OwnedOntology` + `TermLookup` impls |
+| `mztab-m-api` | Stateless application operations shared by CLI, WASM, and bindings (internal crate published as dependency of `mztab-m-cli`; D-076) | `read`, `read_borrowed`, `check`, `check_with`, `validate`, `validate_with`, `validate_json`, `validate_json_with`, `write`, `convert`, `canonical`, `inspect`, `facts`, `facts_json`, `codes`, `findings_json`, `batch_findings_json`, `vocabulary_size`, `Vocabularies`, `Format`, `Layer`, `Settings`, `Record`, `CodeRecord`, `Fact`, `Error`, plus re-exports (`Config`, `Findings`, `MzTab`, `Parsed`, `SPEC_COMMIT`, `SPEC_VERSION`, `Severity`, `Stripped`, `WriteError`) |
+| `mztab-m-cli` | CLI parsing (`Command`, `Action`), `Io` abstraction, and `std` process entrypoint (batch `validate` parses `--cv` once) | `run`, `Io`, exit codes (`OK`, `FINDINGS`, `USAGE`, `FAILED`) |
+| `mztab-m-wasm` | `wasm-bindgen` entrypoints for the browser validator demo (not published) | `Vocabularies`, `validate`, `convert` |
 | `benches/` | Criterion throughput and `dhat` heap benchmarks (not published) | — |
-| `bindings/python` | PyO3 native module exposing `mztab-m-api` to Python (outside workspace) | `validate`, `convert`, `canonical`, `inspect`, `codes`, `vocabulary_size`, `Finding`, `CodeInfo`, `InspectResult`, `SPEC_COMMIT`, `SPEC_VERSION`, `__version__` |
-| `bindings/r` | `extendr` native bindings exposing `mztab-m-api` to R (outside workspace) | `validate`, `convert`, `canonical`, `inspect`, `codes`, `spec_commit`, `spec_version`, `vocabulary_size` |
+| `bindings/python` | PyO3 native module exposing `mztab-m-api` to Python (outside workspace) | `Vocabularies`, `validate`, `convert`, `canonical`, `inspect`, `codes`, `vocabulary_size`, `Finding`, `CodeInfo`, `InspectResult`, `SPEC_COMMIT`, `SPEC_VERSION`, `__version__` |
+| `bindings/r` | `extendr` native bindings exposing `mztab-m-api` to R (outside workspace) | `vocabularies`, `validate`, `convert`, `canonical`, `inspect`, `codes`, `spec_commit`, `spec_version`, `vocabulary_size` |
 | `fuzz/` | `cargo-fuzz` targets (outside workspace) | — |
 
 ### External dependencies
@@ -147,16 +147,17 @@ Canonical vocabulary enforced across code, CLI help, docs, and bindings:
 - **`Section` vs `TableSection`:** `Section` spans all four mzTab-M sections
   (`Mtd`, `Sml`, `Smf`, `Sme`). Internal `TableSection` narrows table-only code
   paths to `{Sml, Smf, Sme}`, making metadata invalid by construction.
-- **`Ontology` / `TermLookup`:** `Ontology` (`mztab-m-obo`) parses OBO 1.4
-  text into an in-memory vocabulary implementing `mztab_m::cv::TermLookup`.
+- **`Ontology<'a>` / `OwnedOntology` / `TermLookup`:** `mztab-m-obo` parses
+  OBO 1.4 text into either a borrowed `Ontology<'a>` or a `'static`
+  `OwnedOntology` flat sorted arena, both implementing `mztab_m::cv::TermLookup`.
 - **Parsing convention:** Owned/`Copy` enums and keys (`Version`, `Profile`,
   `AmbiguityCode`, `Datatype`, `MtdKey`, `Severity`, `Layer`, `Code`, `Format`)
   implement `core::str::FromStr`. Zero-copy borrowed parsers (`mztab_m::parse`,
   `Ontology::parse`, `Param::parse`, `Decimal::parse`, `ColUnit::parse`,
-  `SpectraRef::parse`, `PublicationItem::parse`) expose `parse(&str)`
-  functions or associated methods; `mztab_m::json::parse` also exposes
-  `parse(&str)` and returns an owned `Parsed<'static>` because JSON strings
-  unescape.
+  `SpectraRef::parse`, `PublicationItem::parse`, and `mztab_m::json::parse`)
+  expose `parse(&str)` functions or associated methods; `json::parse` returns
+  `Parsed<'a>`, borrowing unescaped JSON strings directly from input and owning
+  only strings that required unescaping.
 
 ## The model
 
@@ -231,10 +232,13 @@ on programmatically constructed models carry structural `Path` values
 The `json` feature implements a direct typed JSON <-> `MzTab` codec for the JSCH
 representation (D-004, D-071):
 
-- Reading lexes RFC 8259 JSON, constructs typed metadata and table cells
-  directly, delegates string-carried fallback cells and plain scalars to
-  `tsv::typing` / `tsv::mtd`, and anchors findings at RFC 6901 `Location::Json`
-  pointers (or line/column for JSON syntax errors).
+- Reading lexes RFC 8259 JSON, materializes only `metadata` and `comment`,
+  validates and scans table arrays in Pass 0 (`TableScanBuilder`), and decodes
+  table rows one at a time in Pass 1 (`ArrayScanner` + `ParsePool`) without
+  building a full table DOM. Unescaped JSON strings borrow from the input.
+  String-carried fallback cells and plain scalars delegate to `tsv::typing` /
+  `tsv::mtd`, with findings anchored at RFC 6901 `Location::Json` pointers (or
+  line/column for JSON syntax errors).
 - Writing streams JSCH JSON directly from `MzTab` without emitting an
   intermediate TSV document.
 - A JSON string where a structured value is expected carries that value's TSV
@@ -281,10 +285,14 @@ representation (D-004, D-071):
 
 Measured in `BENCHMARKS.md`:
 
-- **Reading:** 49–102 MiB/s across small, medium, large, and synthetic inputs
-  (vs. 285–961 MiB/s for a bare line-and-tab scan) due to per-cell typing and
-  layout capture.
-- **Memory:** Lossless typed models use 2.2–6.7× input size; `StreamReader`
-  processes ~1 GB at 0.87 MB peak heap (436,354 B with lazy chunk generation).
-- **JSON:** `json::to_string` runs at 75–312 MiB/s and `json::parse` at 49–132
-  MiB/s via the direct typed codec.
+- **Reading (TSV, M1 Pro `ab43b5e`):** 49–102 MiB/s across small, medium,
+  large, and synthetic inputs (vs. 285–961 MiB/s for a bare line-and-tab scan)
+  due to per-cell typing and layout capture.
+- **Memory (`dhat`, Linux x86_64 `76f1177`):** Whole-document TSV models use
+  2.1–6.3× input size; two-pass streaming `json::parse` peaks at `5.48 MB`
+  (`medium`) and `27.83 MB` (`large`) — lower than TSV `parse`; `StreamReader`
+  processes ~1 GB at `436,354 B` peak heap (`0.87 MB` before lazy chunk
+  generation).
+- **JSON (`json::parse` Linux x86_64 `76f1177`, `json::to_string` M1 Pro `ab43b5e`):**
+  `json::parse` runs at 50–92 MiB/s (`89.7 µs` small, `34.2 ms` medium,
+  `170 ms` large, `2.13 s` synthetic); `json::to_string` runs at 75–312 MiB/s.
