@@ -18,7 +18,7 @@ markers. `bindings/r/src/rust/deny.toml` mirrors `deny.toml` with two documented
 | `crates/mztab-m/src/id.rs` `IndexMap::get_or_insert_default` | `clippy::indexing_slicing` | `` `at` was just returned by `binary_search_by`, so it is in bounds `` | A non-indexing way to return the slot without a second lookup |
 | `crates/mztab-m/src/read/event.rs` `Event` | `clippy::large_enum_variant` | Events are consumed one at a time; boxing rows would cost an allocation per row | If a benchmark shows boxing is free |
 | `crates/mztab-m/tests/cv_rules.rs` (crate) | `clippy::expect_used` | test helpers | Test code; stays |
-| `crates/mztab-m/tests/json.rs` (crate) | `clippy::expect_used` | test helpers | Test code; stays |
+| `crates/mztab-m/tests/json/main.rs` (crate) | `clippy::expect_used` | test helpers | Test code; stays |
 | `crates/mztab-m/tests/oracle.rs` (crate) | `clippy::expect_used` | test setup: unreadable oracle files are a broken checkout | Test code; stays |
 | `crates/mztab-m/tests/reader.rs` (crate) | `clippy::expect_used` | test helpers: a missing corpus file is a setup error, not a finding | Test code; stays |
 | `crates/mztab-m/tests/rules.rs` (crate) | `clippy::expect_used`, `clippy::indexing_slicing` | test helpers edit a known document; a miss is a broken test | Test code; stays |
@@ -29,8 +29,12 @@ markers. `bindings/r/src/rust/deny.toml` mirrors `deny.toml` with two documented
 | `crates/mztab-m-api/tests/vocabulary.rs` (crate) | `clippy::expect_used` | test helpers | Test code; stays |
 | `crates/mztab-m-wasm/src/lib.rs` `validate` | `clippy::needless_pass_by_value` | wasm-bindgen passes JS string arrays and options by value | Stays while wasm-bindgen requires it |
 | `crates/mztab-m-wasm/src/lib.rs` `convert` | `clippy::needless_pass_by_value` | wasm-bindgen passes `Option<String>` by value | Stays while wasm-bindgen requires it |
+| `crates/mztab-m-wasm/src/lib.rs` `Vocabularies::new` | `clippy::needless_pass_by_value` | wasm-bindgen passes JS string arrays by value | Stays while wasm-bindgen requires it |
+| `crates/mztab-m-wasm/src/lib.rs` `Vocabularies::len` | `clippy::missing_const_for_fn` | `` `#[wasm_bindgen]` rejects `const fn` `` | Stays while wasm-bindgen rejects `const fn` |
+| `crates/mztab-m-wasm/src/lib.rs` `Vocabularies::is_empty` | `clippy::missing_const_for_fn` | `` `#[wasm_bindgen]` rejects `const fn` `` | Stays while wasm-bindgen rejects `const fn` |
+| `crates/mztab-m-wasm/src/lib.rs` `Vocabularies::validate` | `clippy::needless_pass_by_value` | wasm-bindgen passes `Option<String>` by value | Stays while wasm-bindgen requires it |
 | `bindings/r/src/rust/src/lib.rs` (crate) | `clippy::needless_pass_by_value`, `clippy::used_underscore_binding` | `#[extendr]` passes R vectors by value and names bindings with underscores | Stays while extendr requires it |
-| `bindings/r/src/rust/src/lib.rs` `count_robj` | `clippy::cast_precision_loss` | R double numeric represents integer counts above i32::MAX up to 2^53 exactly | Stays while extendr lacks u64 scalar conversion |
+| `bindings/r/src/rust/src/lib.rs` `count_robj` | `clippy::cast_precision_loss` | guarded to <= 2^53, where R double represents integer counts exactly | Stays while extendr lacks u64 scalar conversion |
 | `benches/benches/heap.rs` (crate) | `clippy::print_stdout` | the bench prints its report table | Bench output; stays |
 | `benches/benches/heap.rs` (missing corpus) | `clippy::expect_used` | benchmark setup: missing corpus file means submodule is uninitialized | Stays |
 | `benches/benches/heap.rs` `measure_json_and_stream` | `clippy::expect_used` | every benchmark fixture is a valid JSON-writable document | Stays |
