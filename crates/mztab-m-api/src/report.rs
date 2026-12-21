@@ -73,7 +73,11 @@ pub(crate) fn records(findings: &Findings) -> Vec<Record> {
                 Location::Text { line, column, cell } => (Some(line), Some(column), cell),
                 _ => (None, None, None),
             };
-            let detail = f.detail.to_string();
+            let detail = if matches!(f.detail, mztab_m::Detail::None) {
+                None
+            } else {
+                Some(f.detail.to_string())
+            };
             Record {
                 code: f.code.id(),
                 severity: f.severity.as_str(),
@@ -83,7 +87,7 @@ pub(crate) fn records(findings: &Findings) -> Vec<Record> {
                 cell,
                 location: f.location.to_string(),
                 summary: f.code.summary(),
-                detail: (!detail.is_empty()).then_some(detail),
+                detail,
                 spec: f.code.spec_ref().to_string(),
             }
         })
@@ -107,11 +111,9 @@ impl Fact {
         match self {
             Self::Text(None) | Self::Rows(None) => out.push_str("null"),
             Self::Text(Some(text)) => {
-                // Writing into a `String` cannot fail.
                 let _ = json::write_string(out, text).ok();
             }
             Self::Count(n) | Self::Rows(Some(n)) => {
-                // Writing into a `String` cannot fail.
                 let _ = write!(out, "{n}").ok();
             }
         }
@@ -147,11 +149,14 @@ pub fn facts(parsed: &Parsed<'_>) -> Vec<(&'static str, Fact)> {
         ("version", Fact::Text(version.map(ToString::to_string))),
         ("id", text(meta.id.as_ref())),
         ("title", text(meta.title.as_ref())),
-        ("profile", Fact::Text(profile.map(ToString::to_string))),
+        (
+            "profile",
+            Fact::Text(profile.map(|p| p.as_str().to_owned())),
+        ),
         (
             "tables_profile",
             Fact::Text(Some(match m.inferred_profile() {
-                Ok(p) => p.to_string(),
+                Ok(p) => p.as_str().to_owned(),
                 Err(p) => p.to_string(),
             })),
         ),
@@ -172,7 +177,6 @@ pub fn facts(parsed: &Parsed<'_>) -> Vec<(&'static str, Fact)> {
 #[must_use]
 pub fn findings_json(findings: &Findings) -> String {
     let mut out = String::new();
-    // Writing into a `String` cannot fail.
     let _ = json::write_findings(findings, &mut out).ok();
     out
 }

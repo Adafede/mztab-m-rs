@@ -7,7 +7,7 @@ use std::process::ExitCode;
 struct Std;
 
 fn write_stdout(out: &mut impl std::io::Write, text: &str) -> Result<(), String> {
-    match out.write_all(text.as_bytes()) {
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Ok(()) => Ok(()),
         // A closed pipe (`| head`) is expected when downstream exits early.
         Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(()),
