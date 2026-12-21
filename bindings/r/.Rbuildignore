@@ -2,7 +2,6 @@
 ^src/Makevars$
 ^src/rust/target$
 ^src/rust/target/
-^src/rust/\.claude
 ^src/rust/deny\.toml$
 ^src/.*\.o$
 ^src/.*\.so$

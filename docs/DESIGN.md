@@ -54,11 +54,11 @@ Layer 0: Domain Core (no_std + alloc, zero external dependencies, zero I/O)
 |---|---|---|
 | `mztab-m` | Pure mzTab-M domain model, lossless TSV/JSON codecs, and three-layer validator | Curated flat re-exports at crate root + `cv`, `validate`, `json` submodules; internal helpers `pub(crate)` |
 | `mztab-m-obo` | Zero-copy OBO 1.4 text parser implementing `mztab_m::cv::TermLookup` | `Ontology` struct + `TermLookup` impl |
-| `mztab-m-api` | Stateless application operations shared by CLI, WASM, and bindings (internal crate published as dependency of `mztab-m-cli`; D-076) | `read`, `check`, `validate`, `validate_json`, `write`, `convert`, `canonical`, `inspect`, `facts`, `facts_json`, `codes`, `findings_json`, `vocabulary_size`, `Format`, `Layer`, `Settings`, `Record`, `CodeRecord`, `Fact`, `Error`, plus re-exports (`Findings`, `Parsed`, `SPEC_COMMIT`, `SPEC_VERSION`, `Severity`, `Stripped`) |
+| `mztab-m-api` | Stateless application operations shared by CLI, WASM, and bindings (internal crate published as dependency of `mztab-m-cli`; D-076) | `read`, `read_borrowed`, `check`, `validate`, `validate_json`, `write`, `convert`, `canonical`, `inspect`, `facts`, `facts_json`, `codes`, `findings_json`, `vocabulary_size`, `Format`, `Layer`, `Settings`, `Record`, `CodeRecord`, `Fact`, `Error`, plus re-exports (`Config`, `Findings`, `MzTab`, `Parsed`, `SPEC_COMMIT`, `SPEC_VERSION`, `Severity`, `Stripped`, `WriteError`) |
 | `mztab-m-cli` | CLI parsing (`Command`, `Action`), `Io` abstraction, and `std` process entrypoint | `run`, `Io`, exit codes (`OK`, `FINDINGS`, `USAGE`, `FAILED`) |
 | `mztab-m-wasm` | `wasm-bindgen` entrypoints for the browser validator demo (not published) | `validate`, `convert` |
 | `benches/` | Criterion throughput and `dhat` heap benchmarks (not published) | — |
-| `bindings/python` | PyO3 native module exposing `mztab-m-api` to Python (outside workspace) | `validate`, `convert`, `canonical`, `inspect`, `codes`, `vocabulary_size`, `SPEC_COMMIT`, `SPEC_VERSION`, `__version__` |
+| `bindings/python` | PyO3 native module exposing `mztab-m-api` to Python (outside workspace) | `validate`, `convert`, `canonical`, `inspect`, `codes`, `vocabulary_size`, `Finding`, `CodeInfo`, `InspectResult`, `SPEC_COMMIT`, `SPEC_VERSION`, `__version__` |
 | `bindings/r` | `extendr` native bindings exposing `mztab-m-api` to R (outside workspace) | `validate`, `convert`, `canonical`, `inspect`, `codes`, `spec_commit`, `spec_version`, `vocabulary_size` |
 | `fuzz/` | `cargo-fuzz` targets (outside workspace) | — |
 
@@ -72,7 +72,7 @@ edge, and each one stays because nothing safe replaces it:
 |---|---|---|
 | `mztab-m` tests (native) | `proptest` | Round-trip and totality properties with regex strategies and shrinking. A home-made generator would lose shrinking. |
 | Tests on `wasm32` | `wasm-bindgen-test` | Runs the core's tests on `wasm32-unknown-unknown` (D-052). |
-| `benches/` | `criterion` 0.5, `dhat`, `memchr` | The measurement method behind `docs/BENCHMARKS.md` (D-073). `memchr` is only the line-scan baseline. |
+| `benches/` | `criterion` 0.8, `dhat`, `memchr` | The measurement method behind `docs/BENCHMARKS.md` (D-073). `memchr` is only the line-scan baseline. |
 | `mztab-m-wasm` | `wasm-bindgen` | The only way to export to JavaScript without `unsafe`. Demo only. |
 | `bindings/python` | `pyo3` (`abi3-py39`, `macros`) | The CPython API without `unsafe`. maturin handles linking (D-087). |
 | `bindings/r` | `extendr-api` | R's C API without `unsafe`. Its `paste` advisory is in `docs/DEBT.md`. |
@@ -93,7 +93,7 @@ tiers:
    - `vocab` (`version`, `profile`, `section`, `field`): Closed vocabularies
      (`Version`, `RuleSet`, `Profile`, `Section`, internal `TableSection`,
      `AmbiguityCode`, `Datatype`, `PublicationItem`).
-2. **Tier 2 — Domain Model & Diagnostics** (acyclic: `model -> meta`, Tier 2 -> Tier 1 only):
+2. **Tier 2 — Domain Model & Diagnostics** (acyclic: `model -> meta`, `diag -> meta`, `cv -> diag`, Tier 2 -> Tier 1):
    - `meta` (`subkey`, `key`): Metadata key grammar (`MtdKey`, `*Key`,
      `ValueKind`) with zero dependency on `model`.
    - `model` (`document`, `layout`, `metadata`, `colunit`, `table`, `rows`,
@@ -105,7 +105,7 @@ tiers:
      `Finding`/`Findings`.
    - `cv` (`rule`, `rules`): `Term`, `TermLookup`, `NoTerms`, and generated
      CV-mapping `Rule` definitions.
-3. **Tier 3 — Serialization, Ownership & Event Streaming** (Tiers 1–2):
+3. **Tier 3 — Serialization, Ownership & Event Streaming** (Tiers 1–2; acyclic `read -> write`, `owned -> read`):
    - `tsv` (`splitter`, `typing`, `mtd`, `table`): List `Splitter`, raw cell
      typing, metadata value typing, and table header/row slot typing (zero
      dependency on `write`).
@@ -113,7 +113,8 @@ tiers:
      `WriteError`, fingerprinting/checking `Out`, `Render`/`RenderRow`, and
      canonical & layout-preserving TSV emission.
    - `read` (`event`, `metadata`, `typer`, `builder`, `stream`): `Event`,
-     `Parsed`, whole-input reader, and push-based `StreamReader`.
+     `Parsed`, whole-input reader, and push-based `StreamReader` (uses `write`
+     for verbatim comparison).
    - `owned`: `IntoOwned` trait detaching borrowed models and events to
      `'static`.
    - `json` (`schema`, `schema_tables`, `value`, `lexer`, `read/*`, `write/*`,
@@ -269,7 +270,7 @@ representation (D-004, D-071):
 - **Fuzzing (`cargo-fuzz`):** `parse_bytes`, `stream_vs_whole`, `roundtrip`,
   `json`, `validate`, and `obo` (D-071).
 - **Mutation testing & coverage:** Zero surviving mutants in `mutants-diff`,
-  and 100% line coverage enforced in CI (`mk.local`).
+  and 100% line coverage floor configured in `mk.local` (run via `./mk ci-nightly`, not `ci-core`).
 - **WASM:** `mztab-m`, `mztab-m-obo`, `mztab-m-api`, and `mztab-m-wasm`
   compile and pass tests on `wasm32-unknown-unknown`.
 - **Oracle:** `tests/oracle.rs` compares findings against the committed

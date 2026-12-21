@@ -16,10 +16,11 @@ ones.
 - **The jmzTab-m comparison.** `crates/mztab-m/tests/oracle.rs` compares
   structural/syntactic findings against the 23 committed jmzTab-m outputs;
   semantic comparison (`jmztabm-cli -s`) is not implemented.
-- **Bindings on other platforms.** The Python and R packages have mainly been
-  tested on macOS arm64; Linux CI exists, Windows is untested.
-- **Other vocabularies** (UO, OBI, NCBITaxon, …), pinned and checked like
-  PSI-MS.
+- **Bindings on other platforms.** The Python and R packages are tested on
+  macOS arm64 and Linux CI; Python binding CI also runs on Windows, while R on
+  Windows remains untested.
+- **Other vocabularies** beyond the 7 currently pinned (`PSI-MS`, `UO`, `BTO`,
+  `CHMO`, `MSIO`, `OBI`, `STATO`), such as `NCBITaxon`.
 
 ### Label plan
 
@@ -70,9 +71,9 @@ What `./mk ci` enforces, so you are not surprised:
 - dependency licenses and advisories (`cargo deny` and `cargo audit`),
   unused dependencies (`cargo machete`), and rustdoc (`-D warnings`).
 
-The nightly run (`./mk ci-nightly`) adds the 100% line-coverage floor, a
-full mutation run, miri, a feature-powerset build, and the pinned PSI-MS
-vocabulary check.
+The nightly gate set (`./mk ci-nightly`) adds the 100% line-coverage floor, a
+full mutation run, miri, a feature-powerset build, and the 7 pinned
+vocabulary checks (no scheduled GitHub nightly workflow is committed).
 
 The Python and R packages sit outside the Cargo workspace and are run via
 `./mk bindings` (and in [`.github/workflows/bindings.yml`](.github/workflows/bindings.yml));

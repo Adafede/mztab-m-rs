@@ -643,7 +643,7 @@ place in `validate/` to change if you decide otherwise.
 
 - `crates/mztab-m/src/cv/rules.rs` is generated from the pinned
   `schema/mzTab_2_1-M_mapping.xml` by `tests/cv_rules.rs`, which fails when
-  the committed file is stale (`BLESS=1` rewrites it): 32 rules, one per
+  the committed file is stale (`BLESS=1` rewrites it): 31 rules, one per
   field, mapped from `cvElementPath` to `cv::Target`. `cvIdentifierRef` and
   `scopePath` are not used (the scope is the element or row of the field;
   `ms_level_must` names `smallMoleculeSummary` as its scope, a slip).
@@ -740,8 +740,8 @@ place in `validate/` to change if you decide otherwise.
   key) is ignored; `ms_run[n]-usi_identifier` and
   `study_variable[n]-factors` (TSV keys missing from JSCH 2.1) are
   written under those names (the spec text wins, D-002).
-- **Tables.** A row's keys in order define the header (taken from the
-  first row; later rows' unknown keys are `S016`). The abundance arrays
+- **Tables.** The union of known keys across all rows defines the header
+  (unknown non-JSCH keys in any row emit `S016`). The abundance arrays
   (`abundance_assay`, `abundance_study_variable`,
   `abundance_variation_study_variable`, SME `id_confidence_measure`) are
   indexed by the metadata ids of their element, in ascending order; `opt`
@@ -771,7 +771,7 @@ place in `validate/` to change if you decide otherwise.
 ### D-072: The `mztab-m` command and the browser demo — PROPOSED (M7)
 
 - **`mztab-m-cli`** (binary `mztab-m`): `validate`, `fmt`, `convert`,
-  `inspect`. Dependencies: `mztab-m` (with `json`) and `mztab-m-obo` only;
+  `inspect`. Dependencies: `mztab-m-api` only;
   arguments are hand-parsed. All logic is in the library's
   `run(args, &mut dyn Io) -> u8`; `main` only supplies files and standard
   streams, so the commands are tested in memory and the binary once.
@@ -789,14 +789,14 @@ place in `validate/` to change if you decide otherwise.
   `error`; `never` disables), or `fmt --check` would change the file; 2 a
   bad command line; 3 a file that cannot be read or written, or a model
   that cannot be written in the requested format (a JSON conversion that
-  D-071 refuses is an error, not a silent loss; no lossy option yet).
+  D-071 refuses is an error, not a silent loss; `--lossy` was added in D-075).
 - **`fmt`:** the canonical form in the input's format (TSV stays TSV, JSON
   stays JSON); `--check` compares it with the input bytes. **`convert`:**
   `--to tsv|json`. **`inspect`:** version, profile (declared and implied
   by the tables), element counts, rows per table, and the reader's finding
   counts, as text or JSON.
-- **`mztab-m-wasm`** (`publish = false`): `validate(text, obos)` returns
-  the findings as JSON, `convert(text, to)` the converted text. Its one
+- **`mztab-m-wasm`** (`publish = false`): `validate(input, obos, name)` returns
+  the findings as JSON, `convert(input, to, name, lossy)` the converted text. Its one
   extra dependency is `wasm-bindgen`, pinned to the version of the
   test runner. `www/index.html` is a self-contained page (no external
   resources) that validates a dropped file in the browser, takes OBO files
@@ -812,9 +812,8 @@ place in `validate/` to change if you decide otherwise.
   synthetic generator (valid 2.1 `M+S+F+E` documents of any size, produced
   line by line), a criterion throughput bench and a dhat heap bench.
   `criterion`, `dhat` and `memchr` are dev-dependencies of this crate only.
-- **`criterion` is pinned to 0.5.** 0.8 builds the `alloca` crate's C
-  object, which this toolchain (Xcode clang 21) fails to link ("invalid
-  value for 'frame-pointer' attribute"). Revisit when either side moves.
+- **`criterion` uses `0.8` in `benches/Cargo.toml`** (initially pinned to
+  `0.5` because of an `alloca` link error under Xcode clang 21).
   `criterion_group!` is not used, because its generated function has no
   docs; the bench writes its `main` instead.
 - **No `memchr` feature in the core.** A
@@ -823,7 +822,7 @@ place in `validate/` to change if you decide otherwise.
   layout, so the feature would gain a few percent at the cost of the core's
   first dependency. Recorded in `docs/BENCHMARKS.md`.
 - **The streaming bound is enforced:** the heap bench asserts a peak under
-  64 MB while streaming a ~1 GB synthetic document. It measured 0.87 MB.
+  2 MiB while streaming a ~1 GB synthetic document. It measured 0.87 MB.
 - **The jmzTab-m comparison is not done.** It needs the jmzTab-m CLI built
   and hyperfine.
 
@@ -875,7 +874,7 @@ place in `validate/` to change if you decide otherwise.
   `id_format` term:
   - Thermo: `controllerType=… controllerNumber=… scan=…`;
   - multiple peak lists: `index=…`;
-  - ... ten formats in all.
+  - ... 26 formats in all (24 in `NATIVE_IDS`, plus `MS:1000824` and `MS:1002303`).
   An `id_format` the table does not constrain (`MS:1001530` mzML ids, user
   parameters) is not checked. The table says "should", hence a warning.
 - **Value types (`X011`, error):** a CV parameter's value, when present,
@@ -1061,7 +1060,7 @@ place in `validate/` to change if you decide otherwise.
   rather than `Text<'a>`. `OptName` requires a non-empty string restricted to
   `[A-Za-z0-9_\-\[\]:]` and permits literal `"null"`, while rejecting invalid
   suffix characters (causing TSV/JSON readers to fall back to `Column::Unknown`
-  and report `MZT-S011`).
+  and report `MZT-T004`).
 - **Corpus check:** zero corpus files contain `opt_` columns outside
   `[A-Za-z0-9_\-\[\]:]`.
 

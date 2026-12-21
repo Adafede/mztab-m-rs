@@ -15,7 +15,7 @@ markers. `bindings/r/src/rust/deny.toml` mirrors `deny.toml` with two documented
 | Location | Lint | Reason | Removal condition |
 |---|---|---|---|
 | `bindings/r/src/rust/deny.toml` | `RUSTSEC-2024-0436` (`paste 1.0.15`), `duplicate` `syn@2.0.119` | Pulled transitively by `extendr-api 0.9.0` and `extendr-macros 0.9.0` vs `readonly 0.2.14` | When `extendr-api` drops `paste` and aligns on `syn 3` |
-| `crates/mztab-m/src/id.rs` `IndexMap::get_or_insert_default` | `clippy::indexing_slicing` | `at` was just found or just inserted, so it is in bounds | A non-indexing way to return the slot without a second lookup |
+| `crates/mztab-m/src/id.rs` `IndexMap::get_or_insert_default` | `clippy::indexing_slicing` | `` `at` was just returned by `binary_search_by`, so it is in bounds `` | A non-indexing way to return the slot without a second lookup |
 | `crates/mztab-m/src/read/event.rs` `Event` | `clippy::large_enum_variant` | Events are consumed one at a time; boxing rows would cost an allocation per row | If a benchmark shows boxing is free |
 | `crates/mztab-m/tests/cv_rules.rs` (crate) | `clippy::expect_used` | test helpers | Test code; stays |
 | `crates/mztab-m/tests/json.rs` (crate) | `clippy::expect_used` | test helpers | Test code; stays |
@@ -33,12 +33,13 @@ markers. `bindings/r/src/rust/deny.toml` mirrors `deny.toml` with two documented
 | `bindings/r/src/rust/src/lib.rs` `count_robj` | `clippy::cast_precision_loss` | R double numeric represents integer counts above i32::MAX up to 2^53 exactly | Stays while extendr lacks u64 scalar conversion |
 | `benches/benches/heap.rs` (crate) | `clippy::print_stdout` | the bench prints its report table | Bench output; stays |
 | `benches/benches/heap.rs` (missing corpus) | `clippy::expect_used` | benchmark setup: missing corpus file means submodule is uninitialized | Stays |
+| `benches/benches/heap.rs` `measure_json_and_stream` | `clippy::expect_used` | every benchmark fixture is a valid JSON-writable document | Stays |
 | `benches/src/lib.rs` `synthetic_chemistry_and_stats_are_consistent` | `clippy::too_many_lines` | one row walk checks abundances, statistics and m/z together | Test code; stays |
 | `benches/benches/heap.rs` `row` | `clippy::cast_precision_loss` | a ratio for display | Stays |
 | `benches/benches/throughput.rs` (missing corpus) | `clippy::expect_used` | benchmark setup: missing corpus file means submodule is uninitialized | Stays |
+| `benches/benches/throughput.rs` (`json_text` setup) | `clippy::expect_used` | every benchmark fixture is a valid JSON-writable document | Stays |
 | `.tombi.toml` `[[overrides]]` for `bacon.toml` | tombi schema lint disabled (formatting still checked) | bacon publishes its JSON schema only on dystroy.org, which offline and sandboxed runs cannot reach, and neither the bacon crate nor its repository carries a copy | When a version-pinned copy of the schema is reachable from a host the gates can use |
 | `mk.local` `task_miri` | `miri` gate override (`mztab-m --lib` and `mztab-m-obo`) | Workspace forbids `unsafe_code`; `mztab-m-cli` spawns subprocesses unsupported by Miri and the 35 MB corpus / 2,000-case proptests exceed nightly time budgets under Miri | If Miri becomes fast enough for the corpus and proptests and `mztab-m-cli` is scoped via `MIRI_PACKAGES` |
-| `mk.local` `task_outdated` | `outdated` gate override (`--ignore criterion`) | `criterion` is pinned to `0.5` because `0.8` builds `alloca`'s C object, which fails to link with Xcode clang 21 (DECISIONS D-073) | When `criterion` drops `alloca` or Xcode clang links it |
 
 ## Intentional exceptions
 
@@ -48,4 +49,4 @@ markers. `bindings/r/src/rust/deny.toml` mirrors `deny.toml` with two documented
 | `crates/mztab-m/Cargo.toml` | Optional `json` feature flag | Keeps the default `mztab-m` build zero-dependency while gating the JSON parser, writer, and schema |
 | `crates/mztab-m-api` | Intermediate application crate between core/OBO and adapters | Shared stateless text-in/text-out API for `mztab-m-cli`, `mztab-m-wasm`, Python, and R adapters (DECISIONS D-076) |
 | `crates/*/Cargo.toml` | Explicit path dependencies on sibling workspace crates | Required by `bindings/r/bootstrap.R`, which rejects `.workspace = true` inside `[dependencies]` when assembling the standalone R tarball |
-| `Cargo.lock` | Dev-only duplicate `syn` version (`criterion 0.5`) | Bench dev-dependency only; zero runtime duplicate dependency versions (`DECISIONS D-073`) |
+| `Cargo.lock` | Dev-only duplicate `syn` version (`criterion 0.8`) | Bench dev-dependency only (`criterion 0.8` -> `ciborium` -> `half` -> `zerocopy-derive`); zero runtime duplicate dependency versions (`DECISIONS D-073`) |

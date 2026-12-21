@@ -6,9 +6,9 @@ Each entry below requires a maintainer or HUPO-PSI community decision that canno
 |---|---|---|---|---|
 | `H-01` | Normative precedence among SPEC prose, FREF, and JSCH | `DECISIONS.md` D-002 | `crates/mztab-m/src/validate/` | `Config::with_severity` / `Config::without` |
 | `H-02` | Table column mandatoriness, column order, and `opt_` placement | `DECISIONS.md` D-010, J-14 | `crates/mztab-m/src/validate/tables/shape.rs` | `Code::MissingColumn` (`MZT-T024`), `Code::ColumnOrder` (`MZT-T025`), `Code::OptColumnPosition` (`MZT-T026`) |
-| `H-03` | Nullability and scheme checking for SMF `charge`, SML `best_id_confidence_value`, and `reliability` | `DECISIONS.md` D-011, D-012, D-015 | `crates/mztab-m/src/validate/tables/{smf,sml}.rs` | `Code::BestIdConfidenceValue` (`MZT-T027`), `Code::ReliabilityNull` (`MZT-T029`), `Code::ReliabilityValue` (`MZT-T030`) |
-| `H-04` | Mandatory 2.1 MTD field set and `MUST` vs `SHOULD` levels | `DECISIONS.md` D-013, D-014, J-11 | `crates/mztab-m/src/validate/metadata/{mandatory,refs,values}.rs` | `Code::MissingField` (`MZT-T009`), `Code::NoStudyVariableGroup` (`MZT-T021`), `Code::HashMethod` (`MZT-T019`) |
-| `H-05` | Header-only tables in 2.1 and MTD field ordering | `DECISIONS.md` D-019, D-020, J-09 | `crates/mztab-m/src/validate/tables/shape.rs`, `metadata.rs` | `Code::EmptyTable` (`MZT-T015`), `Code::MtdOrder` (`MZT-T010`) |
+| `H-03` | Nullability and scheme checking for SMF `charge`, SML `best_id_confidence_value`, and `reliability` | `DECISIONS.md` D-011, D-012, D-015 | `crates/mztab-m/src/validate/tables/{smf,sml}.rs` | `Code::NullValue` (`MZT-T027`), `Code::ReliabilityMissing` (`MZT-T029`), `Code::ReliabilityValue` (`MZT-T030`) |
+| `H-04` | Mandatory 2.1 MTD field set and `MUST` vs `SHOULD` levels | `DECISIONS.md` D-013, D-014, J-11 | `crates/mztab-m/src/validate/metadata/{mandatory,refs,values}.rs` | `Code::MissingField` (`MZT-T009`), `Code::NoStudyVariableGroup` (`MZT-T021`), `Code::HashMethod` (`MZT-T031`) |
+| `H-05` | Header-only tables in 2.1 and MTD field ordering | `DECISIONS.md` D-019, D-020, J-09 | `crates/mztab-m/src/validate/tables/shape.rs` | `Code::EmptyTable` (`MZT-T015`); MTD order check not implemented (D-020) |
 | `H-06` | Signed ion `charge` (`-1` vs positive-only) and row ID `0` legality | `DECISIONS.md` D-051, D-080 | `crates/mztab-m/src/model/rows.rs`, `validate/tables/{smf,sme}.rs` | `Code::ChargeZero` (`MZT-T040`); row ID type `u32` |
 | `H-07` | Release metadata (`version`, `date-released`, Zenodo DOI) and registry publishing | `DECISIONS.md` D-074, D-076; `CITATION.cff` | `CITATION.cff`, `Cargo.toml`, `bindings/` | Maintainer approval required before publishing or tagging |
 
@@ -41,20 +41,20 @@ Each entry below requires a maintainer or HUPO-PSI community decision that canno
 
 ## H-04: Mandatory 2.1 MTD fields and `MUST` vs `SHOULD` levels (`D-013`, `D-014`, `J-11`)
 
-- **Question:** Confirm the 2.1 mandatory metadata set (`software`, `study_variable_group` absence as `Warning` `MZT-T021`, `publication` optional, `ms_run[n]-scan_polarity` optional, `ms_run[n]-hash_method` as `Error` `MZT-T019`, and omitting a `Warning` when `software[n]` has an empty version).
+- **Question:** Confirm the 2.1 mandatory metadata set (`software`, `study_variable_group` absence as `Warning` `MZT-T021`, `publication` optional, `ms_run[n]-scan_polarity` optional, `ms_run[n]-hash_method` as `Error` `MZT-T031`, and omitting a `Warning` when `software[n]` has an empty version).
 - **Options:**
   1. Keep current `D-013`/`D-014`/`D-065` defaults.
-  2. Enforce `study_variable_group` as `Error`, demote `MZT-T019` to `Warning` (`SHOULD`), or add a `Warning` for unversioned `software[n]`.
+  2. Enforce `study_variable_group` as `Error`, demote `MZT-T031` to `Warning` (`SHOULD`), or add a `Warning` for unversioned `software[n]`.
 - **Consequence:** Making `study_variable_group` an `Error` fails official 2.1 examples without groups; making `publication` mandatory fails nearly every file.
-- **Recommendation:** Keep `publication` optional and `study_variable_group` `Warning`; align `MZT-T019` with upstream PSI clarification if `SHOULD` is confirmed.
+- **Recommendation:** Keep `publication` optional and `study_variable_group` `Warning`; align `MZT-T031` with upstream PSI clarification if `SHOULD` is confirmed.
 
 ## H-05: Header-only tables in 2.1 and MTD field order (`D-019`, `D-020`, `J-09`)
 
-- **Question:** Should a header-only table in 2.1 (`MZT-T015`) remain `Error` with a declared profile and `Warning` with an inferred profile, and should out-of-order metadata (`MZT-T010`) remain `Warning`?
+- **Question:** Should a header-only table in 2.1 (`MZT-T015`) remain `Error` with a declared profile and `Warning` with an inferred profile, and should out-of-order metadata be implemented as a `Warning` (currently unimplemented; `D-020`)?
 - **Options:**
-  1. Keep split severity on `MZT-T015` and `Warning` on `MZT-T010`.
-  2. Make `MZT-T015` unconditional `Error` in 2.1, or `MZT-T010` an `Error` per FREF prose.
-- **Consequence:** Unconditional `Error` on `MZT-T010` rejects files with valid keys in non-FREF order.
+  1. Keep split severity on `MZT-T015` and leave MTD field ordering unchecked.
+  2. Make `MZT-T015` unconditional `Error` in 2.1, or implement an MTD-order check as `Warning` or `Error` per FREF prose.
+- **Consequence:** Unconditional `Error` on MTD field ordering would reject files with valid keys in non-FREF order.
 - **Recommendation:** Keep option 1.
 
 ## H-06: Row ID `0` legality and signed `charge` (`D-051`, `D-080`)

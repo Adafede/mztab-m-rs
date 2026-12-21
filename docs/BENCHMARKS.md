@@ -1,16 +1,16 @@
 # Benchmarks
 
-Throughput and non-streaming heap profiling were re-measured on 2026-12-03 at commit `ab43b5e` (after the direct typed JSON codec, replacing `1f38d01`); the 1 GB streaming peak measurement remains from commit `e9217d3` (`F-010`). Raw numbers, including where this library is slower.
+Throughput and non-streaming heap profiling were re-measured on 2026-12-03 at commit `ab43b5e` (after the direct typed JSON codec, replacing `1f38d01`); the 1 GB streaming peak measurement remains from commit `e9217d3`. Raw numbers, including where this library is slower.
 
 ## Setup
 
 - **Machine:** Apple M1 Pro laptop (8 cores), 16 GB RAM, macOS 27.2.1 (`26B131`), with other work running; Criterion point estimates are reported.
-- **Toolchain & profile:** `rustc 1.100.0 (0ef1bc386 2026-11-09)`, Criterion 0.5 running Cargo's `bench` profile (default optimizations without `lto = "thin"`; `[profile.release]` in `Cargo.toml` sets `lto = "thin"` and `codegen-units = 1`).
+- **Toolchain & profile:** `rustc 1.100.0 (0ef1bc386 2026-11-09)`, Criterion 0.5 at the time of measurement (now 0.8 in `benches/Cargo.toml`) running Cargo's `bench` profile (default optimizations without `lto = "thin"`; `[profile.release]` in `Cargo.toml` sets `lto = "thin"` and `codegen-units = 1`).
 - **Commands (2026-12-03 refresh at `ab43b5e`):**
   - `cargo bench -p mztab-m-bench --bench throughput --locked -- --sample-size 10 --warm-up-time 1 --measurement-time 2`
   - `SKIP_STREAM=1 cargo bench -p mztab-m-bench --bench heap --locked` (`dhat` on `medium` and `large`, including direct JSON write/parse)
 - **Commands (full default runs):**
-  - `cargo bench -p mztab-m-bench --bench throughput` (Criterion 0.5);
+  - `cargo bench -p mztab-m-bench --bench throughput` (Criterion 0.8);
   - `cargo bench -p mztab-m-bench --bench heap` (`dhat`; about 40 minutes, mostly recording the 1 GB stream).
 
 ### Inputs
@@ -45,7 +45,7 @@ Rates are bytes of the stage input per second: TSV input bytes for every stage e
 
 ### Direct JSON codec vs TSV-intermediate (`1f38d01` → `ab43b5e`)
 
-Removing the intermediate TSV round-trip (`M15`, `DECISIONS.md` D-071) and eliminating per-cell `Path` cloning/map lookups sped up JSON serialization and parsing across the workload suite:
+Removing the intermediate TSV round-trip (`DECISIONS.md` D-071) and eliminating per-cell `Path` cloning/map lookups sped up JSON serialization and parsing across the workload suite:
 
 | Stage | Input | Before (`1f38d01`) | After (`ab43b5e`) | Speedup |
 |---|---|---|---|---|
@@ -130,7 +130,7 @@ Peak heap during the stage, net of what existed before it, and the number of all
 | synthetic, about 1 GB, streamed (`2026-11-18` / `e9217d3`) | `StreamReader`, 64 KiB chunks | **0.87 MB** (`436,354 B` at `e9217d3`) | **0.0009** | 195 019 834 |
 
 - **Streaming memory is bounded by the line, not the file:** `0.87 MB` in the initial run and `436,354 B` after `e9217d3` removed eager generator metadata allocations.
-- **The model costs 2.5–7× its text.** The medium file is dense in short cells (each one a `Cell<T>` with its lexeme), the large file less so. That cost is the price of a typed, lossless model; streaming is the answer for files that do not fit.
+- **The model costs 2.2–6.7× its text.** The medium file is dense in short cells (each one a `Cell<T>` with its lexeme), the large file less so. That cost is the price of a typed, lossless model; streaming is the answer for files that do not fit.
 - **`parse_owned` allocates once per owned string.** Avoiding that would need an arena, which the zero-dependency, `no_std` core does not have.
 
 ## WASM demo bundle (2026-12-03)
