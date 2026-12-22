@@ -1,0 +1,35 @@
+TARGET = x86_64-pc-windows-gnu
+TARGET_DIR = ./rust/target
+LIBDIR = $(TARGET_DIR)/$(TARGET)/release
+STATLIB = $(LIBDIR)/libmztabm.a
+
+PKG_LIBS = -L"$(LIBDIR)" -lmztabm -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll
+
+.PHONY: all C_clean clean FORCE
+
+all: $(SHLIB)
+
+$(SHLIB): $(STATLIB)
+
+$(STATLIB): FORCE
+	rustc --version && cargo --version
+	set -eu; \
+	if [ -f ./rust/crates/mztab-m/Cargo.toml ]; then \
+		:; \
+	elif [ -f ../../../Cargo.toml ] && [ -f ../../../crates/mztab-m/Cargo.toml ]; then \
+		:; \
+	else \
+		printf '%s\n' "error: missing core mztab-m crates; install via devtools::install() / pkgbuild::build(), or run Rscript bootstrap.R in bindings/r/ before R CMD build." >&2; \
+		exit 1; \
+	fi; \
+	unset CC CFLAGS CXX CXXFLAGS CPPFLAGS LDFLAGS AR RANLIB; \
+	cargo build --target=$(TARGET) --lib --release --locked --manifest-path=./rust/Cargo.toml --target-dir "$(TARGET_DIR)"
+	if [ -n "$(STRIP_STATIC_LIB)" ]; then $(STRIP_STATIC_LIB) "$(STATLIB)"; fi
+
+FORCE:
+
+C_clean:
+	rm -Rf $(SHLIB) $(OBJECTS)
+
+clean:
+	rm -Rf $(SHLIB) $(OBJECTS) rust/target
