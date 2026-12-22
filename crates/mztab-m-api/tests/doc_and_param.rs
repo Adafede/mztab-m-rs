@@ -1,0 +1,533 @@
+//! Tests for `Vocabularies`, `parse_param`/`format_param`, and structured `parse_document`/`write_document`.
+
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_test::wasm_bindgen_test as test;
+
+use mztab_m_api::{
+    DocumentInput, Format, Settings, TableInput, Vocabularies, check_with, format_param,
+    parse_document, parse_param, write_document,
+};
+
+const MINI_OBO: &str = "format-version: 1.2\n\
+data-version: 4.1.195\n\
+ontology: ms\n\
+\n\
+[Term]\n\
+id: MS:1000133\n\
+name: collision-induced dissociation\n\
+synonym: \"CID\" EXACT []\n\
+\n\
+[Term]\n\
+id: MS:1000511\n\
+name: ms level\n\
+relationship: has_value_type xsd:int\n\
+\n\
+[Term]\n\
+id: MS:1000584\n\
+name: mzML format\n\
+\n\
+[Term]\n\
+id: MS:1000776\n\
+name: scan number only nativeID format\n\
+\n\
+[Term]\n\
+id: MS:1001844\n\
+name: MS1 feature area\n\
+\n\
+[Term]\n\
+id: MS:1002890\n\
+name: fragmentation score\n\
+\n\
+[Term]\n\
+id: MS:1002896\n\
+name: compound identification confidence level\n\
+";
+
+#[test]
+fn vocabularies_reuse_owned_ontology_and_check_synonyms() {
+    let vocab = Vocabularies::parse(&[MINI_OBO]);
+    assert_eq!(vocab.term_count(), 7);
+    assert!(!vocab.is_empty());
+
+    let doc = "\
+MTD\tmzTab-version\t2.1.0-M
+MTD\tmzTab-profile\tM+S
+MTD\tmzTab-ID\tEX-1
+MTD\tcv[1]-label\tMS
+MTD\tcv[1]-full_name\tPSI-MS
+MTD\tcv[1]-version\t4.1.195
+MTD\tcv[1]-uri\thttps://purl.obolibrary.org/obo/ms.obo
+MTD\tms_run[1]-location\tfile:///a.mzML
+MTD\tms_run[1]-format\t[MS, MS:1000584, mzML format, ]
+MTD\tms_run[1]-id_format\t[MS, MS:1000776, scan number only nativeID format, ]
+MTD\tms_run[1]-fragmentation_method[1]\t[MS, MS:1000133, CID, ]
+";
+    let findings = check_with(doc.as_bytes(), Format::Tsv, &vocab, &Settings::default());
+    assert!(
+        !findings.iter().any(|f| f.code == "MZT-X005"),
+        "exact synonym CID must be accepted by Vocabularies: {findings:?}"
+    );
+    let syn_findings = check_with(
+        doc.as_bytes(),
+        Format::Tsv,
+        &vocab,
+        &Settings::default().named_layer("syntax").expect("syntax"),
+    );
+    assert!(syn_findings.iter().all(|f| f.layer == "syntax"));
+    assert!(Vocabularies::parse(&[]).is_empty());
+}
+
+#[test]
+fn param_parse_and_format_roundtrip() {
+    let parts = parse_param("[MS, MS:1001477, SpectraST, 1.0]").expect("cv");
+    assert_eq!(parts.cv_label.as_deref(), Some("MS"));
+    assert_eq!(parts.accession.as_deref(), Some("MS:1001477"));
+    assert_eq!(parts.name, "SpectraST");
+    assert_eq!(parts.value.as_deref(), Some("1.0"));
+    assert_eq!(
+        format_param(Some("MS"), Some("MS:1001477"), "SpectraST", Some("1.0")).expect("fmt"),
+        "[MS, MS:1001477, SpectraST, 1.0]"
+    );
+    assert_eq!(
+        format_param(None, None, "a, b", Some("v")).expect("user"),
+        "[, , \"a, b\", v]"
+    );
+    assert!(format_param(Some("MS"), None, "bad", None).is_err());
+    assert!(format_param(None, Some("MS:1"), "bad", None).is_err());
+    assert!(format_param(Some("MS"), Some("MS:1"), "", None).is_err());
+    assert!(format_param(None, None, "", None).is_err());
+    assert!(parse_param("not a param").is_err());
+}
+
+const META: [(&str, &str); 22] = [
+    ("mzTab-version", "2.1.0-M"),
+    ("mzTab-profile", "M+S+F+E"),
+    ("mzTab-ID", "DOC-1"),
+    ("cv[1]-label", "MS"),
+    ("cv[1]-full_name", "PSI-MS"),
+    ("cv[1]-version", "4.1.195"),
+    ("cv[1]-uri", "https://purl.obolibrary.org/obo/ms.obo"),
+    ("ms_run[1]-location", "file:///a.mzML"),
+    ("sample[1]", "S1"),
+    ("assay[1]", "A1"),
+    ("assay[1]-sample_ref", "sample[1]"),
+    ("assay[1]-ms_run_ref", "ms_run[1]"),
+    ("study_variable_group[1]", "[, , g, ]"),
+    (
+        "study_variable_group[1]-type",
+        "[MS, MS:1002896, compound identification confidence level, ]",
+    ),
+    ("study_variable_group[1]-datatype", "xsd:string"),
+    (
+        "study_variable_group[1]-study_variable_refs",
+        "study_variable[1]",
+    ),
+    ("study_variable[1]", "G1"),
+    ("study_variable[1]-assay_refs", "assay[1]"),
+    (
+        "small_molecule-quantification_unit",
+        "[MS, MS:1001844, MS1 feature area, ]",
+    ),
+    (
+        "small_molecule_feature-quantification_unit",
+        "[MS, MS:1001844, MS1 feature area, ]",
+    ),
+    (
+        "small_molecule-identification_reliability",
+        "[MS, MS:1002896, compound identification confidence level, ]",
+    ),
+    (
+        "id_confidence_measure[1]",
+        "[MS, MS:1002890, fragmentation score, ]",
+    ),
+];
+
+fn sample_input<'a>() -> DocumentInput<'a> {
+    let sml = TableInput {
+        columns: vec![
+            ("SML_ID", vec![Some("1")]),
+            ("SMF_ID_REFS", vec![Some("1")]),
+            ("database_identifier", vec![Some("cmpd:1")]),
+            ("chemical_formula", vec![Some("C6H12O6")]),
+            ("smiles", vec![None]),
+            ("inchi", vec![None]),
+            ("chemical_name", vec![Some("Glucose")]),
+            ("uri", vec![None]),
+            ("theoretical_neutral_mass", vec![Some("180.0634")]),
+            ("adduct_ions", vec![Some("[M+H]1+")]),
+            ("reliability", vec![None]),
+            (
+                "best_id_confidence_measure",
+                vec![Some("[MS, MS:1002890, fragmentation score, ]")],
+            ),
+            ("best_id_confidence_value", vec![Some("0.9")]),
+            ("abundance_assay[1]", vec![Some("100.5")]),
+            ("abundance_study_variable[1]", vec![Some("100.5")]),
+            ("abundance_variation_study_variable[1]", vec![None]),
+            ("opt_global_note", vec![Some("ok")]),
+        ],
+    };
+    let smf = TableInput {
+        columns: vec![
+            ("SMF_ID", vec![Some("1")]),
+            ("SME_ID_REFS", vec![Some("1")]),
+            ("SME_ID_REF_ambiguity_code", vec![None]),
+            ("adduct_ion", vec![Some("[M+H]1+")]),
+            ("isotopomer", vec![None]),
+            ("exp_mass_to_charge", vec![Some("181.0707")]),
+            ("charge", vec![Some("1")]),
+            ("retention_time_in_seconds", vec![Some("120.0")]),
+            ("retention_time_in_seconds_start", vec![Some("115.0")]),
+            ("retention_time_in_seconds_end", vec![Some("125.0")]),
+            ("abundance_assay[1]", vec![Some("100.5")]),
+            ("opt_assay[1]_flag", vec![Some("1")]),
+            ("opt_ms_run[1]_r", vec![Some("a")]),
+            ("opt_study_variable[1]_s", vec![Some("b")]),
+        ],
+    };
+    let sme = TableInput {
+        columns: vec![
+            ("SME_ID", vec![Some("1")]),
+            ("evidence_input_id", vec![Some("1")]),
+            ("database_identifier", vec![Some("cmpd:1")]),
+            ("chemical_formula", vec![Some("C6H12O6")]),
+            ("smiles", vec![None]),
+            ("inchi", vec![None]),
+            ("chemical_name", vec![Some("Glucose")]),
+            ("uri", vec![None]),
+            ("derivatized_form", vec![None]),
+            ("adduct_ion", vec![Some("[M+H]1+")]),
+            ("exp_mass_to_charge", vec![Some("181.0707")]),
+            ("charge", vec![Some("1")]),
+            ("theoretical_mass_to_charge", vec![Some("181.0707")]),
+            ("spectra_ref", vec![Some("ms_run[1]:scan=1")]),
+            ("identification_method", vec![Some("[, , demo, ]")]),
+            ("ms_level", vec![Some("[MS, MS:1000511, ms level, 2]")]),
+            ("id_confidence_measure[1]", vec![Some("0.9")]),
+            ("rank", vec![Some("1")]),
+        ],
+    };
+    DocumentInput {
+        metadata: &META,
+        sml: Some(sml),
+        smf: Some(smf),
+        sme: Some(sme),
+        comments: &["header comment"],
+        trailing_comments: &["trailer comment"],
+    }
+}
+
+#[test]
+fn document_write_stream_parse_json_and_base_merge() {
+    let input = sample_input();
+    let tsv = write_document(&input, Format::Tsv, None).expect("tsv");
+    assert!(tsv.contains("COM\theader comment\n"));
+    assert!(tsv.contains("COM\ttrailer comment\n"));
+
+    let parsed = parse_document(tsv.as_bytes(), Format::Tsv);
+    assert_eq!(parsed.comments, vec!["header comment", "trailer comment"]);
+    assert_eq!(parsed.sml.as_ref().map(|t| t.nrows), Some(1));
+    assert_eq!(parsed.smf.as_ref().map(|t| t.nrows), Some(1));
+    assert_eq!(parsed.sme.as_ref().map(|t| t.nrows), Some(1));
+
+    let js = write_document(&input, Format::Json, None).expect("json");
+    assert!(js.starts_with('{'));
+
+    // Base merge preserves base lines and updates title
+    let merge_in = DocumentInput {
+        metadata: &[("title", "Updated Title"), ("custom-x", "1")],
+        comments: &["merged"],
+        ..DocumentInput::default()
+    };
+    let merged = write_document(&merge_in, Format::Tsv, Some(tsv.as_bytes())).expect("merge");
+    assert!(merged.contains("MTD\ttitle\tUpdated Title\n"));
+    assert!(merged.contains("MTD\tcustom-x\t1\n"));
+    assert!(merged.contains("COM\tmerged\n"));
+
+    // Validation error cases
+    let bad_len = DocumentInput {
+        sml: Some(TableInput {
+            columns: vec![
+                ("SML_ID", vec![Some("1")]),
+                ("chemical_name", vec![Some("a"), Some("b")]),
+            ],
+        }),
+        ..DocumentInput::default()
+    };
+    assert!(write_document(&bad_len, Format::Tsv, None).is_err());
+
+    let bad_mtd = DocumentInput {
+        metadata: &[("title", "bad\tvalue")],
+        ..DocumentInput::default()
+    };
+    let err = write_document(&bad_mtd, Format::Tsv, None).expect_err("bad mtd");
+    assert!(err.to_string().contains("invalid document input"));
+    let p_err = parse_param("bad").expect_err("bad param");
+    assert!(p_err.to_string().contains("invalid parameter"));
+}
+
+struct FailSink;
+impl core::fmt::Write for FailSink {
+    fn write_str(&mut self, _s: &str) -> core::fmt::Result {
+        Err(core::fmt::Error)
+    }
+}
+
+struct CapSink(usize);
+impl core::fmt::Write for CapSink {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        if s.len() > self.0 {
+            return Err(core::fmt::Error);
+        }
+        self.0 -= s.len();
+        Ok(())
+    }
+}
+
+#[test]
+fn document_covers_invalid_unknown_lists_and_merge_paths() {
+    let raw = "\
+MTD\tmzTab-version\t2.1.0-M
+MTD\tmzTab-profile\tM+S+F+E
+MTD\tmzTab-ID\tCOV-1
+MTD\tcustom-unk\tval1
+MTD\tcolunit-small_molecule\ttheoretical_neutral_mass=[UO, UO:0000221, dalton, ]
+MTD\tpublication[1]\tpubmed:123|doi:10.1/x
+MTD\tsample_processing[1]\t[MS, MS:1, \"a, b\", ]|[MS, MS:2, c, ]
+MTD\tinstrument[1]-name\t[MS, MS:1000031, instrument model, ]
+MTD\tms_run[1]-location\tfile:///x.mzML
+MTD\tms_run[1]-instrument_ref\tinstrument[1]
+MTD\tassay[1]-sample_ref\tsample[1]
+MTD\tassay[1]-ms_run_ref\tms_run[1]
+MTD\tassay[1]-protocol_refs\tprotocol[1]
+MTD\tstudy_variable_group[1]-datatype\txsd:string
+MTD\tstudy_variable_group[1]-study_variable_refs\tstudy_variable[1]
+MTD\tstudy_variable[1]-assay_refs\tassay[1]
+MTD\ttitle\tnull
+MTD\tcustom-empty\t
+COM\tcomment-1
+COM
+
+SMH\tSML_ID\tchemical_name\tSMF_ID_REFS\tbest_id_confidence_value\topt_global_k\tunknown_sml_col
+SML\tbad_id\t\tnull|bad\tnot_a_num\tbad_opt\tu1
+SML\t2\tnull\tnull\t0.5\tok\tu2
+SML\t3\ta|null| \t1|2\t0.5\tok\tu3
+
+SFH\tSMF_ID\tunknown_smf_col
+SMF\tbad_id\tu2
+
+SEH\tSME_ID\topt_global_e\tunknown_sme_col
+SME\tbad_id\tok\tu3
+";
+    let parsed = parse_document(raw.as_bytes(), Format::Tsv);
+    assert!(parsed.metadata.iter().any(|(k, _)| k == "custom-unk"));
+    assert!(parsed.sml.is_some() && parsed.smf.is_some() && parsed.sme.is_some());
+
+    // Empty table input (0 columns) + unknown columns + bracketed param list + fmt error
+    let empty_in = DocumentInput {
+        sml: Some(TableInput { columns: vec![] }),
+        smf: Some(TableInput {
+            columns: vec![
+                ("SMF_ID", vec![Some("1")]),
+                ("unknown_col", vec![Some("x")]),
+                ("opt_bad_target", vec![Some("y")]),
+                ("opt_unknown[1]_z", vec![Some("z")]),
+            ],
+        }),
+        sme: Some(TableInput {
+            columns: vec![
+                ("SME_ID", vec![Some("1")]),
+                ("unknown_col", vec![Some("x")]),
+            ],
+        }),
+        comments: &["c"],
+        trailing_comments: &["t"],
+        ..DocumentInput::default()
+    };
+    let out = write_document(&empty_in, Format::Tsv, None).expect("write");
+    assert!(out.contains("SMH\n"));
+    let mut bad_sink = FailSink;
+    assert!(mztab_m_api::write_document_to(&empty_in, Format::Json, None, &mut bad_sink).is_err());
+
+    // Merge onto base replacing tables & updating repeatable colunit + unknown metadata
+    let merge_in = DocumentInput {
+        metadata: &[
+            ("mzTab-ID", "COV-2"),
+            ("custom-unk", "val2"),
+            (
+                "colunit-small_molecule",
+                "theoretical_neutral_mass=[UO, UO:0000221, dalton, ]",
+            ),
+        ],
+        sml: Some(TableInput {
+            columns: vec![
+                ("SML_ID", vec![Some("1")]),
+                ("chemical_name", vec![Some("A|B")]),
+                ("unknown_col", vec![Some("u")]),
+            ],
+        }),
+        smf: Some(TableInput {
+            columns: vec![("SMF_ID", vec![Some("1")])],
+        }),
+        sme: Some(TableInput {
+            columns: vec![("SME_ID", vec![Some("1")])],
+        }),
+        comments: &["added"],
+        ..DocumentInput::default()
+    };
+    let merged = write_document(&merge_in, Format::Tsv, Some(raw.as_bytes())).expect("merge");
+    assert!(merged.contains("MTD\tmzTab-ID\tCOV-2\n"));
+    assert!(merged.contains("COM\tadded\n"));
+}
+
+#[test]
+fn document_covers_invalid_cells_single_sections_and_sink_errors() {
+    let invalid_raw = "\
+MTD\tmzTab-version\t2.1.0-M
+MTD\tmzTab-profile\tM+S+F+E
+MTD\tmzTab-ID\tINV-1
+SMH\tSML_ID\tSMF_ID_REFS\tchemical_name\tdatabase_identifier\tbest_id_confidence_value
+SML\tnot_int\t\ta|a\u{0001}b\ta\u{0001}b\tnot_num
+SML\t1\t1\tbad\t\tbad
+SEH\tSME_ID\tchemical_name
+SME\t1\t
+";
+    let parsed_inv = parse_document(invalid_raw.as_bytes(), Format::Tsv);
+    assert_eq!(parsed_inv.sml.as_ref().map(|t| t.nrows), Some(2));
+    assert_eq!(parsed_inv.sme.as_ref().map(|t| t.nrows), Some(1));
+    let inv_in = DocumentInput {
+        metadata: &[("mzTab-version", "2.1.0-M"), ("mzTab-ID", "INV-2")],
+        sml: Some(TableInput {
+            columns: vec![
+                ("SML_ID", vec![Some("null"), Some("bad")]),
+                ("SMF_ID_REFS", vec![Some("null"), Some("bad")]),
+                ("smiles", vec![Some("CCO"), Some("CC")]),
+                (
+                    "inchi",
+                    vec![Some("InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3"), None],
+                ),
+                ("chemical_name", vec![Some("null"), None]),
+                ("uri", vec![Some("https://example.org/1"), None]),
+                ("best_id_confidence_value", vec![Some("null"), Some("nope")]),
+                ("abundance_assay[01]", vec![Some("1.0"), None]),
+            ],
+        }),
+        smf: Some(TableInput {
+            columns: vec![
+                ("SMF_ID", vec![Some("01"), Some("bad")]),
+                ("SME_ID_REFS", vec![Some("null"), Some("bad")]),
+                ("SME_ID_REF_ambiguity_code", vec![Some("1"), Some("9")]),
+                ("opt_assay_x", vec![Some("a"), None]),
+                ("opt_assay[1", vec![Some("b"), None]),
+                ("opt_assay[0]_x", vec![Some("c"), None]),
+                ("opt_study_variable[0]_x", vec![Some("d"), None]),
+                ("opt_ms_run[0]_x", vec![Some("e"), None]),
+                ("opt_global_bad name!", vec![Some("f"), None]),
+            ],
+        }),
+        sme: Some(TableInput {
+            columns: vec![
+                ("SME_ID", vec![Some("1"), Some("bad")]),
+                ("opt_global_note", vec![Some("x"), None]),
+                ("opt_global_null", vec![Some("null"), None]),
+            ],
+        }),
+        comments: &["c"],
+        trailing_comments: &["t"],
+    };
+    let out_inv = write_document(&inv_in, Format::Tsv, None).expect("inv write");
+    assert!(out_inv.contains("opt_global_note"));
+    for cap in (0..out_inv.len()).step_by(5) {
+        let mut s = CapSink(cap);
+        assert!(mztab_m_api::write_document_to(&inv_in, Format::Tsv, None, &mut s).is_err());
+    }
+    let mut s_last = CapSink(out_inv.len().saturating_sub(1));
+    assert!(mztab_m_api::write_document_to(&inv_in, Format::Tsv, None, &mut s_last).is_err());
+    let merged_inv = write_document(&inv_in, Format::Tsv, Some(invalid_raw.as_bytes())).expect("m");
+    assert!(merged_inv.contains("MTD\tmzTab-ID\tINV-2\n"));
+}
+
+#[test]
+fn document_covers_section_only_and_error_paths() {
+    let summary_only = DocumentInput {
+        sml: Some(TableInput {
+            columns: vec![("SML_ID", vec![Some("1")])],
+        }),
+        ..DocumentInput::default()
+    };
+    assert!(write_document(&summary_only, Format::Tsv, None).is_ok());
+    let feature_only = DocumentInput {
+        smf: Some(TableInput {
+            columns: vec![("SMF_ID", vec![Some("1")])],
+        }),
+        ..DocumentInput::default()
+    };
+    assert!(write_document(&feature_only, Format::Tsv, None).is_ok());
+    let evidence_only = DocumentInput {
+        sme: Some(TableInput {
+            columns: vec![("SME_ID", vec![Some("1")])],
+        }),
+        ..DocumentInput::default()
+    };
+    assert!(write_document(&evidence_only, Format::Tsv, None).is_ok());
+    assert_eq!(
+        write_document(&DocumentInput::default(), Format::Tsv, None).expect("empty"),
+        ""
+    );
+    let trail_only = DocumentInput {
+        trailing_comments: &["only-trailer"],
+        ..DocumentInput::default()
+    };
+    assert_eq!(
+        write_document(&trail_only, Format::Tsv, None).expect("trail"),
+        "COM\tonly-trailer\n"
+    );
+    let valid_min = DocumentInput {
+        metadata: &META,
+        ..DocumentInput::default()
+    };
+    let mut json_fail = FailSink;
+    assert!(
+        mztab_m_api::write_document_to(&valid_min, Format::Json, None, &mut json_fail).is_err()
+    );
+    let bad_feature_len = DocumentInput {
+        smf: Some(TableInput {
+            columns: vec![
+                ("SMF_ID", vec![Some("1")]),
+                ("charge", vec![Some("1"), Some("2")]),
+            ],
+        }),
+        ..DocumentInput::default()
+    };
+    let bad_evidence_len = DocumentInput {
+        sme: Some(TableInput {
+            columns: vec![
+                ("SME_ID", vec![Some("1")]),
+                ("rank", vec![Some("1"), Some("2")]),
+            ],
+        }),
+        ..DocumentInput::default()
+    };
+    let bad_summary_len = DocumentInput {
+        sml: Some(TableInput {
+            columns: vec![
+                ("SML_ID", vec![Some("1")]),
+                ("chemical_name", vec![Some("a"), Some("b")]),
+            ],
+        }),
+        ..DocumentInput::default()
+    };
+    assert!(write_document(&bad_feature_len, Format::Tsv, None).is_err());
+    assert!(write_document(&bad_evidence_len, Format::Tsv, None).is_err());
+    assert!(write_document(&bad_feature_len, Format::Json, None).is_err());
+    assert!(write_document(&bad_evidence_len, Format::Json, None).is_err());
+    assert!(write_document(&bad_summary_len, Format::Json, None).is_err());
+    let bad_mtd_json = DocumentInput {
+        metadata: &[("title", "bad\tval")],
+        ..DocumentInput::default()
+    };
+    assert!(write_document(&bad_mtd_json, Format::Json, None).is_err());
+    assert!(write_document(&bad_mtd_json, Format::Tsv, Some(b"MTD\ttitle\ta\n")).is_err());
+    let mut bad_tsv = FailSink;
+    assert!(mztab_m_api::write_document_to(&valid_min, Format::Tsv, None, &mut bad_tsv).is_err());
+}

@@ -90,6 +90,10 @@ pub enum Error {
     Setting(String),
     /// The model cannot be written in the requested format.
     Write(WriteError),
+    /// Invalid parameter syntax or fields.
+    Param(String),
+    /// Invalid structured document input.
+    Input(String),
 }
 
 impl fmt::Display for Error {
@@ -101,6 +105,8 @@ impl fmt::Display for Error {
             Self::Code(s) => write!(f, "unknown code `{s}`"),
             Self::Setting(s) => write!(f, "expected CODE=LEVEL, not `{s}`"),
             Self::Write(e) => write!(f, "cannot write the file: {e}"),
+            Self::Param(s) => write!(f, "invalid parameter: {s}"),
+            Self::Input(s) => write!(f, "invalid document input: {s}"),
         }
     }
 }

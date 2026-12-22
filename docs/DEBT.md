@@ -35,6 +35,8 @@ markers. `bindings/r/src/rust/deny.toml` mirrors `deny.toml` with two documented
 | `crates/mztab-m-wasm/src/lib.rs` `Vocabularies::validate` | `clippy::needless_pass_by_value` | wasm-bindgen passes `Option<String>` by value | Stays while wasm-bindgen requires it |
 | `bindings/r/src/rust/src/lib.rs` (crate) | `clippy::needless_pass_by_value`, `clippy::used_underscore_binding` | `#[extendr]` passes R vectors by value and names bindings with underscores | Stays while extendr requires it |
 | `bindings/r/src/rust/src/lib.rs` `count_robj` | `clippy::cast_precision_loss` | guarded to <= 2^53, where R double represents integer counts exactly | Stays while extendr lacks u64 scalar conversion |
+| `bindings/r/src/rust/src/lib.rs` `mztabm_write`, `mztabm_write_file` | `clippy::too_many_arguments` | extendr FFI mirrors DocumentInput | Stays while extendr exposes flat positional arguments |
+| `bindings/python/src/lib.rs` `write`, `write_file` | `clippy::too_many_arguments` | Python keyword API mirrors DocumentInput | Stays while the Python API exposes flat keyword arguments |
 | `benches/benches/heap.rs` (crate) | `clippy::print_stdout` | the bench prints its report table | Bench output; stays |
 | `benches/benches/heap.rs` (missing corpus) | `clippy::expect_used` | benchmark setup: missing corpus file means submodule is uninitialized | Stays |
 | `benches/benches/heap.rs` `measure_json_and_stream` | `clippy::expect_used` | every benchmark fixture is a valid JSON-writable document | Stays |

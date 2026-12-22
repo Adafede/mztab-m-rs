@@ -1,0 +1,93 @@
+test_that("param parse and format roundtrip", {
+  s <- format_param("SpectraST", cv_label = "MS", accession = "MS:1001477", value = "1.0")
+  expect_identical(s, "[MS, MS:1001477, SpectraST, 1.0]")
+  p <- parse_param(s)
+  expect_identical(p$cv_label, "MS")
+  expect_identical(p$accession, "MS:1001477")
+  expect_identical(p$name, "SpectraST")
+  expect_identical(p$value, "1.0")
+  expect_identical(format_param("a, b", value = "x"), '[, , "a, b", x]')
+  expect_error(format_param("bad", cv_label = "MS"))
+  expect_error(parse_param("not-a-param"))
+})
+
+test_that("vocabularies handle reuses parsed OBO", {
+  obo <- paste(
+    "format-version: 1.2",
+    "ontology: ms",
+    "[Term]",
+    "id: MS:1000133",
+    "name: collision-induced dissociation",
+    'synonym: "CID" EXACT []',
+    sep = "\n"
+  )
+  vh <- vocabularies(obo)
+  doc <- paste(
+    "MTD\tmzTab-version\t2.1.0-M",
+    "MTD\tmzTab-profile\tM+S",
+    "MTD\tmzTab-ID\tR1",
+    "MTD\tcv[1]-label\tMS",
+    "MTD\tcv[1]-full_name\tPSI-MS",
+    "MTD\tcv[1]-version\tunknown",
+    "MTD\tcv[1]-uri\thttps://purl.obolibrary.org/obo/ms.obo",
+    "MTD\tms_run[1]-fragmentation_method[1]\t[MS, MS:1000133, CID, ]",
+    sep = "\n"
+  )
+  f <- validate(doc, vocabularies = vh)
+  expect_false("MZT-X005" %in% f$code)
+})
+
+test_that("write_mztab, read_mztab, file helpers, and base merge work", {
+  meta <- data.frame(
+    key = c("mzTab-version", "mzTab-profile", "mzTab-ID"),
+    value = c("2.1.0-M", "M+S+F", "R-1"),
+    stringsAsFactors = FALSE
+  )
+  sml <- data.frame(
+    SML_ID = c("1", "2"),
+    chemical_name = c("Glucose", NA_character_),
+    theoretical_neutral_mass = c("180.0634", "200.5"),
+    stringsAsFactors = FALSE
+  )
+  tsv <- write_mztab(meta, sml = sml, comments = "hdr", trailing_comments = "trl")
+  expect_true(grepl("COM\thdr\n", tsv, fixed = TRUE))
+  expect_true(grepl("COM\ttrl\n", tsv, fixed = TRUE))
+
+  parsed <- read_mztab(tsv)
+  expect_identical(parsed$comments, c("hdr", "trl"))
+  expect_identical(parsed$sml$chemical_name, c("Glucose", NA_character_))
+
+  tmp <- tempfile(fileext = ".mztab")
+  on.exit(unlink(tmp), add = TRUE)
+  expect_true(write_mztab_file(tmp, meta, sml = sml, comments = "file"))
+  rt <- read_mztab_file(tmp)
+  expect_identical(rt$comments, "file")
+  expect_identical(rt$sml$SML_ID, c("1", "2"))
+
+  merged <- write_mztab(c(title = "Updated"), base = tsv)
+  expect_true(grepl("MTD\ttitle\tUpdated\n", merged, fixed = TRUE))
+})
+
+test_that("validate = FALSE fast path and typed double/integer columns work", {
+  meta <- data.frame(
+    key = c("mzTab-version", "mzTab-profile", "mzTab-ID"),
+    value = c("2.1.0-M", "M+S", "FAST-R"),
+    stringsAsFactors = FALSE
+  )
+  sml <- data.frame(
+    SML_ID = c(1L, 2L, NA_integer_),
+    exp_mass_to_charge = c(100.5, NA_real_, 0.0),
+    chemical_name = c("A", NA_character_, "C"),
+    stringsAsFactors = FALSE
+  )
+  tsv <- write_mztab(meta, sml = sml, comments = "hdr")
+  expect_true(grepl("SML\t1\t100.5\tA\n", tsv, fixed = TRUE))
+  expect_true(grepl("SML\t2\tnull\tnull\n", tsv, fixed = TRUE))
+  expect_true(grepl("SML\tnull\t0\tC\n", tsv, fixed = TRUE))
+
+  fast <- read_mztab(tsv, validate = FALSE)
+  expect_identical(nrow(fast$findings), 0L)
+  expect_identical(fast$comments, "hdr")
+  expect_identical(fast$sml$SML_ID, c("1", "2", NA_character_))
+  expect_identical(fast$sml$exp_mass_to_charge, c("100.5", NA_character_, "0"))
+})

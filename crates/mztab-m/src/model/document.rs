@@ -53,6 +53,19 @@ impl MzTab<'_> {
         Profile::from_tables(self.sml.is_some(), self.smf.is_some(), self.sme.is_some())
     }
 
+    /// The `COM` comment lines stored in [`Self::layout`], in order.
+    ///
+    /// Each yielded slice is the full line as stored (starting with `COM`).
+    pub fn comments(&self) -> impl Iterator<Item = &str> {
+        self.layout
+            .lines
+            .iter()
+            .filter_map(|line| match &line.content {
+                LineContent::Extra(ExtraLine::Comment(raw)) => Some(raw.as_str()),
+                _ => None,
+            })
+    }
+
     /// Drops what the reader kept but could not place: unknown metadata
     /// lines, unknown (or repeated) columns with their cells, cells beyond a
     /// row's header, and unrecognized layout lines.
@@ -149,6 +162,19 @@ mod tests {
         assert_eq!(
             crate::to_string(&parsed.mztab).as_deref(),
             Ok("MTD\tmzTab-version\t2.1.0-M\n")
+        );
+    }
+
+    #[test]
+    fn comments_and_push_comment() {
+        let mut parsed = crate::parse("COM\tfirst\nMTD\tmzTab-version\t2.1.0-M\nCOM\n");
+        parsed.mztab.layout.push_comment("added");
+        parsed.mztab.layout.push_comment("");
+        parsed.mztab.layout.push_comment("COM\tverbatim");
+        let list: Vec<&str> = parsed.mztab.comments().collect();
+        assert_eq!(
+            list,
+            alloc::vec!["COM\tfirst", "COM", "COM\tadded", "COM", "COM\tverbatim"]
         );
     }
 }

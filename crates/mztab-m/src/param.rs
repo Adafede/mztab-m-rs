@@ -22,7 +22,7 @@ pub(crate) mod text;
 use core::fmt;
 
 use parse::ParamError;
-use text::{Accession, ParamText};
+use text::{Accession, ParamText, ParamTextError};
 
 /// A parameter: either a CV term or a user-defined name/value pair.
 ///
@@ -86,6 +86,39 @@ pub enum Param<'a> {
 }
 
 impl<'a> Param<'a> {
+    /// Constructs a controlled-vocabulary parameter after validating each field.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParamTextError`] if any field is empty or contains a quote,
+    /// tab, or line break.
+    pub fn cv(
+        label: &'a str,
+        accession: &'a str,
+        name: &'a str,
+        value: Option<&'a str>,
+    ) -> Result<Self, ParamTextError> {
+        Ok(Self::Cv {
+            label: ParamText::new(label)?,
+            accession: Accession::new(ParamText::new(accession)?),
+            name: ParamText::new(name)?,
+            value: value.map(ParamText::new).transpose()?,
+        })
+    }
+
+    /// Constructs a user parameter after validating its name and optional value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParamTextError`] if `name` or `value` is empty or contains a
+    /// quote, tab, or line break.
+    pub fn user(name: &'a str, value: Option<&'a str>) -> Result<Self, ParamTextError> {
+        Ok(Self::User {
+            name: ParamText::new(name)?,
+            value: value.map(ParamText::new).transpose()?,
+        })
+    }
+
     /// Parses one parameter, borrowing from `input`.
     ///
     /// # Errors
@@ -221,5 +254,15 @@ mod tests {
             Ok("[, , a\u{a0}b, ]".into()),
             "nbsp is text"
         );
+    }
+
+    #[test]
+    fn builders_cv_and_user() {
+        let cv = Param::cv("MS", "MS:1001477", "SpectraST", Some("1.0")).expect("valid cv");
+        assert_eq!(cv.to_string(), "[MS, MS:1001477, SpectraST, 1.0]");
+        let user = Param::user("score", None).expect("valid user");
+        assert_eq!(user.to_string(), "[, , score, ]");
+        assert!(Param::cv("", "MS:1", "n", None).is_err());
+        assert!(Param::user("bad\"name", None).is_err());
     }
 }

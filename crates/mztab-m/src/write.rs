@@ -30,6 +30,9 @@ pub(crate) mod line;
 pub(crate) mod pending;
 pub(crate) mod render;
 pub(crate) mod sink;
+pub(crate) mod stream;
+
+pub use stream::{TableWriter, TsvWriter};
 
 use alloc::string::String;
 use core::fmt;

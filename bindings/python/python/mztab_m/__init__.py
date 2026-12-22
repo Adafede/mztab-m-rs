@@ -19,9 +19,15 @@ from ._native import (
     canonical,
     codes,
     convert,
+    format_param,
     inspect,
+    parse,
+    parse_param,
+    read_file,
     validate,
     vocabulary_size,
+    write,
+    write_file,
 )
 
 
@@ -81,7 +87,13 @@ __all__ = [
     "canonical",
     "codes",
     "convert",
+    "format_param",
     "inspect",
+    "parse",
+    "parse_param",
+    "read_file",
     "validate",
     "vocabulary_size",
+    "write",
+    "write_file",
 ]

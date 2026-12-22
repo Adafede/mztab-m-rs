@@ -34,3 +34,7 @@ unsafe_code = "warn"
 
 # Built by R, outside the Rust workspace: it needs R's headers (D-076).
 [workspace]
+
+[profile.release]
+lto = true
+codegen-units = 1

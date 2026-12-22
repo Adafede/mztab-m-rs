@@ -51,6 +51,10 @@ impl<'a> Raw<'a> {
         &self.0
     }
 
+    pub(crate) const fn from_cow(cow: Cow<'a, str>) -> Self {
+        Self(cow)
+    }
+
     pub(crate) fn into_cow(self) -> Cow<'a, str> {
         self.0
     }

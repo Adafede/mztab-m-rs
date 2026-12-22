@@ -91,3 +91,26 @@ pub struct SourceLayout<'a> {
     /// Every source line, in order.
     pub lines: Vec<SourceLine<'a>>,
 }
+
+impl<'a> SourceLayout<'a> {
+    /// Appends a `COM` comment line to the layout.
+    ///
+    /// A body that is empty is stored as `"COM"`; otherwise `"COM\t<body>"` is
+    /// stored. If `line` already starts with `"COM\t"` or equals `"COM"`, it
+    /// is kept verbatim.
+    pub fn push_comment(&mut self, line: impl Into<alloc::borrow::Cow<'a, str>>) {
+        let raw = line.into();
+        let text = if raw == "COM" || raw.starts_with("COM\t") {
+            raw
+        } else if raw.is_empty() {
+            alloc::borrow::Cow::Borrowed("COM")
+        } else {
+            alloc::borrow::Cow::Owned(alloc::format!("COM\t{raw}"))
+        };
+        self.lines.push(SourceLine {
+            content: LineContent::Extra(ExtraLine::Comment(Raw::from_cow(text))),
+            ending: LineEnding::Lf,
+            verbatim: None,
+        });
+    }
+}

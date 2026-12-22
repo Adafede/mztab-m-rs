@@ -67,5 +67,64 @@ def validate(
 def convert(text: Text, to: str, *, lossy: bool = False, format: Optional[str] = None) -> str: ...
 def canonical(text: Text, *, format: Optional[str] = None) -> str: ...
 def inspect(text: Text, *, format: Optional[str] = None) -> InspectResult: ...
+class ParamParts(TypedDict):
+    cv_label: Optional[str]
+    accession: Optional[str]
+    name: str
+    value: Optional[str]
+
+class ParsedDocument(TypedDict):
+    metadata: list[tuple[str, str]]
+    sml: Optional[Union[dict[str, list[Optional[str]]], list[dict[str, Optional[str]]]]]
+    smf: Optional[Union[dict[str, list[Optional[str]]], list[dict[str, Optional[str]]]]]
+    sme: Optional[Union[dict[str, list[Optional[str]]], list[dict[str, Optional[str]]]]]
+    comments: list[str]
+    findings: list[Finding]
+
+def parse(
+    text: Text,
+    *,
+    format: Optional[str] = None,
+    validate: bool = True,
+    orient: str = "columns",
+) -> ParsedDocument: ...
+def read_file(
+    path: str,
+    *,
+    format: Optional[str] = None,
+    validate: bool = True,
+    orient: str = "columns",
+) -> ParsedDocument: ...
+def write(
+    metadata: Sequence[tuple[str, str]],
+    *,
+    sml: Optional[Mapping[str, Sequence[object]]] = None,
+    smf: Optional[Mapping[str, Sequence[object]]] = None,
+    sme: Optional[Mapping[str, Sequence[object]]] = None,
+    comments: Optional[Sequence[str]] = None,
+    trailing_comments: Optional[Sequence[str]] = None,
+    format: str = "tsv",
+    base: Optional[Text] = None,
+) -> str: ...
+def write_file(
+    path: str,
+    metadata: Sequence[tuple[str, str]],
+    *,
+    sml: Optional[Mapping[str, Sequence[object]]] = None,
+    smf: Optional[Mapping[str, Sequence[object]]] = None,
+    sme: Optional[Mapping[str, Sequence[object]]] = None,
+    comments: Optional[Sequence[str]] = None,
+    trailing_comments: Optional[Sequence[str]] = None,
+    format: str = "tsv",
+    base: Optional[Text] = None,
+) -> None: ...
+def parse_param(text: str) -> ParamParts: ...
+def format_param(
+    name: str,
+    *,
+    cv_label: Optional[str] = None,
+    accession: Optional[str] = None,
+    value: Optional[str] = None,
+) -> str: ...
 def codes() -> list[CodeInfo]: ...
 def vocabulary_size(text: str) -> int: ...

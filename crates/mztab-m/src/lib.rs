@@ -80,7 +80,7 @@ pub use vocab::profile::{Profile, ProhibitedProfile};
 pub use vocab::section::Section;
 pub use vocab::version::{RuleSet, Version, VersionError};
 pub use write::error::WriteError;
-pub use write::{to_canonical_string, to_string, write};
+pub use write::{TableWriter, TsvWriter, to_canonical_string, to_string, write};
 
 /// The mzTab-M specification commit this crate implements.
 ///
