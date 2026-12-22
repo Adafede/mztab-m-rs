@@ -1,4 +1,13 @@
+ifneq ($(CARGO_BUILD_TARGET),)
+TARGET = $(CARGO_BUILD_TARGET)
+else
+R_PLATFORM := $(shell "$(R_HOME)/bin$(R_ARCH_BIN)/Rscript.exe" -e "cat(R.version[['platform']])")
+ifneq ($(findstring aarch,$(R_PLATFORM)),)
+TARGET = aarch64-pc-windows-gnullvm
+else
 TARGET = x86_64-pc-windows-gnu
+endif
+endif
 TARGET_DIR = ./rust/target
 LIBDIR = $(TARGET_DIR)/$(TARGET)/release
 STATLIB = $(LIBDIR)/libmztabm.a

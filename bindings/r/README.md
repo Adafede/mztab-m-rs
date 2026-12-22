@@ -1,8 +1,9 @@
 # mztabm (R)
 
 **Status: prototype.** Installs from source and passes tests on macOS (`arm64`)
-and Linux (`x86_64`) in CI. Windows builds target `x86_64-pc-windows-gnu` via
-`src/Makevars.win`. The package is not on CRAN yet.
+and Linux (`x86_64`) in CI. Windows builds target `x86_64-pc-windows-gnu` and
+`aarch64-pc-windows-gnullvm` via `src/Makevars.win`. The package is not on CRAN
+yet.
 
 [extendr](https://extendr.rs/) bindings over `mztab-m-api`: read, validate,
 convert, and inspect TSV or JSCH JSON mzTab-M files from R with the same rules
