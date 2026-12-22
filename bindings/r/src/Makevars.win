@@ -33,7 +33,7 @@ $(STATLIB): FORCE
 	fi; \
 	unset CC CFLAGS CXX CXXFLAGS CPPFLAGS LDFLAGS AR RANLIB; \
 	cargo build --target=$(TARGET) --lib --release --locked --manifest-path=./rust/Cargo.toml --target-dir "$(TARGET_DIR)"
-	if [ -n "$(STRIP_STATIC_LIB)" ]; then $(STRIP_STATIC_LIB) "$(STATLIB)"; fi
+	if [ "$(TARGET)" != "aarch64-pc-windows-gnullvm" ] && [ -n "$(STRIP_STATIC_LIB)" ]; then $(STRIP_STATIC_LIB) "$(STATLIB)"; fi
 
 FORCE:
 
