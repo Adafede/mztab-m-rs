@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mztab-m-rs-lockup-dark-transparent.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/mztab-m-rs-lockup-light-transparent.svg">
-    <img alt="mztab-m-rs" src="docs/assets/mztab-m-rs-lockup-light-transparent.svg" height="96">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/zamboni-lab/mztab-m-rs/main/docs/assets/mztab-m-rs-lockup-dark-transparent.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/zamboni-lab/mztab-m-rs/main/docs/assets/mztab-m-rs-lockup-light-transparent.svg">
+    <img alt="mztab-m-rs" src="https://raw.githubusercontent.com/zamboni-lab/mztab-m-rs/main/docs/assets/mztab-m-rs-lockup-light-transparent.svg" height="96">
   </picture>
 </p>
 
