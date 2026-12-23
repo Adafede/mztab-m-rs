@@ -669,6 +669,21 @@ fn charge_rejects_zero_and_allows_signed_in_smf_and_sme() {
 }
 
 #[test]
+fn a_parameter_error_after_a_spaced_separator_is_located_in_its_item() {
+    let line = "MTD\tms_run[1]-parameters\t[, , gradient, 30 min]";
+    let text = BASE.replace(line, &format!("{line} |  [MS, , half, ]"));
+    let findings = validate::all(&text, &Config::default(), &NoTerms);
+    let at: Vec<Location> = findings
+        .iter()
+        .filter(|f| f.code == Code::ParamSyntax)
+        .map(|f| f.location.clone())
+        .collect();
+    // 1-based column of the label that lacks its accession.
+    let column = u32::try_from(line.len() + " |  [".len() + 1).expect("short line");
+    assert_eq!(at, [Location::text(36, column).with_cell(3)]);
+}
+
+#[test]
 fn a_malformed_spectrum_reference_is_an_error_only_under_2_1_rules() {
     let malformed = BASE.replace(
         "ms_run[1]:controllerType=0 controllerNumber=1 scan=200",

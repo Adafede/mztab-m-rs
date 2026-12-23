@@ -588,6 +588,36 @@ SML\t2\ta|b\tnull\tnull\tnull\n";
 }
 
 #[test]
+fn parsed_metadata_keeps_each_value_as_written() {
+    let text = "MTD\tmzTab-version\t2.1.0-M\n\
+MTD\tmzTab-ID\tX\n\
+MTD\tpublication[1]\tpubmed:1|doi:10.1/x\n\
+MTD\tms_run[1]-location\tnull\n\
+MTD\tms_run[1]-parameters\t[, , a, b] | [MS, MS:1000031, instrument model, [MS, MS:1001911, Q Exactive, ]]\n\
+MTD\tmade_up\tkept\n";
+    let parsed = parse_document(text.as_bytes(), Format::Tsv);
+    let pairs: Vec<(&str, &str)> = parsed
+        .metadata
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("mzTab-version", "2.1.0-M"),
+            ("mzTab-ID", "X"),
+            ("publication[1]", "pubmed:1|doi:10.1/x"),
+            ("ms_run[1]-location", "null"),
+            (
+                "ms_run[1]-parameters",
+                "[, , a, b]|[MS, MS:1000031, instrument model, [MS, MS:1001911, Q Exactive, ]]"
+            ),
+            ("made_up", "kept"),
+        ]
+    );
+}
+
+#[test]
 fn stream_writer_writes_nan_and_rejects_infinity() {
     use mztab_m_api::{ColumnValues, DocumentStreamWriter, StreamTableInput};
 
