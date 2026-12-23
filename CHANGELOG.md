@@ -31,6 +31,18 @@ released (currently pre-`1.0`).
   `MZT-T042` (`MassToCharge`), `MZT-T043` (`RetentionTimeRange`), zero
   stoichiometry/charge adduct rejection, `i64` nativeID `databasekey` bounds,
   `mzTab-version = null` as missing (`MZT-T009`), and `Decimal::to_finite_f64`.
+- Extended parameters of the 2.1 draft: `protocol[n]-parameters`,
+  `ms_run[n]-parameters` and `assay[n]-parameters` hold `ExtendedParam`, a
+  parameter whose value may be one parameter (D-096).
+- Rules added with the draft at `cfc0e33` (D-096): `MZT-T044` (`mzTab-version`
+  not the first metadata line), `MZT-T045` (a protocol listed twice in
+  `assay[n]-protocol_refs`), `MZT-T046` (malformed `pubmed:`, `doi:` or `uri:`
+  publication id); a malformed `spectra_ref` (`MZT-T038`) is an error under
+  2.1 rules.
+- Structured read and write of a document as columns in `mztab-m-api`
+  (`parse_document`, `write_document`, `DocumentStreamWriter`) and in the
+  Python (`parse`, `read_file`, `write`, `write_file`) and R (`read_mztab`,
+  `read_mztab_file`, `write_mztab`, `write_mztab_file`) bindings.
 - Criterion throughput and `dhat` heap benchmarks (`benches/`), `cargo-fuzz`
   targets (`fuzz/`), generated findings reference (`docs/findings.md`), mdBook
   site with `llms.txt` / `llms-full.txt` / `.md` mirrors, and GitHub Pages
@@ -48,6 +60,14 @@ released (currently pre-`1.0`).
 
 ### Fixed
 
+- The structured writers write a `NaN` number as `NaN` and refuse an infinite
+  one instead of writing `inf`.
+- `parse(..., validate=False)` in Python and `read_mztab(validate = FALSE)` in
+  R return the same data as with validation, without findings.
+- A term that declares several value types is not checked against the last
+  one only (a false `MZT-X011`).
+- A table added to a document after reading is written in section order, not
+  at the end of the file.
 - README and `docs/corpus.md` report exact per-file finding counts on the
   pinned spec examples instead of claiming all examples pass without errors.
 - `tests/oracle/expected-disagreements.tsv` header reflects that several cited

@@ -44,23 +44,23 @@ Layer 0: Domain Core (no_std + alloc, zero external dependencies, zero I/O)
 - **Strict one-way rule:** Layer 3 adapters depend only on `mztab-m-api` (plus
   their runtime/FFI crates: `wasm-bindgen`, `pyo3`, `extendr-api`, or `std` in
   `mztab-m-cli`). They never import `mztab-m` or `mztab-m-obo` directly.
-- **Core purity invariant:** `mztab-m` remains `#![no_std]` + `alloc` with
-  zero runtime dependencies, zero I/O, zero `unsafe`, and zero panics on
-  arbitrary input.
 
 ### Crates and packages
 
-| Crate / Package | Responsibility | Public Surface |
-|---|---|---|
-| `mztab-m` | Pure mzTab-M domain model, lossless TSV/JSON codecs, and three-layer validator | Curated flat re-exports at crate root + `cv`, `validate`, `json` submodules; internal helpers `pub(crate)` |
-| `mztab-m-obo` | Zero-copy and owned OBO 1.4 text parsers implementing `mztab_m::cv::TermLookup` | `Ontology<'a>`, `OwnedOntology` + `TermLookup` impls |
-| `mztab-m-api` | Stateless application operations shared by CLI, WASM, and bindings (internal crate published as dependency of `mztab-m-cli`; D-076) | `read`, `read_borrowed`, `check`, `check_with`, `validate`, `validate_with`, `validate_json`, `validate_json_with`, `write`, `convert`, `canonical`, `inspect`, `facts`, `facts_json`, `codes`, `findings_json`, `batch_findings_json`, `vocabulary_size`, `Vocabularies`, `Format`, `Layer`, `Settings`, `Record`, `CodeRecord`, `Fact`, `Error`, plus re-exports (`Config`, `Findings`, `MzTab`, `Parsed`, `SPEC_COMMIT`, `SPEC_VERSION`, `Severity`, `Stripped`, `WriteError`) |
-| `mztab-m-cli` | CLI parsing (`Command`, `Action`), `Io` abstraction, and `std` process entrypoint (batch `validate` parses `--cv` once) | `run`, `Io`, exit codes (`OK`, `FINDINGS`, `USAGE`, `FAILED`) |
-| `mztab-m-wasm` | `wasm-bindgen` entrypoints for the browser validator demo (not published) | `Vocabularies`, `validate`, `convert` |
-| `benches/` | Criterion throughput and `dhat` heap benchmarks (not published) | — |
-| `bindings/python` | PyO3 native module exposing `mztab-m-api` to Python (outside workspace) | `Vocabularies`, `validate`, `convert`, `canonical`, `inspect`, `codes`, `vocabulary_size`, `Finding`, `CodeInfo`, `InspectResult`, `SPEC_COMMIT`, `SPEC_VERSION`, `__version__` |
-| `bindings/r` | `extendr` native bindings exposing `mztab-m-api` to R (outside workspace) | `vocabularies`, `validate`, `convert`, `canonical`, `inspect`, `codes`, `spec_commit`, `spec_version`, `vocabulary_size` |
-| `fuzz/` | `cargo-fuzz` targets (outside workspace) | — |
+| Crate / package | Responsibility |
+|---|---|
+| `mztab-m` | The domain model, the lossless TSV and JSON codecs, and the three validation layers. Flat re-exports at the crate root plus the `cv`, `validate` and `json` modules. |
+| `mztab-m-obo` | Borrowed (`Ontology<'a>`) and owned (`OwnedOntology`) OBO 1.4 readers that implement `mztab_m::cv::TermLookup`. |
+| `mztab-m-api` | The stateless operations every adapter shares: validate, convert, canonical, inspect, the code catalogue, and the structured read and write of a document as columns (D-076). |
+| `mztab-m-cli` | Argument parsing, the `Io` abstraction, exit codes (`OK`, `FINDINGS`, `USAGE`, `FAILED`). A batch `validate` parses `--cv` once. |
+| `mztab-m-wasm` | `wasm-bindgen` entry points for the browser demo (not published). |
+| `benches/` | Criterion throughput and `dhat` heap benchmarks (not published). |
+| `bindings/python` | PyO3 module over `mztab-m-api` (outside the workspace). |
+| `bindings/r` | `extendr` package over `mztab-m-api` (outside the workspace). |
+| `fuzz/` | `cargo-fuzz` targets (outside the workspace). |
+
+The exact public surface of each crate is its rustdoc; the bindings list
+theirs in `bindings/*/README.md`.
 
 ### External dependencies
 
@@ -183,8 +183,8 @@ Canonical vocabulary enforced across code, CLI help, docs, and bindings:
   grammar of its key or column. Everything is located: line, column, and
   cell.
 - **`StreamReader`** takes chunks of any size and keeps only the
-  incomplete last line. Streaming about 1 GB peaks at 0.87 MB of heap
-  (BENCHMARKS.md).
+  incomplete last line. Streaming about 1 GB peaks under 0.5 MB of heap
+  ([BENCHMARKS.md](BENCHMARKS.md)).
 - **`parse`** feeds one whole text to the stream. A property test checks that
   any document, cut anywhere, streams to the same result.
 - **Findings, not hard failures:** Syntax and schema issues become
@@ -285,16 +285,7 @@ representation (D-004, D-071):
 
 ## What it costs
 
-Measured in `BENCHMARKS.md`:
-
-- **Reading (TSV, M1 Pro `ab43b5e`):** 49–102 MiB/s across small, medium,
-  large, and synthetic inputs (vs. 285–961 MiB/s for a bare line-and-tab scan)
-  due to per-cell typing and layout capture.
-- **Memory (`dhat`, Linux x86_64 `76f1177`):** Whole-document TSV models use
-  2.1–6.3× input size; two-pass streaming `json::parse` peaks at `5.48 MB`
-  (`medium`) and `27.83 MB` (`large`) — lower than TSV `parse`; `StreamReader`
-  processes ~1 GB at `436,354 B` peak heap (`0.87 MB` before lazy chunk
-  generation).
-- **JSON (`json::parse` Linux x86_64 `76f1177`, `json::to_string` M1 Pro `ab43b5e`):**
-  `json::parse` runs at 50–92 MiB/s (`89.7 µs` small, `34.2 ms` medium,
-  `170 ms` large, `2.13 s` synthetic); `json::to_string` runs at 75–312 MiB/s.
+Typing every cell and recording the layout makes reading several times
+slower than a bare line-and-tab scan, and a whole-document model takes a few
+times the size of its input. The measurements, their method and their
+machines are in [BENCHMARKS.md](BENCHMARKS.md).

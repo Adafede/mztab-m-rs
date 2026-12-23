@@ -13,6 +13,7 @@ and [`mztab-m-obo`](https://github.com/zamboni-lab/mztab-m-rs/tree/main/crates/m
 - **Reading & writing:** `read`, `read_borrowed`, `write`, `convert`, `canonical`, `Format::sniff`, `Format::resolve`.
 - **One-shot validation:** `check`, `validate`, `validate_json`, `findings_json`.
 - **Reusable vocabularies:** `Vocabularies::parse(&[&str])` wraps `OwnedOntology` values for `check_with`, `validate_with`, `validate_json_with`, and `batch_findings_json`.
+- **Documents as columns:** `parse_document` returns metadata pairs and each table as named columns of text; `write_document` and `write_document_to` take the same shape back, and `DocumentStreamWriter` writes one table at a time from typed columns. `parse_param` and `format_param` handle one parameter.
 - **Inspection & catalog:** `inspect`, `facts`, `facts_json`, `codes`, `vocabulary_size`.
 
 ## Quickstart

@@ -5,8 +5,8 @@ and Linux (`x86_64`) in CI. Windows builds target `x86_64-pc-windows-gnu` and
 `aarch64-pc-windows-gnullvm` via `src/Makevars.win`. The package is not on CRAN
 yet.
 
-[extendr](https://extendr.rs/) bindings over `mztab-m-api`: read, validate,
-convert, and inspect TSV or JSCH JSON mzTab-M files from R with the same rules
+[extendr](https://extendr.rs/) bindings over `mztab-m-api`: read, write,
+validate, convert, and inspect TSV or JSCH JSON mzTab-M files from R with the same rules
 as the `mztab-m` CLI.
 
 ```r
@@ -41,6 +41,19 @@ inspect(text)$sml_rows
   `id`, `title`, `profile`, `tables_profile`, `ms_runs`, `assays`,
   `study_variables`, `samples`, `cvs`, `reader_findings`, `reader_errors`,
   `sml_rows`, `smf_rows`, `sme_rows`).
+- `read_mztab(text, format = NULL, validate = TRUE)` — returns a list with
+  `metadata` (a `key`/`value` data frame in the order of the specification), `sml`, `smf`, `sme`
+  (data frames, or `NULL` for an absent table), `comments`, and `findings`.
+  `validate = FALSE` returns the same data with no findings.
+  `read_mztab_file(path, ...)` does the same for a file.
+- `write_mztab(metadata, sml = NULL, smf = NULL, sme = NULL, comments = character(), trailing_comments = character(), format = "tsv", base = NULL)` —
+  writes a document from a `key`/`value` data frame (or a named character
+  vector) and one data frame per table. `NA` is written as `null`, `NaN` as
+  `NaN`, and an infinite number is an error. `base` is an existing TSV document to
+  update instead of starting from an empty one. `write_mztab_file(path, metadata, ...)` streams to a file.
+- `parse_param(text)` and
+  `format_param(name, cv_label = NULL, accession = NULL, value = NULL)` — split
+  and build one `[label, accession, name, value]` parameter.
 - `codes()` — data frame of finding codes (`code`, `layer`, `requirement`, `summary`, `spec`).
 - `vocabulary_size(text)` — unique term count for an OBO string or `mztabm_vocabularies` object.
 - `spec_commit()`, `spec_version()` — pinned HUPO-PSI specification metadata.

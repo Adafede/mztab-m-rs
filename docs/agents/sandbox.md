@@ -81,5 +81,6 @@ or a filtered network), read this first.
 - Run `cargo fuzz` with `--target aarch64-apple-darwin` when the installed
   cargo-fuzz is an x86_64 build.
 - The jmzTab-m oracle workflow (`.github/workflows/oracle.yml`) needs JDK 25
-  and a Maven download. Its committed outputs live in
-  `crates/mztab-m/tests/oracle/`.
+  and Maven. One dependency (`ols-client`) is served only by
+  `www.ebi.ac.uk`, so the build fails where that host is filtered. Its
+  committed outputs live in `crates/mztab-m/tests/oracle/`.

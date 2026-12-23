@@ -3,8 +3,8 @@
 **Status: prototype.** Builds from source and passes tests on macOS (`arm64`),
 Linux (`x86_64`), and Windows (`x86_64`) in CI. Not on PyPI yet.
 
-PyO3 bindings over `mztab-m-api`: read, validate, convert, and inspect TSV or
-JSCH JSON mzTab-M files in process with the same rules as the `mztab-m` CLI.
+PyO3 bindings over `mztab-m-api`: read, write, validate, convert, and inspect
+TSV or JSCH JSON mzTab-M files in process with the same rules as the `mztab-m` CLI.
 
 ```python
 from pathlib import Path
@@ -41,6 +41,22 @@ print(mztab_m.inspect(text)["sml_rows"])
   `title`, `profile`, `tables_profile`, `ms_runs`, `assays`, `study_variables`,
   `samples`, `cvs`, `sml_rows`, `smf_rows`, `sme_rows`, `reader_findings`,
   `reader_errors`.
+- `parse(text, *, format=None, validate=True, orient="columns") -> ParsedDocument` —
+  dict with `metadata` (list of `(key, value)` pairs in the order of the specification), `sml`,
+  `smf`, `sme` (a dict of column lists, or a list of row dicts with
+  `orient="rows"`; `None` for an absent table), `comments`, and `findings`.
+  Cells are the strings of the file and `None` for `null`.
+  `validate=False` returns the same data with no findings.
+  `read_file(path, ...)` does the same for a file.
+- `write(metadata, *, sml=None, smf=None, sme=None, comments=None, trailing_comments=None, format="tsv", base=None) -> str` —
+  writes a document from `(key, value)` pairs and tables given as dicts of
+  columns. A number that is `NaN` is written as `NaN`; an infinite one raises
+  `ValueError`. `base` is an existing TSV document to
+  update instead of starting from an empty one.
+  `write_file(path, metadata, ...)` streams to a file.
+- `parse_param(text) -> ParamParts` and
+  `format_param(name, *, cv_label=None, accession=None, value=None) -> str` —
+  split and build one `[label, accession, name, value]` parameter.
 - `codes() -> list[CodeInfo]` — catalog of every finding code (`code`, `layer`,
   `requirement`, `summary`, `spec`).
 - `vocabulary_size(text: str) -> int` — term count for one OBO 1.4 document.
