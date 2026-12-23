@@ -351,12 +351,8 @@ impl<'a> ValueBuilder<'a> for TableScanBuilder<'a> {
         ScanOut::Other
     }
 
-    fn string(&mut self, depth: usize, s: Option<Cow<'a, str>>) -> Self::Out {
-        if depth == 5 && matches!(self.opt_ident, OptIdent::Reading) {
-            s.map_or(ScanOut::Other, ScanOut::Str)
-        } else {
-            ScanOut::Other
-        }
+    fn string(&mut self, _depth: usize, s: Option<Cow<'a, str>>) -> Self::Out {
+        s.map_or(ScanOut::Other, ScanOut::Str)
     }
 
     fn new_array(&mut self, depth: usize) -> Self::Arr {
@@ -592,12 +588,6 @@ impl<'a> Parser<'a> {
             self.at = at + 1;
             return Ok(keep.then(|| Cow::Borrowed(self.text.get(start..at).unwrap_or_default())));
         }
-        if first.is_some_and(|b| b < 0x20) {
-            return Err(SyntaxError {
-                at,
-                what: "control character in string",
-            });
-        }
         let mut owned = if keep {
             String::from(self.text.get(start..at).unwrap_or_default())
         } else {
@@ -747,4 +737,26 @@ fn number_len(text: &str) -> Option<usize> {
 /// Whether `text` is exactly one JSON number.
 pub(crate) fn is_number(text: &str) -> bool {
     number_len(text) == Some(text.len())
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use alloc::vec::Vec;
+
+    use super::{ArrayScanner, ParsePool, Value};
+
+    #[test]
+    fn parsed_arrays_and_objects_reuse_recycled_buffers() {
+        let mut pool = ParsePool::default();
+        pool.recycle(Value::Array(Vec::with_capacity(64)));
+        pool.recycle(Value::Object(Vec::with_capacity(64)));
+        let mut rows = ArrayScanner::new("[[], {}]");
+        assert!(rows.next_elem());
+        assert!(matches!(rows.parse_value(&mut pool), Value::Array(a) if a.capacity() >= 64));
+        assert!(rows.next_elem());
+        assert!(matches!(rows.parse_value(&mut pool), Value::Object(o) if o.capacity() >= 64));
+    }
 }
