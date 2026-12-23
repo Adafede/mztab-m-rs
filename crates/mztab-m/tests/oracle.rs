@@ -3,6 +3,8 @@
 //! For every committed jmzTab-m output in `tests/oracle/`, the findings of
 //! this crate and of jmzTab-m are compared by jmzTab-m code and line. Each
 //! disagreement must be explained in `tests/oracle/expected-disagreements.tsv`.
+//! A corpus file without an output must be listed in
+//! `tests/oracle/awaiting-output.lst`.
 #![cfg(not(target_arch = "wasm32"))]
 #![expect(
     clippy::expect_used,
@@ -142,9 +144,21 @@ fn disagreements_with_jmztab_are_explained() {
                 .to_owned()
         })
         .collect();
+    let awaiting = std::fs::read_to_string(dir.join("awaiting-output.lst")).expect("awaiting");
+    let awaiting: BTreeSet<String> = awaiting
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(String::from)
+        .collect();
     assert_eq!(
-        actual_names, expected_names,
-        "tests/oracle/*.txt must match corpus + fixtures 1:1"
+        actual_names.intersection(&awaiting).next(),
+        None,
+        "a file with an output is still listed in awaiting-output.lst"
+    );
+    let accounted: BTreeSet<String> = actual_names.union(&awaiting).cloned().collect();
+    assert_eq!(
+        accounted, expected_names,
+        "tests/oracle/*.txt and awaiting-output.lst must match corpus + fixtures 1:1"
     );
 
     let mut unexplained = Vec::new();

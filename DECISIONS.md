@@ -592,11 +592,13 @@ place in `validate/` to change if you decide otherwise.
   by jmzTab-m code and line (`Code::jmztab`), and fails on any disagreement
   not listed in `tests/oracle/expected-disagreements.tsv` with its J-/D-
   reference.
-- **Committed outputs:** all 24 TSV corpus files and both reader fixtures
-  now have committed jmzTab-m CLI outputs in `crates/mztab-m/tests/oracle/`
-  (generated from `third_party/jmzTab-m` at `182e909`), and
-  `disagreements_with_jmztab_are_explained` runs un-ignored in `cargo test`.
-  Every disagreement matches `expected-disagreements.tsv`.
+- **Committed outputs:** both reader fixtures and the 3 corpus files that
+  the pin `cfc0e33` left unchanged have committed jmzTab-m CLI outputs in
+  `crates/mztab-m/tests/oracle/` (generated from `third_party/jmzTab-m` at
+  `182e909`). The other 21 corpus files are listed in
+  `awaiting-output.lst` until their outputs are generated again.
+  `disagreements_with_jmztab_are_explained` runs un-ignored in `cargo test`;
+  every disagreement matches `expected-disagreements.tsv`.
 
 ## Semantic validator and CV (M5)
 

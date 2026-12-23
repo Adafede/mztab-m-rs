@@ -25,6 +25,44 @@ fn the_base_document_round_trips_through_json() {
 }
 
 #[test]
+fn a_nested_parameter_round_trips_through_tsv_and_json() {
+    let line = "MTD\tms_run[1]-parameters\t[, , gradient, 30 min]";
+    let nested = "[MS, MS:1000031, instrument model, [MS, MS:1001911, Q Exactive, ]]";
+    let text = BASE.replace(line, &format!("{line}|{nested}"));
+    assert_ne!(text, BASE, "the base has the line");
+    let read = parse(&text);
+    assert!(read.findings.is_empty(), "{:?}", read.findings);
+    assert_eq!(
+        mztab_m::to_string(&read.mztab).as_deref(),
+        Ok(text.as_str())
+    );
+
+    let mut model = read.mztab;
+    model.layout = SourceLayout::default();
+    let json_text = json::to_string(&model).expect("writable");
+    assert!(
+        json_text.contains(concat!(
+            r#"{"cv_label":"MS","cv_accession":"MS:1000031","name":"instrument model","#,
+            r#""value":{"cv_label":"MS","cv_accession":"MS:1001911","name":"Q Exactive","value":null}}"#
+        )),
+        "{json_text}"
+    );
+    let back = json::parse(&json_text);
+    assert!(back.findings.is_empty(), "{:?}", back.findings);
+    assert_eq!(back.mztab, model, "same model");
+
+    // Only the three `parameters` fields take a parameter as a value.
+    let elsewhere = json_text.replace(r#""name":"operator","value":"A. L.""#, r#""name":"operator","value":{"cv_label":null,"cv_accession":null,"name":"n","value":null}"#);
+    assert_ne!(elsewhere, json_text, "the base has the custom parameter");
+    let refused = json::parse(&elsewhere);
+    assert!(
+        refused.findings.iter().any(|f| f.code == Code::JsonShape),
+        "{:?}",
+        refused.findings
+    );
+}
+
+#[test]
 fn jmztab_output_reads_and_is_a_fixed_point() {
     let first = json::parse(PROGENESIS);
     assert!(first.findings.is_empty(), "{:?}", first.findings);

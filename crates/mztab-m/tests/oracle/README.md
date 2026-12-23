@@ -15,3 +15,6 @@ here, and commit.
 jmzTab-m code and line, through `Code::jmztab`. Every disagreement must be
 listed in `expected-disagreements.tsv` with the DECISIONS.md entry that
 explains it; anything unlisted fails the test.
+
+A corpus file whose output has not been generated since it last changed is
+listed in `awaiting-output.lst` and is not compared.
