@@ -392,8 +392,11 @@ fn overhaul_regressions_indices_comments_dup_unknown_and_neg_zero() {
             verbatim: None,
         });
         assert!(
-            matches!(json::to_string(&doc), Err(WriteError::Unwritable { .. })),
-            "expected Unwritable for {bad:?}"
+            matches!(
+                json::to_string(&doc),
+                Err(WriteError::Unwritable { line: 1, .. })
+            ),
+            "expected Unwritable at its line for {bad:?}"
         );
     }
 

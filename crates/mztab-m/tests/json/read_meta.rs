@@ -423,6 +423,17 @@ fn the_first_of_a_repeated_parameter_member_is_read() {
 }
 
 #[test]
+fn the_first_of_a_repeated_spectra_reference_member_is_read() {
+    let parsed = json::parse(
+        r#"{"smallMoleculeEvidence": [{"sme_id": 1, "spectra_ref": [{
+            "ms_run": 1, "ms_run": 2,
+            "reference": "scan=1", "reference": "scan=2"}]}]}"#,
+    );
+    let tsv = mztab_m::to_string(&parsed.mztab).expect("writable");
+    assert_eq!(tsv, "SEH\tSME_ID\tspectra_ref\nSME\t1\tms_run[1]:scan=1\n");
+}
+
+#[test]
 fn every_kind_of_repeated_row_member_is_reported_once() {
     let parsed = json::parse(
         r#"{"smallMoleculeSummary": [{
@@ -463,6 +474,25 @@ fn every_kind_of_repeated_row_member_is_reported_once() {
         Some(String::from("2")),
         "the first is read"
     );
+}
+
+#[test]
+fn optional_columns_come_from_the_first_identifier_of_each_opt_entry() {
+    let parsed = json::parse(
+        r#"{"smallMoleculeSummary": [{
+            "sml_id": 1,
+            "made_up": [{"identifier": "global_ghost"}],
+            "opt": [{"identifier": "global_a", "param": {"name": "n"},
+                     "identifier": "global_b", "value": "1"}]}]}"#,
+    );
+    let columns: Vec<String> = parsed
+        .mztab
+        .sml
+        .iter()
+        .flat_map(|t| &t.header.columns)
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(columns, ["SML_ID", "opt_global_a"], "{:?}", parsed.findings);
 }
 
 #[test]

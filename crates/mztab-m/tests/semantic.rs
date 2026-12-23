@@ -407,8 +407,12 @@ fn a_unit_with_an_undeclared_vocabulary_is_located_at_its_own_line() {
         .replace(
             "MTD\tcolunit-small_molecule_evidence\t",
             "MTD\tcolunit-small_molecule_feature\texp_mass_to_charge=[YY, YY:1, x, ]\n\
-             MTD\tcolunit-small_molecule_evidence\texp_mass_to_charge=[XX, XX:1, x, ]\n\
              MTD\tcolunit-small_molecule_evidence\t",
+        )
+        .replace(
+            "parts per million, ]\n",
+            "parts per million, ]\n\
+             MTD\tcolunit-small_molecule_evidence\texp_mass_to_charge=[XX, XX:1, x, ]\n",
         );
     let line_of = |text: &str| {
         let found = doc.lines().position(|l| l.ends_with(text));
