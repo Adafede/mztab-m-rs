@@ -145,6 +145,23 @@ fn removed_content_is_skipped_and_new_tables_are_appended() {
 }
 
 #[test]
+fn a_new_table_is_written_before_later_sections() {
+    let mut mztab = parse("MTD\tmzTab-ID\tx\n\nSEH\tSME_ID\nSME\t1\n").mztab;
+    mztab.smf = parse("SFH\tSMF_ID\n").mztab.smf;
+    assert_eq!(
+        to_string(&mztab).as_deref(),
+        Ok("MTD\tmzTab-ID\tx\n\nSFH\tSMF_ID\n\nSEH\tSME_ID\nSME\t1\n"),
+        "MTD, SMF, SME"
+    );
+    mztab.sml = parse("SMH\tSML_ID\nSML\t1\n").mztab.sml;
+    assert_eq!(
+        to_string(&mztab).as_deref(),
+        Ok("MTD\tmzTab-ID\tx\n\nSMH\tSML_ID\nSML\t1\n\nSFH\tSMF_ID\n\nSEH\tSME_ID\nSME\t1\n"),
+        "MTD, SML, SMF, SME"
+    );
+}
+
+#[test]
 fn content_after_an_unterminated_last_line_starts_a_new_line() {
     let mut mztab = parse("MTD\tmzTab-ID\tx").mztab;
     mztab.metadata.title = Some(Cell::Value(text("t")));

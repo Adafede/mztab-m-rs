@@ -88,6 +88,28 @@ impl<'r, 'a> Writer<'_, 'r, 'a> {
             .try_for_each(|entry| self.canonical(&Item::Unknown(entry)))
     }
 
+    /// Writes each table that has no line in the layout and belongs
+    /// before `next`, so that sections stay in MTD, SML, SMF, SME order.
+    fn tables_before(
+        &mut self,
+        pending: &mut Pending<'r, 'a>,
+        last_table: &[Option<usize>; 3],
+        next: TableSection,
+    ) -> Result<(), WriteError> {
+        for section in TableSection::ALL.into_iter().take(next.index()) {
+            if has_table(self.mztab, section)
+                && section.pick(last_table).is_none()
+                && !*section.pick(&pending.headers)
+            {
+                self.canonical(&Item::Header(section))?;
+                self.rest_of_rows(pending, section)?;
+                self.blank()?;
+                *section.pick_mut(&mut pending.headers) = true;
+            }
+        }
+        Ok(())
+    }
+
     /// Writes the rows of `section` not yet written.
     fn rest_of_rows(
         &mut self,
@@ -127,6 +149,11 @@ pub(super) fn write_layout(mztab: &MzTab<'_>, out: &mut dyn fmt::Write) -> Resul
         w.rest_of_metadata(&mut pending)?;
     }
     for (i, line) in lines.iter().enumerate() {
+        if let LineContent::Header(s) | LineContent::Row(s) = line.content
+            && let Some(next) = TableSection::from_section(s)
+        {
+            w.tables_before(&mut pending, &last_table, next)?;
+        }
         if let Some(item) = pending.take(&line.content) {
             w.source_line(line, &item)?;
         }

@@ -493,7 +493,8 @@ These §3 items depend on the reader's design and land with it:
   edited after reading is written canonically and never overwritten by
   stale text. Removed items are skipped; added metadata goes after the last
   metadata line, added rows after their table's last line, and a table with
-  no header line in the layout is appended canonically.
+  no header line in the layout is written canonically, before the first
+  later section or else at the end.
 - **Guarantee, as tested:** `write(read(f)) == f` byte for byte for every
   input, except lines that are not UTF-8, which come back decoded lossily
   (U+FFFD). Checked on all 21 corpus files, both fixtures, a proptest over
