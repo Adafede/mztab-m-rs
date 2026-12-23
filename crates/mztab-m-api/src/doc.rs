@@ -58,21 +58,24 @@ pub struct TableInput<'a> {
     pub columns: Vec<(&'a str, Vec<Option<&'a str>>)>,
 }
 
+/// The common length of the columns, each given as `(header_label, length)`.
+fn common_len<'a>(mut columns: impl Iterator<Item = (&'a str, usize)>) -> Result<usize, Error> {
+    let Some((_, n)) = columns.next() else {
+        return Ok(0);
+    };
+    for (name, len) in columns {
+        if len != n {
+            return Err(Error::Input(alloc::format!(
+                "column `{name}` has length {len}, expected {n}"
+            )));
+        }
+    }
+    Ok(n)
+}
+
 impl TableInput<'_> {
     fn nrows(&self) -> Result<usize, Error> {
-        let Some((_, first)) = self.columns.first() else {
-            return Ok(0);
-        };
-        let n = first.len();
-        for (name, col) in self.columns.iter().skip(1) {
-            if col.len() != n {
-                return Err(Error::Input(alloc::format!(
-                    "column `{name}` has length {}, expected {n}",
-                    col.len()
-                )));
-            }
-        }
-        Ok(n)
+        common_len(self.columns.iter().map(|(name, col)| (*name, col.len())))
     }
 }
 
@@ -1003,19 +1006,7 @@ pub struct StreamTableInput<'a> {
 
 impl StreamTableInput<'_> {
     fn nrows(&self) -> Result<usize, Error> {
-        let Some((_, first)) = self.columns.first() else {
-            return Ok(0);
-        };
-        let n = first.len();
-        for (name, col) in self.columns.iter().skip(1) {
-            if col.len() != n {
-                return Err(Error::Input(alloc::format!(
-                    "column `{name}` has length {}, expected {n}",
-                    col.len()
-                )));
-            }
-        }
-        Ok(n)
+        common_len(self.columns.iter().map(|(name, col)| (*name, col.len())))
     }
 }
 
