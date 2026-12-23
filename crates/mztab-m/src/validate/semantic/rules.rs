@@ -104,7 +104,7 @@ fn check_rule<'a>(
         if rule.logic == Logic::Xor {
             let active = xor_scopes.entry(u.scope).or_insert(0);
             *active |= mask;
-            if active.count_ones() > 1 && xor_non_subsumed(*active, rule.terms, terms) > 1 {
+            if xor_non_subsumed(*active, rule.terms, terms) > 1 {
                 report.add(Code::CvRuleXor, u.site, detail());
             }
         }
