@@ -72,7 +72,6 @@ pub(super) fn plain(lexeme: &str) -> Cow<'_, str> {
     out.push_str(sign);
     if point <= 0 {
         let zeros = usize::try_from(-point).unwrap_or(0);
-        out.reserve(zeros + 2);
         out.push_str("0.");
         out.extend(core::iter::repeat_n('0', zeros));
         for b in digits {

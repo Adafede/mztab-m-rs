@@ -223,37 +223,35 @@ fn read_one_table<'a, S: Copy + PartialEq + 'static, R: TableRow<'a>>(
             cols
         };
         let mut out_rows = Vec::with_capacity(prep.row_count);
-        if prep.row_count > 0 {
-            let mut scratch = RowScratch::default();
-            let mut pool = ParsePool::default();
-            let layout = RowLayout {
-                schema: &row_schema,
-                kinds: &prep.kinds,
-                has_opt_field: prep.has_opt_field,
+        let mut scratch = RowScratch::default();
+        let mut pool = ParsePool::default();
+        let layout = RowLayout {
+            schema: &row_schema,
+            kinds: &prep.kinds,
+            has_opt_field: prep.has_opt_field,
+        };
+        let mut scanner = ArrayScanner::new(prep.slice);
+        let mut idx = 0_usize;
+        while scanner.next_elem() {
+            let row_node = scanner.parse_value(&mut pool);
+            let mut builder = TypedRowBuilder {
+                row: R::with_capacity(prep.numbers, prep.opt, prep.unknown),
+                columns: schema.columns,
+                set_stable_fn: &set_stable_fn,
             };
-            let mut scanner = ArrayScanner::new(prep.slice);
-            let mut idx = 0_usize;
-            while scanner.next_elem() {
-                let row_node = scanner.parse_value(&mut pool);
-                let mut builder = TypedRowBuilder {
-                    row: R::with_capacity(prep.numbers, prep.opt, prep.unknown),
-                    columns: schema.columns,
-                    set_stable_fn: &set_stable_fn,
-                };
-                if fill_table_row(
-                    &layout,
-                    &row_node,
-                    at,
-                    u32_of(idx),
-                    cx,
-                    &mut scratch,
-                    &mut builder,
-                ) {
-                    out_rows.push(builder.row);
-                }
-                pool.recycle(row_node);
-                idx += 1;
+            if fill_table_row(
+                &layout,
+                &row_node,
+                at,
+                u32_of(idx),
+                cx,
+                &mut scratch,
+                &mut builder,
+            ) {
+                out_rows.push(builder.row);
             }
+            pool.recycle(row_node);
+            idx += 1;
         }
         Table {
             header: Header {

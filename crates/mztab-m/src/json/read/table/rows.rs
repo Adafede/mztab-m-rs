@@ -22,7 +22,6 @@ use crate::value::text::Raw;
 
 const MAX_STABLE: usize = 17;
 const MAX_ARRAYS: usize = 3;
-const BIT_ARRAY_BASE: u32 = 17;
 const BIT_PREFIX: u32 = 1 << 20;
 const BIT_HEADER_PREFIX: u32 = 1 << 21;
 const BIT_COMMENT: u32 = 1 << 22;
@@ -130,6 +129,7 @@ fn scan_row_members(
     scratch: &mut RowScratch,
 ) -> Option<usize> {
     let mut seen_known = 0_u32;
+    let mut seen_arrays = 0_u32;
     let mut opt_member = None;
     for (member_idx, (key, value)) in members.iter().enumerate() {
         let k = key.as_ref();
@@ -148,12 +148,12 @@ fn scan_row_members(
                     .for_each(|slot| *slot = Some(member_idx));
             }
             Some(Key::Array(idx, arr)) => {
-                let bit = 1_u32 << (BIT_ARRAY_BASE + u32_of(idx));
-                if seen_known & bit != 0 {
+                let bit = 1_u32 << u32_of(idx);
+                if seen_arrays & bit != 0 {
                     report_dup_row_key(table_at, row_idx, k, cx);
                     continue;
                 }
-                seen_known |= bit;
+                seen_arrays |= bit;
                 validate_array_field(value, k, arr.element, table_at, row_idx, cx);
                 if matches!(value, Value::Array(_))
                     && let Some(slot) = scratch.arrays.get_mut(idx)
