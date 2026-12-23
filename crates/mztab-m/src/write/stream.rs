@@ -25,6 +25,14 @@ pub struct TsvWriter<W> {
     line: u32,
 }
 
+/// Gives an unwritable-value error the number of the line being written.
+const fn at_line(error: WriteError, line: u32) -> WriteError {
+    match error {
+        WriteError::Unwritable { reason, .. } => WriteError::Unwritable { line, reason },
+        WriteError::Fmt => WriteError::Fmt,
+    }
+}
+
 impl<W: fmt::Write> TsvWriter<W> {
     /// Creates a new streaming TSV writer wrapping `out`.
     #[must_use]
@@ -44,14 +52,9 @@ impl<W: fmt::Write> TsvWriter<W> {
     ) -> Result<(), WriteError> {
         let mut out = Out::new(&mut self.out);
         let res = f(&mut out);
+        let line = self.line;
         self.line = self.line.saturating_add(1);
-        res.map_err(|e| match e {
-            WriteError::Unwritable { reason, .. } => WriteError::Unwritable {
-                line: self.line.saturating_sub(1),
-                reason,
-            },
-            WriteError::Fmt => WriteError::Fmt,
-        })
+        res.map_err(|e| at_line(e, line))
     }
 
     /// Writes all populated entries of `metadata` in canonical field-reference order.

@@ -902,6 +902,26 @@ pub fn fmt_f64_decimal(v: f64, buf: &mut String) -> Result<(), Error> {
     Ok(())
 }
 
+/// Appends a number, or `null` for a missing one.
+fn push_float(value: Option<f64>, buf: &mut String) -> Result<(), Error> {
+    if let Some(v) = value {
+        fmt_f64_decimal(v, buf)
+    } else {
+        buf.push_str(NULL);
+        Ok(())
+    }
+}
+
+/// Appends an integer, or `null` for a missing one.
+fn push_int(value: Option<i64>, buf: &mut String) {
+    match value {
+        Some(v) => {
+            let _ = write!(buf, "{v}").ok();
+        }
+        None => buf.push_str(NULL),
+    }
+}
+
 fn check_no_tsv_control(label: &str, value: &str) -> Result<(), Error> {
     if value.contains(['\t', '\n', '\r']) {
         return Err(Error::Input(alloc::format!(
@@ -1005,46 +1025,32 @@ impl<W: fmt::Write> DocumentStreamWriter<W> {
                 self.line_buf.push('\t');
                 match col {
                     ColumnValues::Text(vals) => match vals.get(r).copied().flatten() {
-                        None => self.line_buf.push_str(NULL),
-                        Some(s) => {
-                            if s.is_empty() {
-                                self.line_buf.push_str(NULL);
-                            } else {
-                                check_no_tsv_control("cell value", s)?;
-                                self.line_buf.push_str(s);
-                            }
+                        Some(s) if !s.is_empty() => {
+                            check_no_tsv_control("cell value", s)?;
+                            self.line_buf.push_str(s);
                         }
+                        _ => self.line_buf.push_str(NULL),
                     },
-                    ColumnValues::Float64(vals) => match vals.get(r).copied().flatten() {
-                        None => self.line_buf.push_str(NULL),
-                        Some(v) => fmt_f64_decimal(v, &mut self.line_buf)?,
-                    },
-                    ColumnValues::Int64(vals) => match vals.get(r).copied().flatten() {
-                        None => self.line_buf.push_str(NULL),
-                        Some(v) => {
-                            let _ = write!(self.line_buf, "{v}").ok();
-                        }
-                    },
-                    ColumnValues::Int32(vals) => match vals.get(r).copied().flatten() {
-                        None => self.line_buf.push_str(NULL),
-                        Some(v) => {
-                            let _ = write!(self.line_buf, "{v}").ok();
-                        }
-                    },
-                    ColumnValues::DenseFloat64(vals) => match vals.get(r).copied() {
-                        None => self.line_buf.push_str(NULL),
-                        Some(v) => fmt_f64_decimal(v, &mut self.line_buf)?,
-                    },
+                    ColumnValues::Float64(vals) => {
+                        push_float(vals.get(r).copied().flatten(), &mut self.line_buf)?;
+                    }
+                    ColumnValues::DenseFloat64(vals) => {
+                        push_float(vals.get(r).copied(), &mut self.line_buf)?;
+                    }
+                    ColumnValues::Int64(vals) => {
+                        push_int(vals.get(r).copied().flatten(), &mut self.line_buf);
+                    }
+                    ColumnValues::Int32(vals) => {
+                        let value = vals.get(r).copied().flatten();
+                        push_int(value.map(i64::from), &mut self.line_buf);
+                    }
                     ColumnValues::DenseInt32 {
                         values,
                         na_sentinel,
-                    } => match values.get(r).copied() {
-                        None => self.line_buf.push_str(NULL),
-                        Some(v) if *na_sentinel == Some(v) => self.line_buf.push_str(NULL),
-                        Some(v) => {
-                            let _ = write!(self.line_buf, "{v}").ok();
-                        }
-                    },
+                    } => {
+                        let value = values.get(r).filter(|v| *na_sentinel != Some(**v));
+                        push_int(value.map(|v| i64::from(*v)), &mut self.line_buf);
+                    }
                 }
             }
             self.line_buf.push('\n');
