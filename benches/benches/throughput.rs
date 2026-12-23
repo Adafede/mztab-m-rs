@@ -35,7 +35,7 @@ fn inputs() -> Vec<(&'static str, String)> {
         ("medium", read("2.0/LDA_v2.11.1_MTBLS396.mzTab")),
         (
             "large",
-            read("2.1/xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab"),
+            read("2.1/xcms+MsIO_0.0.11_MTBLS4381_onlySMF_v2.1.mztab"),
         ),
         ("synthetic", synthetic.document()),
     ]

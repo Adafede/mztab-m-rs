@@ -10,9 +10,13 @@ separate tables so rates are never mixed.
 |---|---|---|
 | `small` | `2.1/example_study_variable_group.mztab` | 6,314 B (6.3 KB) |
 | `medium` | `2.0/LDA_v2.11.1_MTBLS396.mzTab` | 1,167,585 B (1.17 MB) |
-| `large` | `2.1/xcms+MsIO_0.0.11_MTBLS4381_onlySMF.mztab` | 13,570,695 B (13.6 MB) |
+| `large` | `2.1/xcms+MsIO_0.0.11_MTBLS4381_onlySMF_v2.1.mztab` | 13,570,695 B (13.6 MB) |
 | `synthetic` | `Spec { assays: 1000, rows: 4800, seed: 1 }` (`benches/src/lib.rs`) | ~102 MiB |
 | `synthetic (streamed)` | `Spec { assays: 1000, rows: 48000, seed: 1 }`, generated chunk by chunk | ~1 GB |
+
+Sizes and every number below are from the specification pin `e66c19e`. At
+the current pin (`cfc0e33`) the three files are 6,340 B, 1,169,403 B and
+13,505,338 B, and nothing has been measured again.
 
 The synthetic documents are valid mzTab-M 2.1 (`M+S+F+E`) with 1,000 assays
 (~10 KB per SML/SMF row), built deterministically with `SplitMix64`
