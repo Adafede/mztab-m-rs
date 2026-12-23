@@ -108,7 +108,7 @@ class StructuredApiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mztab_m.write(meta, sml={"SML_ID": ["1"], "chemical_name": ["a", "b"]})
 
-    def test_fast_parse_orient_rows_and_typed_columns(self) -> None:
+    def test_parse_orient_rows_and_typed_columns(self) -> None:
         import array
 
         meta = [
@@ -159,6 +159,18 @@ class StructuredApiTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         mztab_m.write(meta, smf=smf, format=fmt)
 
+    def test_unvalidated_parse_returns_the_same_data(self) -> None:
+        tsv = (
+            "MTD\tmzTab-version\t2.1.0-M\n"
+            "SMH\tSML_ID\tchemical_name\tbest_id_confidence_value\n"
+            "SML\t1\t\t 0.5 \n"
+        )
+        checked = mztab_m.parse(tsv)
+        unchecked = mztab_m.parse(tsv, validate=False)
+        self.assertTrue(checked["findings"])
+        self.assertEqual(unchecked["findings"], [])
+        self.assertEqual(unchecked["sml"], checked["sml"])
+        self.assertEqual(unchecked["metadata"], checked["metadata"])
 
 if __name__ == "__main__":
     unittest.main()

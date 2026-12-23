@@ -564,6 +564,30 @@ fn stream_writer_writes_every_row_and_rejects_ragged_columns() {
 }
 
 #[test]
+fn unvalidated_parse_returns_the_data_of_the_validated_parse() {
+    use mztab_m_api::parse_document_with_options;
+
+    let text = "MTD\tmzTab-version\t2.1.0-M\n\
+MTD\tmzTab-ID\tX\n\
+MTD\tms_run[1]-location\tfile:///a.mzML\n\
+MTD\ttitle\t padded \n\
+SMH\tSML_ID\tchemical_name\tbest_id_confidence_value\topt_global_x\tmade_up\n\
+SML\t1\t\t 0.5 \t null\tx\textra\n\
+SML\t2\ta|b\tnull\tnull\tnull\n";
+    let mut checked = parse_document_with_options(text.as_bytes(), Format::Tsv, true);
+    let unchecked = parse_document_with_options(text.as_bytes(), Format::Tsv, false);
+    assert_ne!(checked.findings, []);
+    assert_eq!(unchecked.findings, []);
+    checked.findings.clear();
+    assert_eq!(unchecked, checked);
+    let made_up = checked.sml.as_ref().and_then(|t| t.columns.last());
+    assert_eq!(
+        made_up.map(|c| c.values.as_slice()),
+        Some([Some("x".to_owned()), None].as_slice())
+    );
+}
+
+#[test]
 fn stream_writer_writes_nan_and_rejects_infinity() {
     use mztab_m_api::{ColumnValues, DocumentStreamWriter, StreamTableInput};
 

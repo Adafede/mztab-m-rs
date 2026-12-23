@@ -494,7 +494,8 @@ impl Vocabularies {
 }
 
 /// Parses an mzTab-M document into structured columnar tables (or row dicts when
-/// `orient="rows"`), metadata, comments, and findings.
+/// `orient="rows"`), metadata, comments, and findings. With `validate=False` the
+/// findings are left empty; the data is the same.
 #[pyfunction]
 #[pyo3(signature = (text, *, format = None, validate = true, orient = "columns"))]
 fn parse<'py>(

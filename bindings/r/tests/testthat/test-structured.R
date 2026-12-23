@@ -68,7 +68,7 @@ test_that("write_mztab, read_mztab, file helpers, and base merge work", {
   expect_true(grepl("MTD\ttitle\tUpdated\n", merged, fixed = TRUE))
 })
 
-test_that("validate = FALSE fast path and typed double/integer columns work", {
+test_that("validate = FALSE and typed double/integer columns work", {
   meta <- data.frame(
     key = c("mzTab-version", "mzTab-profile", "mzTab-ID"),
     value = c("2.1.0-M", "M+S", "FAST-R"),
@@ -103,4 +103,14 @@ test_that("NaN is written as NaN, NA as null, and infinity is an error", {
     expect_error(write_mztab(meta, smf = smf), "infinite")
     expect_error(write_mztab(meta, smf = smf, format = "json"), "infinite")
   }
+})
+
+test_that("validate = FALSE returns the data of validate = TRUE", {
+  tsv <- "MTD\tmzTab-version\t2.1.0-M\nSMH\tSML_ID\tchemical_name\tbest_id_confidence_value\nSML\t1\t\t 0.5 \n"
+  checked <- read_mztab(tsv)
+  unchecked <- read_mztab(tsv, validate = FALSE)
+  expect_gt(nrow(checked$findings), 0L)
+  expect_identical(nrow(unchecked$findings), 0L)
+  expect_identical(unchecked$sml, checked$sml)
+  expect_identical(unchecked$metadata, checked$metadata)
 })

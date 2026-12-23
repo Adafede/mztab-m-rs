@@ -116,6 +116,10 @@ fn cell_text_to_opt(cell: &Cell<'_, Text<'_>>) -> Option<String> {
     }
 }
 
+fn raw_to_opt(raw: &Raw<'_>) -> Option<String> {
+    (raw.as_str() != NULL).then(|| raw.as_str().to_string())
+}
+
 fn cell_dec_to_opt(cell: &Cell<'_, Decimal<'_>>) -> Option<String> {
     match cell {
         Cell::Null => None,
@@ -202,7 +206,7 @@ fn extract_sml(table: &Table<'_, SmlColumn, SmlRow<'_>>) -> TableData {
             row.abundance.get(num_i).and_then(cell_dec_to_opt)
         }
         Column::Opt(_) => row.opt.get(opt_i).and_then(cell_text_to_opt),
-        Column::Unknown(_) => row.unknown.get(unk_i).map(|r| r.as_str().to_string()),
+        Column::Unknown(_) => row.unknown.get(unk_i).and_then(raw_to_opt),
     })
 }
 
@@ -228,7 +232,7 @@ fn extract_smf(table: &Table<'_, SmfColumn, SmfRow<'_>>) -> TableData {
             row.abundance.get(num_i).and_then(cell_dec_to_opt)
         }
         Column::Opt(_) => row.opt.get(opt_i).and_then(cell_text_to_opt),
-        Column::Unknown(_) => row.unknown.get(unk_i).map(|r| r.as_str().to_string()),
+        Column::Unknown(_) => row.unknown.get(unk_i).and_then(raw_to_opt),
     })
 }
 
@@ -257,17 +261,14 @@ fn extract_sme(table: &Table<'_, SmeColumn, SmeRow<'_>>) -> TableData {
             row.id_confidence.get(num_i).and_then(cell_dec_to_opt)
         }
         Column::Opt(_) => row.opt.get(opt_i).and_then(cell_text_to_opt),
-        Column::Unknown(_) => row.unknown.get(unk_i).map(|r| r.as_str().to_string()),
+        Column::Unknown(_) => row.unknown.get(unk_i).and_then(raw_to_opt),
     })
 }
 
 /// Parses TSV or JSON mzTab-M bytes into a structured, columnar [`DocumentData`],
-/// optionally skipping DOM validation on TSV inputs for fast streaming reads.
+/// with the reader's findings only when `validate` is set. The data is the same either way.
 #[must_use]
 pub fn parse_document_with_options(bytes: &[u8], format: Format, validate: bool) -> DocumentData {
-    if format == Format::Tsv && !validate {
-        return parse_tsv_fast(bytes);
-    }
     let parsed = read_borrowed(bytes, format);
     let mut metadata = Vec::new();
     let mut buf = String::new();
@@ -308,137 +309,6 @@ pub fn parse_document_with_options(bytes: &[u8], format: Format, validate: bool)
 #[must_use]
 pub fn parse_document(bytes: &[u8], format: Format) -> DocumentData {
     parse_document_with_options(bytes, format, true)
-}
-
-struct FastTable {
-    columns: Vec<ColumnData>,
-    nrows: usize,
-}
-
-impl FastTable {
-    const fn new() -> Self {
-        Self {
-            columns: Vec::new(),
-            nrows: 0,
-        }
-    }
-    fn set_header(&mut self, fields: &[&str]) {
-        if !self.columns.is_empty() {
-            return;
-        }
-        self.columns = fields
-            .iter()
-            .map(|&name| ColumnData {
-                name: name.to_string(),
-                values: Vec::new(),
-            })
-            .collect();
-    }
-    fn push_row(&mut self, fields: &[&str]) {
-        if self.columns.is_empty() {
-            return;
-        }
-        for (i, col) in self.columns.iter_mut().enumerate() {
-            let val = fields.get(i).copied().and_then(|cell| {
-                if cell == NULL || cell.is_empty() {
-                    None
-                } else {
-                    Some(cell.to_string())
-                }
-            });
-            col.values.push(val);
-        }
-        self.nrows += 1;
-    }
-    fn into_data(self) -> Option<TableData> {
-        if self.columns.is_empty() {
-            None
-        } else {
-            Some(TableData {
-                columns: self.columns,
-                nrows: self.nrows,
-            })
-        }
-    }
-}
-
-/// Fast single-pass TSV reader that skips typed DOM construction and validation.
-fn parse_tsv_fast(bytes: &[u8]) -> DocumentData {
-    let text = String::from_utf8_lossy(bytes);
-    let mut metadata = Vec::new();
-    let mut comments = Vec::new();
-    let mut sml = FastTable::new();
-    let mut smf = FastTable::new();
-    let mut sme = FastTable::new();
-    let mut fields: Vec<&str> = Vec::with_capacity(32);
-
-    for raw_line in text.split('\n') {
-        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-        let line = line.strip_prefix('\u{feff}').unwrap_or(line);
-        if line.is_empty() {
-            continue;
-        }
-        let Some((prefix, rest)) = line.split_once('\t') else {
-            if line == "COM" {
-                comments.push(String::new());
-            } else if line == "SMH" {
-                sml.set_header(&[]);
-            } else if line == "SFH" {
-                smf.set_header(&[]);
-            } else if line == "SEH" {
-                sme.set_header(&[]);
-            }
-            continue;
-        };
-        match prefix {
-            "MTD" => {
-                if let Some((k, v)) = rest.split_once('\t') {
-                    metadata.push((k.to_string(), v.to_string()));
-                }
-            }
-            "COM" => comments.push(rest.to_string()),
-            "SMH" => {
-                fields.clear();
-                fields.extend(rest.split('\t'));
-                sml.set_header(&fields);
-            }
-            "SML" => {
-                fields.clear();
-                fields.extend(rest.split('\t'));
-                sml.push_row(&fields);
-            }
-            "SFH" => {
-                fields.clear();
-                fields.extend(rest.split('\t'));
-                smf.set_header(&fields);
-            }
-            "SMF" => {
-                fields.clear();
-                fields.extend(rest.split('\t'));
-                smf.push_row(&fields);
-            }
-            "SEH" => {
-                fields.clear();
-                fields.extend(rest.split('\t'));
-                sme.set_header(&fields);
-            }
-            "SME" => {
-                fields.clear();
-                fields.extend(rest.split('\t'));
-                sme.push_row(&fields);
-            }
-            _ => {}
-        }
-    }
-
-    DocumentData {
-        metadata,
-        sml: sml.into_data(),
-        smf: smf.into_data(),
-        sme: sme.into_data(),
-        comments,
-        findings: Vec::new(),
-    }
 }
 
 fn render_meta_value(value: mztab_m::ValueRef<'_, '_>, buf: &mut String) -> String {

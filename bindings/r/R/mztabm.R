@@ -114,7 +114,7 @@ validate <- function(text, vocabularies = character(), layer = "semantic",
 #' Parse an mzTab-M document into structured tables
 #'
 #' @inheritParams validate
-#' @param validate Logical; when `FALSE` on TSV inputs, skips DOM validation for faster reads.
+#' @param validate Logical; when `FALSE`, no findings are returned. The data is the same.
 #' @return A list with `metadata` (`key`/`value` data frame), `sml`, `smf`,
 #'   `sme` (data frames or `NULL`), `comments` (character vector), and
 #'   `findings` (data frame).
@@ -127,7 +127,7 @@ read_mztab <- function(text, format = NULL, validate = TRUE) {
 #'
 #' @param path Path to an mzTab-M TSV or JSON file.
 #' @param format `"tsv"`, `"json"`, or `NULL` to detect it.
-#' @param validate Logical; when `FALSE` on TSV inputs, skips DOM validation for faster reads.
+#' @param validate Logical; when `FALSE`, no findings are returned. The data is the same.
 #' @return Same structure as [read_mztab()].
 #' @export
 read_mztab_file <- function(path, format = NULL, validate = TRUE) {

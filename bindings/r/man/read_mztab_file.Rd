@@ -11,7 +11,7 @@ read_mztab_file(path, format = NULL, validate = TRUE)
 
 \item{format}{\code{"tsv"}, \code{"json"}, or \code{NULL} to detect it.}
 
-\item{validate}{Logical; when \code{FALSE} on TSV inputs, skips DOM validation for faster reads.}
+\item{validate}{Logical; when \code{FALSE}, no findings are returned. The data is the same.}
 }
 \value{
 Same structure as \code{\link[=read_mztab]{read_mztab()}}.
