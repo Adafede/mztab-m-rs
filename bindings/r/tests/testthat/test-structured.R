@@ -91,3 +91,16 @@ test_that("validate = FALSE fast path and typed double/integer columns work", {
   expect_identical(fast$sml$SML_ID, c("1", "2", NA_character_))
   expect_identical(fast$sml$exp_mass_to_charge, c("100.5", NA_character_, "0"))
 })
+
+test_that("NaN is written as NaN, NA as null, and infinity is an error", {
+  meta <- data.frame(key = "mzTab-version", value = "2.1.0-M", stringsAsFactors = FALSE)
+  smf <- data.frame(SMF_ID = 1:2, exp_mass_to_charge = c(NaN, NA_real_))
+  expect_true(grepl("SMF\t1\tNaN\nSMF\t2\tnull\n", write_mztab(meta, smf = smf), fixed = TRUE))
+  json <- write_mztab(meta, smf = smf, format = "json")
+  expect_identical(read_mztab(json)$smf$exp_mass_to_charge, c("NaN", NA_character_))
+  for (x in c(Inf, -Inf)) {
+    smf <- data.frame(SMF_ID = 1L, exp_mass_to_charge = x)
+    expect_error(write_mztab(meta, smf = smf), "infinite")
+    expect_error(write_mztab(meta, smf = smf, format = "json"), "infinite")
+  }
+})

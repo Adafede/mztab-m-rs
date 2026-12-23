@@ -562,3 +562,42 @@ fn stream_writer_writes_every_row_and_rejects_ragged_columns() {
     assert!(err.is_err());
     assert_eq!(ragged.finish(&[]).expect("finish"), "");
 }
+
+#[test]
+fn stream_writer_writes_nan_and_rejects_infinity() {
+    use mztab_m_api::{ColumnValues, DocumentStreamWriter, StreamTableInput};
+
+    let dense = [1.5, f64::NAN];
+    let sparse = [Some(f64::NAN), None];
+    let mut writer = DocumentStreamWriter::new(String::new());
+    writer
+        .write_smf(&StreamTableInput {
+            columns: vec![
+                ("exp_mass_to_charge", ColumnValues::DenseFloat64(&dense)),
+                ("retention_time_in_seconds", ColumnValues::Float64(&sparse)),
+            ],
+        })
+        .expect("smf");
+    assert_eq!(
+        writer.finish(&[]).expect("finish"),
+        "SFH\texp_mass_to_charge\tretention_time_in_seconds\nSMF\t1.5\tNaN\nSMF\tNaN\tnull\n"
+    );
+
+    for infinite in [f64::INFINITY, f64::NEG_INFINITY] {
+        let mut writer = DocumentStreamWriter::new(String::new());
+        let dense = writer.write_smf(&StreamTableInput {
+            columns: vec![(
+                "exp_mass_to_charge",
+                ColumnValues::DenseFloat64(&[infinite]),
+            )],
+        });
+        assert!(dense.is_err());
+        let sparse = writer.write_smf(&StreamTableInput {
+            columns: vec![(
+                "exp_mass_to_charge",
+                ColumnValues::Float64(&[Some(infinite)]),
+            )],
+        });
+        assert!(sparse.is_err());
+    }
+}

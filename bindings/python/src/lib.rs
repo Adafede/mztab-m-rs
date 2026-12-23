@@ -185,34 +185,18 @@ impl OwnedColumn {
         }
     }
 
-    fn into_text_vec(self) -> Vec<Option<String>> {
-        let mut buf = String::new();
+    fn into_text_vec(self) -> PyResult<Vec<Option<String>>> {
+        let text = |x: f64| {
+            let mut buf = String::new();
+            fmt_f64_decimal(x, &mut buf).map_err(|e| error(&e))?;
+            Ok(buf)
+        };
         match self {
-            Self::Text(v) => v,
-            Self::Float64(v) => v
-                .into_iter()
-                .map(|o| {
-                    o.map(|x| {
-                        buf.clear();
-                        fmt_f64_decimal(x, &mut buf);
-                        buf.clone()
-                    })
-                })
-                .collect(),
-            Self::Int64(v) => v.into_iter().map(|o| o.map(|x| x.to_string())).collect(),
-            Self::DenseFloat64(v) => v
-                .into_iter()
-                .map(|x| {
-                    if x.is_finite() {
-                        buf.clear();
-                        fmt_f64_decimal(x, &mut buf);
-                        Some(buf.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect(),
-            Self::DenseInt32(v) => v.into_iter().map(|x| Some(x.to_string())).collect(),
+            Self::Text(v) => Ok(v),
+            Self::Float64(v) => v.into_iter().map(|o| o.map(text).transpose()).collect(),
+            Self::Int64(v) => Ok(v.into_iter().map(|o| o.map(|x| x.to_string())).collect()),
+            Self::DenseFloat64(v) => v.into_iter().map(|x| text(x).map(Some)).collect(),
+            Self::DenseInt32(v) => Ok(v.into_iter().map(|x| Some(x.to_string())).collect()),
         }
     }
 }
@@ -347,14 +331,9 @@ fn extract_mixed_text_column(list: &Bound<'_, PyList>) -> PyResult<OwnedColumn> 
         } else if let Ok(s) = item.cast::<PyString>() {
             out.push(Some(s.extract::<String>()?));
         } else if item.is_instance_of::<pyo3::types::PyFloat>() {
-            let v: f64 = item.extract()?;
             buf.clear();
-            fmt_f64_decimal(v, &mut buf);
-            out.push(if v.is_finite() {
-                Some(buf.clone())
-            } else {
-                None
-            });
+            fmt_f64_decimal(item.extract()?, &mut buf).map_err(|e| error(&e))?;
+            out.push(Some(buf.clone()));
         } else {
             out.push(Some(item.str()?.extract::<String>()?));
         }
@@ -417,7 +396,7 @@ fn extract_table(obj: Option<&Bound<'_, PyDict>>) -> PyResult<Option<OwnedTable>
     let mut cols = Vec::with_capacity(dict.len());
     for (k, v) in dict.iter() {
         let name: String = k.extract()?;
-        let values = extract_stream_column(&v)?.into_text_vec();
+        let values = extract_stream_column(&v)?.into_text_vec()?;
         cols.push((name, values));
     }
     Ok(Some(cols))

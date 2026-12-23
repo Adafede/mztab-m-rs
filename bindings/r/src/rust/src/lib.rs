@@ -343,7 +343,7 @@ fn stream_r_table<W: fmt::Write>(
 ) -> Result<()> {
     enum ColBuf<'a> {
         Chars(Vec<Option<String>>),
-        Real(&'a [f64]),
+        Real(Vec<Option<f64>>),
         Int(&'a [i32]),
     }
     let Nullable::NotNull(list) = obj else {
@@ -355,7 +355,8 @@ fn stream_r_table<W: fmt::Write>(
     for (name, val) in &entries {
         names.push((*name).to_owned());
         if let Some(real) = val.as_real_slice() {
-            cols_buf.push(ColBuf::Real(real));
+            let vals = real.iter().map(|&x| (!x.is_na()).then_some(x)).collect();
+            cols_buf.push(ColBuf::Real(vals));
         } else if let Some(ints) = val.as_integer_slice() {
             cols_buf.push(ColBuf::Int(ints));
         } else if let Some(strs) = val.as_str_vector() {
@@ -389,7 +390,7 @@ fn stream_r_table<W: fmt::Write>(
         .map(|(n, (cb, refs))| {
             let cv = match cb {
                 ColBuf::Chars(_) => ColumnValues::Text(refs.as_slice()),
-                ColBuf::Real(s) => ColumnValues::DenseFloat64(s),
+                ColBuf::Real(v) => ColumnValues::Float64(v),
                 ColBuf::Int(s) => ColumnValues::DenseInt32 {
                     values: s,
                     na_sentinel: Some(i32::MIN),
@@ -416,15 +417,14 @@ fn extract_table_as_text(obj: Nullable<List>) -> Result<Option<OwnedTable>> {
         let vals: Vec<Option<String>> = if let Some(real) = val.as_real_slice() {
             real.iter()
                 .map(|&x| {
-                    if x.is_finite() {
-                        buf.clear();
-                        fmt_f64_decimal(x, &mut buf);
-                        Some(buf.clone())
-                    } else {
-                        None
+                    if x.is_na() {
+                        return Ok(None);
                     }
+                    buf.clear();
+                    fmt_f64_decimal(x, &mut buf).map_err(api_err)?;
+                    Ok(Some(buf.clone()))
                 })
-                .collect()
+                .collect::<Result<_>>()?
         } else if let Some(ints) = val.as_integer_slice() {
             ints.iter()
                 .map(|&x| {

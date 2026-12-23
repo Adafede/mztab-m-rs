@@ -959,13 +959,13 @@ pub fn write_document(
 pub enum ColumnValues<'a> {
     /// Optional UTF-8 text cells (`None` emits `null`).
     Text(&'a [Option<&'a str>]),
-    /// Optional IEEE-754 floats (non-finite or `None` emits `null`).
+    /// Optional IEEE-754 floats (`None` emits `null`, NaN emits `NaN`, an infinity is an error).
     Float64(&'a [Option<f64>]),
     /// Optional signed 64-bit integers (`None` emits `null`).
     Int64(&'a [Option<i64>]),
     /// Optional signed 32-bit integers (`None` emits `null`).
     Int32(&'a [Option<i32>]),
-    /// Dense IEEE-754 float slice (non-finite emits `null`), suitable for zero-copy NumPy/R doubles.
+    /// Dense IEEE-754 float slice (NaN emits `NaN`, an infinity is an error), suitable for zero-copy `NumPy` doubles.
     DenseFloat64(&'a [f64]),
     /// Dense 32-bit integer slice with an optional NA sentinel (e.g. `i32::MIN` for R integers).
     DenseInt32 {
@@ -1010,16 +1010,25 @@ impl StreamTableInput<'_> {
     }
 }
 
-/// Formats a finite `f64` as a plain decimal string (no scientific notation, no `-0`),
-/// writing `null` for non-finite values.
-pub fn fmt_f64_decimal(v: f64, buf: &mut String) {
-    if !v.is_finite() {
-        buf.push_str(NULL);
+/// Formats an `f64` as an mzTab-M number: a plain decimal string (no scientific
+/// notation, no `-0`), or `NaN` for a value that could not be calculated.
+///
+/// # Errors
+///
+/// Returns [`Error::Input`] for an infinity, which mzTab-M cannot represent.
+pub fn fmt_f64_decimal(v: f64, buf: &mut String) -> Result<(), Error> {
+    if v.is_nan() {
+        buf.push_str("NaN");
+    } else if v.is_infinite() {
+        return Err(Error::Input(String::from(
+            "an infinite number cannot be written in mzTab-M",
+        )));
     } else if v == 0.0 {
         buf.push('0');
     } else {
         let _ = write!(buf, "{v}").ok();
     }
+    Ok(())
 }
 
 fn check_no_tsv_control(label: &str, value: &str) -> Result<(), Error> {
@@ -1137,7 +1146,7 @@ impl<W: fmt::Write> DocumentStreamWriter<W> {
                     },
                     ColumnValues::Float64(vals) => match vals.get(r).copied().flatten() {
                         None => self.line_buf.push_str(NULL),
-                        Some(v) => fmt_f64_decimal(v, &mut self.line_buf),
+                        Some(v) => fmt_f64_decimal(v, &mut self.line_buf)?,
                     },
                     ColumnValues::Int64(vals) => match vals.get(r).copied().flatten() {
                         None => self.line_buf.push_str(NULL),
@@ -1153,7 +1162,7 @@ impl<W: fmt::Write> DocumentStreamWriter<W> {
                     },
                     ColumnValues::DenseFloat64(vals) => match vals.get(r).copied() {
                         None => self.line_buf.push_str(NULL),
-                        Some(v) => fmt_f64_decimal(v, &mut self.line_buf),
+                        Some(v) => fmt_f64_decimal(v, &mut self.line_buf)?,
                     },
                     ColumnValues::DenseInt32 {
                         values,
@@ -1180,8 +1189,8 @@ impl<W: fmt::Write> DocumentStreamWriter<W> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Input`] if column lengths differ or any cell contains tabs/line breaks,
-    /// or [`Error::Write`] if the sink fails.
+    /// Returns [`Error::Input`] if column lengths differ, any cell contains tabs/line breaks,
+    /// or a number is infinite, or [`Error::Write`] if the sink fails.
     pub fn write_sml(&mut self, table: &StreamTableInput<'_>) -> Result<(), Error> {
         self.write_section("SMH", "SML", table)
     }

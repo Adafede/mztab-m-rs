@@ -124,7 +124,7 @@ class StructuredApiTests(unittest.TestCase):
         }
         tsv = mztab_m.write(meta, sml=sml, comments=["fast"])
         self.assertIn("SML\t1\t100.5\t0.95\tA\n", tsv)
-        self.assertIn("SML\t2\tnull\tnull\tnull\n", tsv)
+        self.assertIn("SML\t2\tNaN\tnull\tnull\n", tsv)
         self.assertIn("SML\t3\t0\t0\tC\n", tsv)
 
         fast = mztab_m.parse(tsv, validate=False, orient="columns")
@@ -140,6 +140,24 @@ class StructuredApiTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             mztab_m.parse(tsv, orient="invalid")
+
+
+    def test_nan_is_written_and_infinity_is_rejected(self) -> None:
+        import array
+
+        meta = [("mzTab-version", "2.1.0-M")]
+        nan = float("nan")
+        for column in ([nan, None], [nan, "x"], array.array("d", [nan, 1.5])):
+            smf = {"SMF_ID": [1, 2], "exp_mass_to_charge": column}
+            self.assertIn("SMF\t1\tNaN\n", mztab_m.write(meta, smf=smf))
+            parsed = mztab_m.parse(mztab_m.write(meta, smf=smf, format="json"))
+            self.assertEqual(parsed["smf"]["exp_mass_to_charge"][0], "NaN")
+        for inf in (float("inf"), float("-inf")):
+            for column in ([inf], [inf, "x"], array.array("d", [inf])):
+                smf = {"SMF_ID": list(range(len(column))), "exp_mass_to_charge": column}
+                for fmt in ("tsv", "json"):
+                    with self.assertRaises(ValueError):
+                        mztab_m.write(meta, smf=smf, format=fmt)
 
 
 if __name__ == "__main__":
