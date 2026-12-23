@@ -8,3 +8,9 @@ timeout_multiplier = 2.5
 gitignore = true
 # Cap rustc lints inside mutant builds so denied lints do not mask real mutants as Unviable.
 cap_lints = true
+exclude_re = [
+    # `needs_key` and `needs_str` say which JSON strings are worth decoding. A builder
+    # ignores a string it did not ask for, so asking for more only costs time.
+    'needs_(key|str) -> bool with true',
+    'replace && with \|\| in .*::needs_(key|str)',
+]
