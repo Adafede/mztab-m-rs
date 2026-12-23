@@ -107,11 +107,7 @@ fn run_validate_batch(
     let vocab = load_vocabularies(opts, io)?;
     let multi = source.files.len() > 1;
     let mut any_failing = false;
-    let mut json_results: Vec<(&str, Findings)> = if multi && opts.output_json {
-        Vec::with_capacity(source.files.len())
-    } else {
-        Vec::new()
-    };
+    let mut json_results: Vec<(&str, Findings)> = Vec::new();
 
     for file in &source.files {
         let bytes = read_bytes(file, io)?;
