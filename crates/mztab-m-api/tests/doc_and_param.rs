@@ -531,3 +531,34 @@ fn document_covers_section_only_and_error_paths() {
     let mut bad_tsv = FailSink;
     assert!(mztab_m_api::write_document_to(&valid_min, Format::Tsv, None, &mut bad_tsv).is_err());
 }
+
+#[test]
+fn stream_writer_writes_every_row_and_rejects_ragged_columns() {
+    use mztab_m_api::{ColumnValues, DocumentStreamWriter, StreamTableInput};
+
+    let ids = [Some(1_i32), Some(2)];
+    let names = [Some("a"), Some("b")];
+    let mut writer = DocumentStreamWriter::new(String::new());
+    writer
+        .write_sml(&StreamTableInput {
+            columns: vec![
+                ("SML_ID", ColumnValues::Int32(&ids)),
+                ("chemical_name", ColumnValues::Text(&names)),
+            ],
+        })
+        .expect("sml");
+    assert_eq!(
+        writer.finish(&[]).expect("finish"),
+        "SMH\tSML_ID\tchemical_name\nSML\t1\ta\nSML\t2\tb\n"
+    );
+
+    let mut ragged = DocumentStreamWriter::new(String::new());
+    let err = ragged.write_sml(&StreamTableInput {
+        columns: vec![
+            ("SML_ID", ColumnValues::Int32(&ids)),
+            ("chemical_name", ColumnValues::Text(&names[..1])),
+        ],
+    });
+    assert!(err.is_err());
+    assert_eq!(ragged.finish(&[]).expect("finish"), "");
+}
