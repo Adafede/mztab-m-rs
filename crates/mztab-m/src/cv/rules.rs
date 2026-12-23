@@ -35,9 +35,9 @@ pub(super) const RULES: &[Rule] = &[
         ],
     },
     Rule {
-        id: "msrun_scan_polarity_must",
+        id: "msrun_scan_polarity_may",
         target: Target::MsRunScanPolarity,
-        requirement: Requirement::Must,
+        requirement: Requirement::May,
         logic: Logic::Or,
         terms: &[
             RuleTerm { accession: "MS:1000129", name: "negative scan", use_term: true, allow_children: false, repeatable: false },
@@ -59,6 +59,9 @@ pub(super) const RULES: &[Rule] = &[
         requirement: Requirement::May,
         logic: Logic::Or,
         terms: &[
+            RuleTerm { accession: "COB:0000110", name: "material processing", use_term: false, allow_children: true, repeatable: true },
+            RuleTerm { accession: "CHMO:0001577", name: "extraction", use_term: false, allow_children: true, repeatable: true },
+            RuleTerm { accession: "CHMO:0000999", name: "separation method", use_term: false, allow_children: true, repeatable: true },
             RuleTerm { accession: "OBI:0000094", name: "material processing", use_term: false, allow_children: true, repeatable: true },
         ],
     },
@@ -86,7 +89,7 @@ pub(super) const RULES: &[Rule] = &[
         requirement: Requirement::May,
         logic: Logic::And,
         terms: &[
-            RuleTerm { accession: "MS:1000451", name: "mass analyzer", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "MS:1000451", name: "mass analyzer", use_term: false, allow_children: true, repeatable: true },
         ],
     },
     Rule {
@@ -123,8 +126,8 @@ pub(super) const RULES: &[Rule] = &[
         requirement: Requirement::May,
         logic: Logic::Or,
         terms: &[
-            RuleTerm { accession: "PRIDE:0000033", name: "NEWT", use_term: false, allow_children: true, repeatable: false },
-            RuleTerm { accession: "NCBITaxon:1", name: "root", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "PRIDE:0000033", name: "NEWT", use_term: false, allow_children: true, repeatable: true },
+            RuleTerm { accession: "NCBITaxon:1", name: "root", use_term: false, allow_children: true, repeatable: true },
         ],
     },
     Rule {
@@ -133,8 +136,8 @@ pub(super) const RULES: &[Rule] = &[
         requirement: Requirement::May,
         logic: Logic::Or,
         terms: &[
-            RuleTerm { accession: "BTO:0000000", name: "tissues, cell types and enzyme sources", use_term: false, allow_children: true, repeatable: false },
-            RuleTerm { accession: "PRIDE:0000442", name: "Tissue not applicable to dataset", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "BTO:0000000", name: "tissues, cell types and enzyme sources", use_term: false, allow_children: true, repeatable: true },
+            RuleTerm { accession: "PRIDE:0000442", name: "Tissue not applicable to dataset", use_term: false, allow_children: true, repeatable: true },
         ],
     },
     Rule {
@@ -143,7 +146,7 @@ pub(super) const RULES: &[Rule] = &[
         requirement: Requirement::May,
         logic: Logic::And,
         terms: &[
-            RuleTerm { accession: "CL:0000000", name: "cell", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "CL:0000000", name: "cell", use_term: false, allow_children: true, repeatable: true },
         ],
     },
     Rule {
@@ -152,8 +155,8 @@ pub(super) const RULES: &[Rule] = &[
         requirement: Requirement::May,
         logic: Logic::Or,
         terms: &[
-            RuleTerm { accession: "DOID:4", name: "disease", use_term: false, allow_children: true, repeatable: false },
-            RuleTerm { accession: "PRIDE:0000018", name: "Disease free", use_term: true, allow_children: true, repeatable: false },
+            RuleTerm { accession: "DOID:4", name: "disease", use_term: false, allow_children: true, repeatable: true },
+            RuleTerm { accession: "PRIDE:0000018", name: "Disease free", use_term: true, allow_children: true, repeatable: true },
         ],
     },
     Rule {
@@ -235,6 +238,8 @@ pub(super) const RULES: &[Rule] = &[
             RuleTerm { accession: "UO:0000051", name: "concentration unit", use_term: false, allow_children: true, repeatable: false },
             RuleTerm { accession: "MS:1000043", name: "intensity unit", use_term: false, allow_children: true, repeatable: false },
             RuleTerm { accession: "UO:0000006", name: "substance unit", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "NCIT:C48207", name: "Unit of Concentration", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "NCIT:C48453", name: "Unit of Amount of Substance", use_term: false, allow_children: true, repeatable: false },
             RuleTerm { accession: "MS:1001805", name: "quantification datatype", use_term: false, allow_children: true, repeatable: false },
         ],
     },
@@ -248,6 +253,8 @@ pub(super) const RULES: &[Rule] = &[
             RuleTerm { accession: "UO:0000051", name: "concentration unit", use_term: false, allow_children: true, repeatable: false },
             RuleTerm { accession: "MS:1000043", name: "intensity unit", use_term: false, allow_children: true, repeatable: false },
             RuleTerm { accession: "UO:0000006", name: "substance unit", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "NCIT:C48207", name: "Unit of Concentration", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "NCIT:C48453", name: "Unit of Amount of Substance", use_term: false, allow_children: true, repeatable: false },
             RuleTerm { accession: "MS:1001805", name: "quantification datatype", use_term: false, allow_children: true, repeatable: false },
         ],
     },
@@ -267,15 +274,17 @@ pub(super) const RULES: &[Rule] = &[
         logic: Logic::Or,
         terms: &[
             RuleTerm { accession: "MS:1002888", name: "small molecule confidence measure", use_term: false, allow_children: true, repeatable: true },
+            RuleTerm { accession: "MS:1003303", name: "spectral similarity", use_term: false, allow_children: true, repeatable: true },
         ],
     },
     Rule {
         id: "best_id_confidence_measure_must",
         target: Target::SmlBestIdConfidenceMeasure,
         requirement: Requirement::Must,
-        logic: Logic::And,
+        logic: Logic::Or,
         terms: &[
             RuleTerm { accession: "MS:1002888", name: "small molecule confidence measure", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "MS:1003303", name: "spectral similarity", use_term: false, allow_children: true, repeatable: false },
         ],
     },
     Rule {
@@ -303,7 +312,7 @@ pub(super) const RULES: &[Rule] = &[
         logic: Logic::Xor,
         terms: &[
             RuleTerm { accession: "MS:1001058", name: "quality estimation by manual validation", use_term: true, allow_children: false, repeatable: false },
-            RuleTerm { accession: "MS:1001060", name: "search type", use_term: false, allow_children: true, repeatable: false },
+            RuleTerm { accession: "MS:1001080", name: "search type", use_term: false, allow_children: true, repeatable: false },
             RuleTerm { accession: "MS:1000531", name: "software", use_term: false, allow_children: true, repeatable: false },
         ],
     },

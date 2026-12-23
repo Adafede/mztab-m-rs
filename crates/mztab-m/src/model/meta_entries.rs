@@ -106,7 +106,7 @@ impl<'r, 'a> Collector<'r, 'a> {
             );
             e.one(k(MsRunKey::Hash), &x.hash, V::Text);
             e.one(k(MsRunKey::HashMethod), &x.hash_method, V::Param);
-            e.one(k(MsRunKey::Parameters), &x.parameters, V::ParamList);
+            e.one(k(MsRunKey::Parameters), &x.parameters, V::ExtendedParamList);
             e.one(k(MsRunKey::UsiIdentifier), &x.usi_identifier, V::Text);
         }
         for (n, x) in m.assay.iter() {
@@ -117,7 +117,7 @@ impl<'r, 'a> Collector<'r, 'a> {
             e.one(k(AssayKey::SampleRef), &x.sample_ref, V::SampleRef);
             e.one(k(AssayKey::MsRunRef), &x.ms_run_ref, V::MsRunRefs);
             e.one(k(AssayKey::ProtocolRefs), &x.protocol_refs, V::ProtocolRefs);
-            e.one(k(AssayKey::Parameters), &x.parameters, V::ParamList);
+            e.one(k(AssayKey::Parameters), &x.parameters, V::ExtendedParamList);
         }
     }
 
@@ -164,7 +164,11 @@ impl<'r, 'a> Collector<'r, 'a> {
             e.one(k(ProtocolKey::Name), &x.name, V::Text);
             e.one(k(ProtocolKey::Type), &x.type_, V::Param);
             e.one(k(ProtocolKey::Description), &x.description, V::Text);
-            e.one(k(ProtocolKey::Parameters), &x.parameters, V::ParamList);
+            e.one(
+                k(ProtocolKey::Parameters),
+                &x.parameters,
+                V::ExtendedParamList,
+            );
         }
         e.each(&m.custom, MtdKey::Custom, V::ParamList);
         for (n, x) in m.cv.iter() {

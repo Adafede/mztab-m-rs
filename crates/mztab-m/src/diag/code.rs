@@ -389,7 +389,7 @@ mod tests {
         );
         assert_eq!(
             Code::VersionSyntax.spec_ref().to_string(),
-            "https://github.com/HUPO-PSI/mzTab-M/blob/e66c19e1d5c2e61cd721cb3bd6134389184cf778/specification_documents/mzTab_m_2_1_schema.adoc#mztab-version",
+            "https://github.com/HUPO-PSI/mzTab-M/blob/cfc0e335d0402e5aebf45820f47d4ad0f510db11/specification_documents/mzTab_m_2_1_schema.adoc#mztab-version",
             "url"
         );
     }

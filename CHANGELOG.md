@@ -14,7 +14,7 @@ released (currently pre-`1.0`).
   byte-exact round-trip writing (`write`, `to_string`), three-layer validation
   (`validate::syntax`, `validate::structure`, `validate::semantic`, `validate::all`),
   and optional `json` feature targeting the pinned HUPO-PSI mzTab-M 2.1 draft
-  (`e66c19e`) plus `2.0.0-M` compatibility.
+  (`cfc0e33`) plus `2.0.0-M` compatibility.
 - Zero-copy (`Ontology<'a>`) and owned (`OwnedOntology`) OBO 1.4 term lookup in
   `mztab-m-obo`, with `is_a` / `part_of` traversal and exact-synonym matching.
 - Shared `mztab-m-api` crate (`Format::resolve`, `Settings::parse`,

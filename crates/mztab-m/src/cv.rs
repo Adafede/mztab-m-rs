@@ -15,7 +15,7 @@
 //!     .iter()
 //!     .find(|r| r.target == Target::MsRunScanPolarity)
 //!     .ok_or("no rule")?;
-//! assert_eq!(polarity.id, "msrun_scan_polarity_must");
+//! assert_eq!(polarity.id, "msrun_scan_polarity_may");
 //! assert_eq!(polarity.terms.len(), 2);
 //! # Ok::<(), &str>(())
 //! ```

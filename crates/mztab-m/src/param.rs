@@ -162,25 +162,137 @@ impl<'a> Param<'a> {
             Self::Cv { value, .. } | Self::User { value, .. } => value.as_ref(),
         }
     }
-}
 
-/// Writes the canonical form: `[label, accession, name, value]`, fields
-/// separated by `", "`, absent fields empty, and quotes only where needed.
-impl fmt::Display for Param<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    /// Writes everything before the value: `[label, accession, name, `.
+    fn fmt_head(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Cv {
                 label,
                 accession,
                 name,
                 ..
-            } => write!(f, "[{label}, {accession}, {name}, ")?,
-            Self::User { name, .. } => write!(f, "[, , {name}, ")?,
+            } => write!(f, "[{label}, {accession}, {name}, "),
+            Self::User { name, .. } => write!(f, "[, , {name}, "),
         }
+    }
+
+    fn without_value(self) -> Self {
+        match self {
+            Self::Cv {
+                label,
+                accession,
+                name,
+                ..
+            } => Self::Cv {
+                label,
+                accession,
+                name,
+                value: None,
+            },
+            Self::User { name, .. } => Self::User { name, value: None },
+        }
+    }
+}
+
+/// Writes the canonical form: `[label, accession, name, value]`, fields
+/// separated by `", "`, absent fields empty, and quotes only where needed.
+impl fmt::Display for Param<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.fmt_head(f)?;
         if let Some(value) = self.value() {
             value.fmt(f)?;
         }
         f.write_str("]")
+    }
+}
+
+/// A parameter whose value may itself be a parameter, as the `parameters`
+/// fields of `protocol[n]`, `ms_run[n]` and `assay[n]` allow (SPEC §6,
+/// "Parameter values").
+///
+/// The nested parameter is written unquoted in the value field, with all
+/// four fields, and is not itself nested. A quoted value that starts with
+/// `[` is plain text.
+///
+/// # Examples
+///
+/// ```
+/// use mztab_m::ExtendedParam;
+///
+/// let text = "[MS, MS:1000031, instrument model, [MS, MS:1001911, Q Exactive, ]]";
+/// let param = ExtendedParam::parse(text)?;
+/// assert_eq!(param.param().name().as_str(), "instrument model");
+/// assert_eq!(param.nested().map(|p| p.name().as_str()), Some("Q Exactive"));
+/// assert_eq!(param.to_string(), text);
+/// # Ok::<(), mztab_m::ParamError>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ExtendedParam<'a> {
+    param: Param<'a>,
+    nested: Option<Param<'a>>,
+}
+
+impl<'a> ExtendedParam<'a> {
+    /// A parameter with `value` as its value. Any plain value of `param` is
+    /// dropped.
+    #[must_use]
+    pub fn with_nested(param: Param<'a>, value: Param<'a>) -> Self {
+        Self {
+            param: param.without_value(),
+            nested: Some(value),
+        }
+    }
+
+    /// Parses one parameter, borrowing from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ParamError`] locating the first violation of the grammar
+    /// described under [`Param`], in the parameter or in its nested value.
+    pub fn parse(input: &'a str) -> Result<Self, ParamError> {
+        parse::parse_extended(input).map(|(param, nested)| Self { param, nested })
+    }
+
+    /// The parameter. It has no plain value when [`nested`](Self::nested)
+    /// is present.
+    #[must_use]
+    pub const fn param(&self) -> &Param<'a> {
+        &self.param
+    }
+
+    /// The parameter given as the value, if any.
+    #[must_use]
+    pub const fn nested(&self) -> Option<&Param<'a>> {
+        self.nested.as_ref()
+    }
+
+    pub(crate) fn into_parts(self) -> (Param<'a>, Option<Param<'a>>) {
+        (self.param, self.nested)
+    }
+
+    pub(crate) const fn from_parts(param: Param<'a>, nested: Option<Param<'a>>) -> Self {
+        Self { param, nested }
+    }
+}
+
+impl<'a> From<Param<'a>> for ExtendedParam<'a> {
+    fn from(param: Param<'a>) -> Self {
+        Self {
+            param,
+            nested: None,
+        }
+    }
+}
+
+impl fmt::Display for ExtendedParam<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.nested {
+            None => self.param.fmt(f),
+            Some(nested) => {
+                self.param.fmt_head(f)?;
+                write!(f, "{nested}]")
+            }
+        }
     }
 }
 
@@ -194,6 +306,75 @@ mod tests {
 
     fn text(s: &str) -> ParamText<'_> {
         ParamText::new(s).expect("valid test text")
+    }
+
+    #[test]
+    fn extended_parameter_nests_one_level() {
+        use super::{ExtendedParam, parse::ParamErrorKind};
+
+        let text = "[, , extraction solvent, [CHEBI, CHEBI:17790, methanol, ]]";
+        let nested = ExtendedParam::parse(text).expect("nested");
+        assert_eq!(
+            nested.param(),
+            &Param::User {
+                name: self::text("extraction solvent"),
+                value: None
+            }
+        );
+        assert_eq!(
+            nested.nested(),
+            Param::parse("[CHEBI, CHEBI:17790, methanol, ]")
+                .ok()
+                .as_ref()
+        );
+        assert_eq!(nested.to_string(), text);
+        let spaced =
+            ExtendedParam::parse("[,,extraction solvent,  [CHEBI,CHEBI:17790,methanol,] ]");
+        assert_eq!(spaced.as_ref(), Ok(&nested));
+
+        let outer = Param::parse("[MS, MS:1, model, dropped]").expect("outer");
+        let inner = Param::parse("[MS, MS:2, Q Exactive, ]").expect("inner");
+        assert_eq!(
+            ExtendedParam::with_nested(outer.clone(), inner.clone()).to_string(),
+            "[MS, MS:1, model, [MS, MS:2, Q Exactive, ]]"
+        );
+        assert_eq!(
+            ExtendedParam::with_nested(Param::parse("[, , n, v]").expect("user"), inner)
+                .to_string(),
+            "[, , n, [MS, MS:2, Q Exactive, ]]"
+        );
+
+        // A quoted value is text, and so is every value outside this type.
+        let plain = ExtendedParam::parse(r#"[, , n, "[a, b, c, d]"]"#).expect("plain");
+        assert_eq!(plain.nested(), None);
+        assert_eq!(
+            plain.param().value().map(ParamText::as_str),
+            Some("[a, b, c, d]")
+        );
+        assert_eq!(plain.to_string(), r#"[, , n, "[a, b, c, d]"]"#);
+        assert_eq!(
+            ExtendedParam::from(outer.clone()).to_string(),
+            outer.to_string()
+        );
+        assert!(Param::parse("[, , n, [, , a, ]]").is_err());
+
+        let fail = |input| ExtendedParam::parse(input).map_err(|e| (e.kind, e.offset));
+        assert_eq!(
+            fail("[, , n, [, , a, [, , b, ]]]"),
+            Err((ParamErrorKind::FieldCount { found: 7 }, 25))
+        );
+        assert_eq!(
+            fail("[, , n,  [MS, , a, ]]"),
+            Err((ParamErrorKind::HalfCv, 10))
+        );
+        assert_eq!(
+            fail("[, , n, [, , a, ] x]"),
+            Err((ParamErrorKind::MissingCloseBracket, 19))
+        );
+        assert_eq!(
+            fail("[, [, , a, ], n, ]"),
+            Err((ParamErrorKind::FieldCount { found: 7 }, 17))
+        );
     }
 
     #[test]

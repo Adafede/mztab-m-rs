@@ -67,7 +67,9 @@ pub(super) fn protocol_value<'a>(
         ProtocolKey::Name => put_elem_field!(meta.protocol, n, name, value, Text),
         ProtocolKey::Description => put_elem_field!(meta.protocol, n, description, value, Text),
         ProtocolKey::Type => put_elem_field!(meta.protocol, n, type_, value, Param),
-        ProtocolKey::Parameters => put_elem_field!(meta.protocol, n, parameters, value, ParamList),
+        ProtocolKey::Parameters => {
+            put_elem_field!(meta.protocol, n, parameters, value, ExtendedParamList)
+        }
     }
 }
 
@@ -153,7 +155,9 @@ pub(super) fn ms_run_value<'a>(
         MsRunKey::Format => put_elem_field!(meta.ms_run, n, format, value, Param),
         MsRunKey::IdFormat => put_elem_field!(meta.ms_run, n, id_format, value, Param),
         MsRunKey::HashMethod => put_elem_field!(meta.ms_run, n, hash_method, value, Param),
-        MsRunKey::Parameters => put_elem_field!(meta.ms_run, n, parameters, value, ParamList),
+        MsRunKey::Parameters => {
+            put_elem_field!(meta.ms_run, n, parameters, value, ExtendedParamList)
+        }
         MsRunKey::FragmentationMethod(m) => {
             put_elem_at!(meta.ms_run, n, fragmentation_method, m, value, ParamList)
         }
@@ -178,7 +182,9 @@ pub(super) fn assay_value<'a>(
         AssayKey::ProtocolRefs => {
             put_elem_field!(meta.assay, n, protocol_refs, value, ProtocolRefs)
         }
-        AssayKey::Parameters => put_elem_field!(meta.assay, n, parameters, value, ParamList),
+        AssayKey::Parameters => {
+            put_elem_field!(meta.assay, n, parameters, value, ExtendedParamList)
+        }
     }
 }
 

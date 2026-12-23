@@ -8,7 +8,7 @@ use core::fmt::Write as _;
 use core::num::NonZeroU32;
 
 use super::number::{parse_positive_int, plain_int};
-use super::param::read_param;
+use super::param::{read_extended_param, read_param};
 use super::{
     LazyPath, ReadCx, has_bad_tsv_chars, items, push_shape, single_item_is_unwritable,
     type_borrowed, type_cow, type_into, unknown_keys,
@@ -19,12 +19,12 @@ use crate::diag::location::Path;
 use crate::id::{AssayId, ElementId, InstrumentId, MsRunId, ProtocolId, SampleId, StudyVariableId};
 use crate::json::schema::{RefKind, RefsKind, Shape};
 use crate::json::value::Value;
-use crate::meta::key::MtdKey;
+use crate::meta::key::{MtdKey, ValueKind};
 use crate::model::List;
 use crate::model::colunit::ColUnit;
 use crate::model::meta_value::{InsertError, MtdValue};
 use crate::model::metadata::Metadata;
-use crate::param::Param;
+use crate::param::ExtendedParam;
 use crate::tsv::mtd::mtd_value;
 use crate::tsv::splitter::Splitter;
 use crate::tsv::typing;
@@ -141,12 +141,15 @@ const fn expected_shape(shape: Shape) -> &'static str {
 
 enum ParamItem<'n, 'a> {
     Null,
-    Obj(Param<'a>),
+    Obj(ExtendedParam<'a>),
     Str(&'n Cow<'a, str>),
 }
 
+/// Reads the items of a parameter array. With `nesting`, the value of a
+/// parameter object may be a parameter object.
 fn collect_meta_params<'n, 'a>(
     raw_items: &[(u32, &'n Value<'a>, Path)],
+    nesting: bool,
     cx: &mut ReadCx,
 ) -> Option<(Vec<ParamItem<'n, 'a>>, bool)> {
     let single = raw_items.len() == 1;
@@ -174,7 +177,13 @@ fn collect_meta_params<'n, 'a>(
                 collected.push(ParamItem::Str(s));
             }
             Value::Object(_) => {
-                if let Some(p) = read_param(item, LazyPath::Exact(here), &mut cx.findings) {
+                let at = LazyPath::Exact(here);
+                let param = if nesting {
+                    read_extended_param(item, at, &mut cx.findings)
+                } else {
+                    read_param(item, at, &mut cx.findings).map(ExtendedParam::from)
+                };
+                if let Some(p) = param {
                     collected.push(ParamItem::Obj(p));
                 } else {
                     aborted = true;
@@ -217,7 +226,8 @@ fn read_meta_params<'a>(
     if raw_items.is_empty() {
         return;
     }
-    let Some((collected, needs_tsv_join)) = collect_meta_params(&raw_items, cx) else {
+    let nesting = key.kind() == ValueKind::ExtendedParamList;
+    let Some((collected, needs_tsv_join)) = collect_meta_params(&raw_items, nesting, cx) else {
         return;
     };
     if needs_tsv_join {
@@ -226,18 +236,34 @@ fn read_meta_params<'a>(
         insert_mtd(key, val, at, meta, cx);
         return;
     }
-    let out = collected
-        .into_iter()
-        .zip(&raw_items)
-        .map(|(item, (_, _, here))| match item {
-            ParamItem::Null => Cell::Null,
-            ParamItem::Obj(p) => Cell::Value(p),
-            ParamItem::Str(s) => {
-                type_cow!(s, LazyPath::Exact(here), &mut cx.findings, typing::param)
-            }
-        })
-        .collect();
-    insert_mtd(key, MtdValue::ParamList(Cell::Value(out)), at, meta, cx);
+    let items = collected.into_iter().zip(&raw_items);
+    let value = if nesting {
+        let out = items
+            .map(|(item, (_, _, here))| match item {
+                ParamItem::Null => Cell::Null,
+                ParamItem::Obj(p) => Cell::Value(p),
+                ParamItem::Str(s) => type_cow!(
+                    s,
+                    LazyPath::Exact(here),
+                    &mut cx.findings,
+                    typing::extended_param
+                ),
+            })
+            .collect();
+        MtdValue::ExtendedParamList(Cell::Value(out))
+    } else {
+        let out = items
+            .map(|(item, (_, _, here))| match item {
+                ParamItem::Null => Cell::Null,
+                ParamItem::Obj(p) => Cell::Value(p.into_parts().0),
+                ParamItem::Str(s) => {
+                    type_cow!(s, LazyPath::Exact(here), &mut cx.findings, typing::param)
+                }
+            })
+            .collect();
+        MtdValue::ParamList(Cell::Value(out))
+    };
+    insert_mtd(key, value, at, meta, cx);
 }
 
 enum RefItem<'n, 'a> {

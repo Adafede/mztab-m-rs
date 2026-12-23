@@ -396,7 +396,7 @@ mod native {
     #[test]
     fn every_corpus_file_reads_as_recorded() {
         let (root, files) = corpus_files::files();
-        assert_eq!(files.len(), 21, "the pinned corpus has 21 TSV files");
+        assert_eq!(files.len(), 24, "the pinned corpus has 24 TSV files");
         let mut report = String::new();
         let mut rows = Vec::new();
         for path in files {

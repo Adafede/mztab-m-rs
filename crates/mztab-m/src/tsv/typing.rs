@@ -11,8 +11,8 @@ use crate::diag::location::Location;
 use crate::id::{ElementId, parse_index};
 use crate::model::List;
 use crate::model::colunit::{SpectraRef, SpectraRefError};
-use crate::param::Param;
 use crate::param::parse::ParamError;
+use crate::param::{ExtendedParam, Param};
 use crate::value::NULL;
 use crate::value::cell::Cell;
 use crate::value::decimal::Decimal;
@@ -183,6 +183,24 @@ pub(crate) fn param<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Param<'a>
     typed(cx, raw, Spaces::Trim, Param::parse, |e: ParamError| {
         (Code::ParamSyntax, e.offset, Detail::Param(e))
     })
+}
+
+/// Types one item of a `parameters` list, where spaces around the
+/// separating `|` are allowed.
+pub(crate) fn extended_param<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, ExtendedParam<'a>> {
+    let text = raw.text.trim_matches(' ');
+    let lead = raw.text.len() - raw.text.trim_start_matches(' ').len();
+    let item = raw.part(text, lead);
+    match typed(
+        cx,
+        item,
+        Spaces::Keep,
+        ExtendedParam::parse,
+        |e: ParamError| (Code::ParamSyntax, e.offset, Detail::Param(e)),
+    ) {
+        Cell::Invalid(_) => Cell::Invalid(Raw::new(raw.text)),
+        cell => cell,
+    }
 }
 
 pub(crate) fn decimal<'a>(cx: &mut Cx<'_>, raw: RawCell<'a>) -> Cell<'a, Decimal<'a>> {

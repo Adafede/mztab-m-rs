@@ -73,6 +73,21 @@ fn collect_metadata<'r>(mztab: &'r MzTab<'_>, out: &mut Vec<Use<'r>>) {
                     slot,
                 }));
             }
+            ValueRef::ExtendedParamList(Cell::Value(list)) => {
+                for extended in list.iter().filter_map(Cell::value) {
+                    out.push(Use {
+                        site: Site::Value(key),
+                        param: Cow::Borrowed(extended.param()),
+                        slot,
+                    });
+                    // The nested parameter is a value, not a term of the field.
+                    out.extend(extended.nested().map(|param| Use {
+                        site: Site::Value(key),
+                        param: Cow::Borrowed(param),
+                        slot: None,
+                    }));
+                }
+            }
             ValueRef::Text(Cell::Value(text)) => {
                 if let MtdKey::StudyVariable(id, StudyVariableKey::Name) = key
                     && param_svs.contains(&id)

@@ -35,6 +35,7 @@ fn has_invalid(value: ValueRef<'_, '_>) -> bool {
         ValueRef::SampleRef(c) => cell(c),
         ValueRef::ColUnit(c) => cell(c),
         ValueRef::ParamList(c) => list(c),
+        ValueRef::ExtendedParamList(c) => list(c),
         ValueRef::Publication(c) => list(c),
         ValueRef::MsRunRefs(c) => list(c),
         ValueRef::ProtocolRefs(c) => list(c),

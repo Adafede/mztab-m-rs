@@ -14,8 +14,8 @@ use crate::model::metadata::{
 };
 use crate::model::rows::{SmeRow, SmfRow, SmlRow};
 use crate::model::table::{Column, Header, OptColumn, OptName, Table};
-use crate::param::Param;
 use crate::param::text::{Accession, ParamText};
+use crate::param::{ExtendedParam, Param};
 use crate::read::event::{Event, Parsed};
 use crate::value::cell::Cell;
 use crate::value::decimal::Decimal;
@@ -177,6 +177,15 @@ impl<K: Ord + Copy + 'static, V: IntoOwned> IntoOwned for IndexMap<K, V> {
     }
 }
 
+impl IntoOwned for ExtendedParam<'_> {
+    type Owned = ExtendedParam<'static>;
+
+    fn into_owned(self) -> ExtendedParam<'static> {
+        let (param, nested) = self.into_parts();
+        ExtendedParam::from_parts(param.into_owned(), nested.into_owned())
+    }
+}
+
 impl IntoOwned for Param<'_> {
     type Owned = Param<'static>;
 
@@ -273,6 +282,7 @@ impl IntoOwned for MtdValue<'_> {
             MtdValue::Text(c) => MtdValue::Text(c.into_owned()),
             MtdValue::Param(c) => MtdValue::Param(c.into_owned()),
             MtdValue::ParamList(c) => MtdValue::ParamList(c.into_owned()),
+            MtdValue::ExtendedParamList(c) => MtdValue::ExtendedParamList(c.into_owned()),
             MtdValue::Publication(c) => MtdValue::Publication(c.into_owned()),
             MtdValue::InstrumentRef(c) => MtdValue::InstrumentRef(c.into_owned()),
             MtdValue::SampleRef(c) => MtdValue::SampleRef(c.into_owned()),

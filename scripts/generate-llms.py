@@ -35,7 +35,7 @@ FULL_BUNDLE = [
 
 LLMS_TXT = """# mztab-m-rs
 
-> Lossless parser, writer, three-layer validator, and TSV/JSON converter for HUPO-PSI mzTab-M metabolomics files (`2.1.0-M` draft pinned at `e66c19e` plus `2.0.0-M` compatibility). Runs identically in `#![no_std]` + `alloc` Rust (zero dependencies), the `mztab-m` CLI, Python, R, and WebAssembly.
+> Lossless parser, writer, three-layer validator, and TSV/JSON converter for HUPO-PSI mzTab-M metabolomics files (`2.1.0-M` draft pinned at `cfc0e33` plus `2.0.0-M` compatibility). Runs identically in `#![no_std]` + `alloc` Rust (zero dependencies), the `mztab-m` CLI, Python, R, and WebAssembly.
 
 ## Key invariants
 
@@ -46,7 +46,7 @@ LLMS_TXT = """# mztab-m-rs
 - Controlled-vocabulary checks are strictly offline (OBO 1.4 text via `mztab-m-obo`: borrowed `Ontology<'a>` or reusable `OwnedOntology`); no crate makes network requests.
 - `Vocabularies` (API, Python, R, WASM) and `mztab-m validate --cv ... FILE1 FILE2 ...` parse OBO files once and reuse them across documents.
 - CLI exit codes: `0` success, `1` findings at/above `--fail-on` (default: `error`) or `fmt --check` mismatch, `2` bad CLI args, `3` I/O or unwritable conversion error.
-- Pre-`1.0` and unpublished on crates.io, PyPI, and CRAN; 4 of 21 official spec examples validate with 0 `error`-level findings (see `corpus.md`).
+- Pre-`1.0` and unpublished on crates.io, PyPI, and CRAN; 15 of 24 official spec examples validate with 0 `error`-level findings (see `corpus.md`).
 
 ## Guides & API
 

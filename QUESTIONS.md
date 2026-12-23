@@ -1,6 +1,6 @@
 # Open Human and Domain Questions
 
-Each entry below requires a maintainer or HUPO-PSI community decision that cannot be proved from the pinned `2.1.0-M` specification (`e66c19e`) alone. Code never chooses silently where an entry remains open: every validation rule emits a typed `Code` whose severity or inclusion is explicitly configurable via `mztab_m::validate::Config` (`--severity CODE=LEVEL|off` on the CLI, `severities` in Python and R), and publication/release metadata remains blocked on explicit maintainer approval.
+Each entry below requires a maintainer or HUPO-PSI community decision that cannot be proved from the pinned `2.1.0-M` specification (`cfc0e33`) alone. Code never chooses silently where an entry remains open: every validation rule emits a typed `Code` whose severity or inclusion is explicitly configurable via `mztab_m::validate::Config` (`--severity CODE=LEVEL|off` on the CLI, `severities` in Python and R), and publication/release metadata remains blocked on explicit maintainer approval.
 
 | ID | Topic | Source | Affected code path | Explicit control |
 |---|---|---|---|---|

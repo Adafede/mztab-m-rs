@@ -86,6 +86,17 @@ const fn err(kind: ParamErrorKind, offset: usize) -> ParamError {
 type Field<'a> = (Option<ParamText<'a>>, usize);
 
 pub(super) fn parse_param(input: &str) -> Result<Param<'_>, ParamError> {
+    parse(input, false).map(|(param, _)| param)
+}
+
+/// Parses a parameter whose value may be a nested parameter: an unquoted
+/// value that starts with `[`. The nested parameter is returned apart, and
+/// the outer one then has no value.
+pub(super) fn parse_extended(input: &str) -> Result<(Param<'_>, Option<Param<'_>>), ParamError> {
+    parse(input, true)
+}
+
+fn parse(input: &str, nesting: bool) -> Result<(Param<'_>, Option<Param<'_>>), ParamError> {
     let inner = input
         .strip_prefix('[')
         .ok_or_else(|| err(ParamErrorKind::MissingOpenBracket, 0))?
@@ -94,26 +105,37 @@ pub(super) fn parse_param(input: &str) -> Result<Param<'_>, ParamError> {
     if let Some(at) = find_control(inner) {
         return Err(err(ParamErrorKind::ControlChar, at + 1));
     }
-    let [
-        (label, label_at),
-        (accession, _),
-        (name, name_at),
-        (value, _),
-    ] = split_four_fields(inner, input.len())?;
+    let (
+        [
+            (label, label_at),
+            (accession, _),
+            (name, name_at),
+            (value, _),
+        ],
+        nested,
+    ) = split_fields(inner, input.len(), nesting)?;
     let name = name.ok_or_else(|| err(ParamErrorKind::MissingName, name_at))?;
-    match (label, accession) {
-        (Some(label), Some(accession)) => Ok(Param::Cv {
+    let param = match (label, accession) {
+        (Some(label), Some(accession)) => Param::Cv {
             label,
             accession: Accession::new(accession),
             name,
             value,
-        }),
-        (None, None) => Ok(Param::User { name, value }),
-        _ => Err(err(ParamErrorKind::HalfCv, label_at)),
-    }
+        },
+        (None, None) => Param::User { name, value },
+        _ => return Err(err(ParamErrorKind::HalfCv, label_at)),
+    };
+    let nested = nested
+        .map(|(text, at)| parse_param(text).map_err(|e| err(e.kind, at + e.offset)))
+        .transpose()?;
+    Ok((param, nested))
 }
 
-fn split_four_fields(inner: &str, total_len: usize) -> Result<[Field<'_>; 4], ParamError> {
+/// The four fields and, with `nesting`, the text and input offset of a
+/// nested parameter in place of the fourth.
+type Fields<'a> = ([Field<'a>; 4], Option<(&'a str, usize)>);
+
+fn split_fields(inner: &str, total_len: usize, nesting: bool) -> Result<Fields<'_>, ParamError> {
     let mut fields: [Field<'_>; 4] = [(None, 0), (None, 0), (None, 0), (None, 0)];
     let mut found = 0;
     let mut rest = inner;
@@ -122,6 +144,11 @@ fn split_four_fields(inner: &str, total_len: usize) -> Result<[Field<'_>; 4], Pa
     // `inner.len() + 1` fields. The bound makes termination evident rather
     // than a consequence of the offset arithmetic.
     for _ in 0..=inner.len() {
+        let value = rest.trim_start_matches(' ');
+        if nesting && found == 3 && value.starts_with('[') {
+            let at = base + (rest.len() - value.len()) + 1;
+            return Ok((fields, Some((value.trim_end_matches(' '), at))));
+        }
         let (field, next) = scan_field(rest, base)?;
         if let Some(slot) = fields.get_mut(found) {
             *slot = (field, base + 1);
@@ -138,7 +165,7 @@ fn split_four_fields(inner: &str, total_len: usize) -> Result<[Field<'_>; 4], Pa
     if found != 4 {
         return Err(err(ParamErrorKind::FieldCount { found }, total_len - 1));
     }
-    Ok(fields)
+    Ok((fields, None))
 }
 
 /// Scans one field at the start of `rest` (located at `base` within `inner`).

@@ -21,10 +21,10 @@ client-side WebAssembly validator.
 <div class="site-callout">
 
 **Pre-1.0 draft status.** `mztab-m-rs` targets the unreleased HUPO-PSI mzTab-M
-`2.1.0-M` draft (pinned at [`e66c19e`](https://github.com/HUPO-PSI/mzTab-M/tree/e66c19e1d5c2e61cd721cb3bd6134389184cf778))
+`2.1.0-M` draft (pinned at [`cfc0e33`](https://github.com/HUPO-PSI/mzTab-M/tree/cfc0e335d0402e5aebf45820f47d4ad0f510db11))
 and validates `2.0.0-M` files under 2.0 rules. Nothing is published to
 crates.io, PyPI, or CRAN yet. Every TSV example in the pinned specification
-reads, streams, and validates without panicking; **4 of 21 files pass with
+reads, streams, and validates without panicking; **15 of 24 files pass with
 zero `error`-level findings** (see [Specification Example Corpus](corpus.md)).
 Open spec readings are tracked in [Specification Decisions](decisions.md).
 

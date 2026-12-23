@@ -26,6 +26,8 @@ pub enum ValueKind {
     Param,
     /// A `|`-separated parameter list.
     ParamList,
+    /// A `|`-separated list of parameters whose values may be parameters.
+    ExtendedParamList,
     /// A `|`-separated list of publication items.
     Publication,
     /// `instrument[n]`.
@@ -218,8 +220,8 @@ impl MtdKey {
                 | SampleKey::CellType(_)
                 | SampleKey::Disease(_)
                 | SampleKey::Custom(_),
-            )
-            | Self::Protocol(_, ProtocolKey::Parameters) => V::ParamList,
+            ) => V::ParamList,
+            Self::Protocol(_, ProtocolKey::Parameters) => V::ExtendedParamList,
             Self::Publication(_) => V::Publication,
             Self::MsRun(_, sub) => ms_run_kind(sub),
             Self::Assay(_, sub) => assay_kind(sub),
@@ -237,9 +239,8 @@ const fn ms_run_kind(sub: MsRunKey) -> ValueKind {
         MsRunKey::Location | MsRunKey::Hash | MsRunKey::UsiIdentifier => ValueKind::Text,
         MsRunKey::InstrumentRef => ValueKind::InstrumentRef,
         MsRunKey::Format | MsRunKey::IdFormat | MsRunKey::HashMethod => ValueKind::Param,
-        MsRunKey::FragmentationMethod(_) | MsRunKey::ScanPolarity(_) | MsRunKey::Parameters => {
-            ValueKind::ParamList
-        }
+        MsRunKey::FragmentationMethod(_) | MsRunKey::ScanPolarity(_) => ValueKind::ParamList,
+        MsRunKey::Parameters => ValueKind::ExtendedParamList,
     }
 }
 
@@ -249,7 +250,8 @@ const fn assay_kind(sub: AssayKey) -> ValueKind {
         AssayKey::SampleRef => ValueKind::SampleRef,
         AssayKey::MsRunRef => ValueKind::MsRunRefs,
         AssayKey::ProtocolRefs => ValueKind::ProtocolRefs,
-        AssayKey::Custom(_) | AssayKey::Parameters => ValueKind::ParamList,
+        AssayKey::Custom(_) => ValueKind::ParamList,
+        AssayKey::Parameters => ValueKind::ExtendedParamList,
     }
 }
 

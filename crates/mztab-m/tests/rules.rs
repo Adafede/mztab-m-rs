@@ -417,6 +417,21 @@ fn cases() -> Vec<(Code, Vec<u8>)> {
             )
             .bytes(),
         ),
+        // A parameter is a value only in the `parameters` fields, one level deep.
+        (
+            Code::ParamSyntax,
+            d().set("custom[1]", "[, , a, [, , b, ]]").bytes(),
+        ),
+        (
+            Code::ParamSyntax,
+            d().set("ms_run[1]-parameters", "[, , a, [, , b, [, , c, ]]]")
+                .bytes(),
+        ),
+        (
+            Code::CvUndeclared,
+            d().set("ms_run[1]-parameters", "[, , a, [NEW, NEW:1, b, ]]")
+                .bytes(),
+        ),
         (Code::CvVersion, d().set("cv[1]-version", "4.0.0").bytes()),
         (
             Code::Uri,
@@ -679,6 +694,22 @@ fn more_cases() -> Vec<(Code, Vec<u8>)> {
     cases
 }
 
+/// Valid edits for the rules that came with the 2.1 draft.
+fn clean_cases_of_the_draft() -> Vec<(Code, Vec<u8>)> {
+    let d = Doc::base;
+    vec![
+        // Spaces around the `|` of a `parameters` list are allowed.
+        (
+            Code::CellWhitespace,
+            d().set(
+                "assay[1]-parameters",
+                "[, , a, b] | [, , c, [MS, MS:1000031, instrument model, ]]",
+            )
+            .bytes(),
+        ),
+    ]
+}
+
 /// Edits that are valid for one code: each must not report it.
 fn clean_cases() -> Vec<(Code, Vec<u8>)> {
     let d = Doc::base;
@@ -805,7 +836,8 @@ fn more_cases_trigger_their_codes() {
 
 #[test]
 fn clean_cases_do_not_trigger_their_codes() {
-    for (i, (code, input)) in clean_cases().into_iter().enumerate() {
+    let cases = clean_cases().into_iter().chain(clean_cases_of_the_draft());
+    for (i, (code, input)) in cases.enumerate() {
         let found = codes(&input);
         assert!(
             !found.contains(&code),

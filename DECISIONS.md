@@ -17,11 +17,12 @@ Status values:
 Each entry follows the same format: ID, status, the sources involved, a
 description of the issue, the options, and the proposal.
 
-Sources were pinned on 2026-11-17:
+Sources were pinned on 2026-11-17 (mzTab-M moved to upstream `main` on
+2026-12-23):
 
 | Source | Commit |
 |---|---|
-| HUPO-PSI/mzTab-M | `e66c19e1d5c2e61cd721cb3bd6134389184cf778` (2026-10-15) |
+| HUPO-PSI/mzTab-M | `cfc0e335d0402e5aebf45820f47d4ad0f510db11` (2026-12-16) |
 | lifs-tools/jmzTab-m | `182e909a496f60d3d7866ecc2e1fad0e68d36e35` (2026-11-17) |
 | Adafede/rusti-graben | `dae14b32c7057d0e79b42fd9afb95d1fc2187c39` (2026-11-16) |
 
@@ -41,7 +42,7 @@ Abbreviations used for the sources:
 
 ### D-001: Target version is a draft — DECIDED (2026-11-17)
 
-> **Decision (maintainer):** target the pinned 2.1 draft (`e66c19e`) and
+> **Decision (maintainer):** target the pinned 2.1 draft (`cfc0e33`) and
 > also read and validate `2.0.0-M` files.
 
 - **Sources:** SPEC `:document-version: 2.1.0-InDevelopment July 2025 (DEVELOPMENT)`;
@@ -304,7 +305,7 @@ differential test harness expects each one.
 ### D-040: Test corpora as pinned git submodules, not vendored copies — PROPOSED (M0)
 
 - **Origin:** Originally planned as vendored copies, `third_party/mzTab-M`
-  (pinned to `e66c19e`) and `third_party/jmzTab-m` (pinned to `182e909`) are
+  (pinned to `cfc0e33`) and `third_party/jmzTab-m` (pinned to `182e909`) are
   tracked as git submodules instead.
 - **Why:**
   - Provenance is exact.
@@ -341,7 +342,7 @@ differential test harness expects each one.
   around a field are insignificant; field text cannot contain `"`, tab or
   line break; `name` is required; label and accession are both present (CV)
   or both absent (user).
-- **Corpus check (e66c19e):** about 35 000 bracketed cells. Every one with
+- **Corpus check (cfc0e33):** about 35 000 bracketed cells. Every one with
   more than three commas uses quotes; none is half-CV; none has a quote inside a
   field.
 - **Writer form:** `[label, accession, name, value]` with `", "` separators,
@@ -591,7 +592,7 @@ place in `validate/` to change if you decide otherwise.
   by jmzTab-m code and line (`Code::jmztab`), and fails on any disagreement
   not listed in `tests/oracle/expected-disagreements.tsv` with its J-/D-
   reference.
-- **Committed outputs:** all 21 TSV corpus files and both reader fixtures
+- **Committed outputs:** all 24 TSV corpus files and both reader fixtures
   now have committed jmzTab-m CLI outputs in `crates/mztab-m/tests/oracle/`
   (generated from `third_party/jmzTab-m` at `182e909`), and
   `disagreements_with_jmztab_are_explained` runs un-ignored in `cargo test`.
@@ -709,10 +710,9 @@ place in `validate/` to change if you decide otherwise.
   directly; only string-carried fallback cells and plain scalars delegate to
   `tsv::typing` / `tsv::mtd` with findings anchored directly at their RFC 6901
   `Location::Json(Path)`. JSON syntax errors are located by line and column.
-  The model owns its text (escaped strings), hence `'static`. Nested `Parameter`
-  objects inside `ExtendedParameter.value` are explicitly rejected with
-  `Code::JsonShape` (`expected a parameter`) because `Param::value` is flat
-  text/number in the mzTab-M model.
+  The model owns its text (escaped strings), hence `'static`. A `Parameter`
+  object as a parameter's `value` is read only in the three `parameters`
+  fields (D-096) and is `Code::JsonShape` (`expected a parameter`) elsewhere.
 - **Strings carry TSV text.** Where a structured value is expected
   (parameter, reference, list, number), a JSON string is that value's TSV
   text. The writer uses this for what it cannot put in JSON form (an
@@ -755,13 +755,12 @@ place in `validate/` to change if you decide otherwise.
   table without rows whose header is not the standard one. The line
   number is in the canonical TSV. A lossy conversion is available via `--lossy`.
 - **Comments** are carried as top-level `Comment` objects per D-075.
-- **Corpus agreement** (`tests/golden/json-corpus.txt`): of the 21 TSV
-  files, 9 read back from JSON as the same model; the two LipidCompass
-  files as the same up to column order (they interleave
-  `abundance_study_variable[n]` and `abundance_variation_study_variable[n]`,
-  which JSON groups); 10 are refused (unknown keys such as
-  `instrument[1]-analyzer` without its index, unknown columns, rows with
-  an extra trailing cell). The jmzTab-m JSON example (Progenesis) reads
+- **Corpus agreement** (`tests/golden/json-corpus.txt`): of the 24 TSV
+  files, 17 read back from JSON as the same model; 4 as the same up to
+  column order (they interleave `abundance_study_variable[n]` and
+  `abundance_variation_study_variable[n]`, which JSON groups); 3 are
+  refused (unknown keys such as `instrument[1]-analyzer` without its
+  index, unknown columns, rows with an extra trailing cell). The jmzTab-m JSON example (Progenesis) reads
   with no findings and is a fixed point of write-then-read.
 - Codes `S014`-`S018` (syntax layer): not JSON, wrong JSON form, unknown
   member (warning, ignored), other dialect, a string with a tab or line
@@ -1242,3 +1241,16 @@ place in `validate/` to change if you decide otherwise.
   infinities, and overflows. In `bindings/r/src/rust/src/lib.rs`, guard
   `n <= (1_u64 << 53)` when R build headers (`r-base-core`) are available to
   verify compilation.
+
+### D-096: Extended parameters — PROPOSED
+
+- **Extended parameters.** In `protocol[n]-parameters`,
+  `ms_run[n]-parameters` and `assay[n]-parameters` the value of a parameter
+  may be one parameter (FMT "Extended parameters", JSCH
+  `ExtendedParameter`). `ExtendedParam` holds the pair. An unquoted value
+  that starts with `[` is the nested parameter; a quoted one is text. A
+  second level, or a nested value in any other field, is `MZT-S002`. Spaces
+  around the `|` of these three lists are read without `MZT-S013`, as the
+  spec's own examples write them. The nested parameter's CV label counts as
+  used (`X001`/`X002`), and its term is looked up, but the field's
+  CV-mapping rule applies to the outer parameter only.

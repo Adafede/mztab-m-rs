@@ -8,7 +8,7 @@ extern crate alloc;
 /// [`SPEC_COMMIT`]).
 macro_rules! spec_commit {
     () => {
-        "e66c19e1d5c2e61cd721cb3bd6134389184cf778"
+        "cfc0e335d0402e5aebf45820f47d4ad0f510db11"
     };
 }
 // Macro export requires `use` to expose `spec_commit!` to child modules.
@@ -62,9 +62,9 @@ pub use model::table::{
 };
 pub use model::{Field, List};
 pub use owned::IntoOwned;
-pub use param::Param;
 pub use param::parse::{ParamError, ParamErrorKind};
 pub use param::text::{Accession, ParamText, ParamTextError};
+pub use param::{ExtendedParam, Param};
 pub use read::builder::{parse, parse_bytes};
 pub use read::event::{Event, Parsed};
 pub use read::stream::StreamReader;

@@ -23,9 +23,9 @@ Lossless parser, writer, validator, and TSV/JSON converter for
 **[`llms.txt`](https://zamboni-lab.github.io/mztab-m-rs/llms.txt)**
 
 > **Pre-1.0 draft status.** `mztab-m-rs` targets the unreleased HUPO-PSI
-> `2.1.0-M` draft (`e66c19e`) and validates `2.0.0-M` files under 2.0 rules.
+> `2.1.0-M` draft (`cfc0e33`) and validates `2.0.0-M` files under 2.0 rules.
 > Every TSV example in the pinned specification reads, streams, and validates
-> without panicking; **4 of 21 files have zero `error`-level findings**
+> without panicking; **15 of 24 files have zero `error`-level findings**
 > ([docs/corpus.md](docs/corpus.md)). Some default severities were calibrated
 > partly against those examples, crates are not yet published on crates.io, and
 > open spec interpretations in [DECISIONS.md](DECISIONS.md) await review.

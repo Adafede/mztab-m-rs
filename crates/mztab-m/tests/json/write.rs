@@ -615,7 +615,7 @@ fn json_writer_skips_inactive_elements_and_pads_custom() {
         .get_or_insert_default(AssayId::new(1).expect("nz"))
         .parameters = Some(Cell::Value(vec![
         Cell::Invalid(Raw::new("bad\r")),
-        Cell::Value(Param::parse("[, , p, ]").expect("param")),
+        Cell::Value(Param::parse("[, , p, ]").expect("param").into()),
     ]));
     // custom[1] param followed by custom[3] invalid leaves a single null slot at index 2.
     m.metadata.custom.insert(
@@ -712,7 +712,7 @@ fn json_writer_emits_assay_for_each_single_field() {
             "parameters",
             Assay {
                 parameters: Some(Cell::Value(vec![Cell::Value(
-                    Param::parse("[, , p, ]").expect("param"),
+                    Param::parse("[, , p, ]").expect("param").into(),
                 )])),
                 ..Assay::default()
             },

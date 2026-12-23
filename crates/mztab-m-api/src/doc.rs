@@ -320,6 +320,7 @@ fn render_meta_value(value: mztab_m::ValueRef<'_, '_>, buf: &mut String) -> Stri
         V::Text(c) => cell_text_to_opt(c),
         V::Param(c) => cell_to_opt(c, buf),
         V::ParamList(c) => list_to_opt(c, buf),
+        V::ExtendedParamList(c) => list_to_opt(c, buf),
         V::Publication(c) => list_to_opt(c, buf),
         V::InstrumentRef(c) => cell_to_opt(c, buf),
         V::SampleRef(c) => cell_to_opt(c, buf),

@@ -53,6 +53,9 @@ fn check_value_ref(line: u32, value: ValueRef<'_, '_>) -> Result<(), WriteError>
         ValueRef::InstrumentRef(c) => check_opt_invalid(line, c.invalid(), true),
         ValueRef::SampleRef(c) => check_opt_invalid(line, c.invalid(), true),
         ValueRef::ParamList(c) => check_list_cell(line, c, true, true, |_| ListItemCheck::Clean),
+        ValueRef::ExtendedParamList(c) => {
+            check_list_cell(line, c, true, true, |_| ListItemCheck::Clean)
+        }
         ValueRef::Publication(c) => check_list_cell(line, c, false, true, |p| {
             ListItemCheck::Text(p.accession.as_str())
         }),
@@ -478,7 +481,9 @@ fn write_protocols(w: &mut JsonWriter<'_>, map: &IndexMap<crate::id::ProtocolId,
             write_field(w, "name", |w| w.meta_text(p.name.as_ref()));
             write_field(w, "type", |w| w.meta_param(p.type_.as_ref()));
             write_field(w, "description", |w| w.meta_text(p.description.as_ref()));
-            write_field(w, "parameters", |w| w.meta_params(p.parameters.as_ref()));
+            write_field(w, "parameters", |w| {
+                w.meta_extended_params(p.parameters.as_ref());
+            });
         },
     );
 }
@@ -526,7 +531,9 @@ fn write_ms_runs(w: &mut JsonWriter<'_>, map: &IndexMap<crate::id::MsRunId, MsRu
             });
             write_field(w, "hash", |w| w.meta_text(r.hash.as_ref()));
             write_field(w, "hash_method", |w| w.meta_param(r.hash_method.as_ref()));
-            write_field(w, "parameters", |w| w.meta_params(r.parameters.as_ref()));
+            write_field(w, "parameters", |w| {
+                w.meta_extended_params(r.parameters.as_ref());
+            });
             write_field(w, "usi_identifier", |w| {
                 w.meta_text(r.usi_identifier.as_ref());
             });
@@ -568,7 +575,9 @@ fn write_assays(w: &mut JsonWriter<'_>, map: &IndexMap<crate::id::AssayId, Assay
         write_field(w, "protocol_refs", |w| {
             write_refs_cell(w, a.protocol_refs.as_ref());
         });
-        write_field(w, "parameters", |w| w.meta_params(a.parameters.as_ref()));
+        write_field(w, "parameters", |w| {
+            w.meta_extended_params(a.parameters.as_ref());
+        });
     });
 }
 

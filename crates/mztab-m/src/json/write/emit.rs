@@ -8,7 +8,7 @@ use crate::json::value::{JsonEscaper, write_escaped, write_string};
 use crate::model::List;
 use crate::model::colunit::{ColUnit, SpectraRef};
 use crate::model::table::OptColumn;
-use crate::param::Param;
+use crate::param::{ExtendedParam, Param};
 use crate::tsv::splitter::Splitter;
 use crate::value::NULL;
 use crate::value::cell::Cell;
@@ -151,6 +151,10 @@ impl<'a> JsonWriter<'a> {
     }
 
     pub(super) fn write_param(&mut self, param: &Param<'_>, id: Option<u32>) {
+        self.write_param_with(param, id, None);
+    }
+
+    fn write_param_with(&mut self, param: &Param<'_>, id: Option<u32>, nested: Option<&Param<'_>>) {
         if self.err {
             return;
         }
@@ -172,9 +176,10 @@ impl<'a> JsonWriter<'a> {
         self.raw(",\"name\":");
         self.str(param.name().as_str());
         self.raw(",\"value\":");
-        match param.value() {
-            Some(v) => self.str(v.as_str()),
-            None => self.raw("null"),
+        match (nested, param.value()) {
+            (Some(nested), _) => self.write_param(nested, None),
+            (None, Some(v)) => self.str(v.as_str()),
+            (None, None) => self.raw("null"),
         }
         self.char('}');
     }
@@ -214,6 +219,23 @@ impl<'a> JsonWriter<'a> {
     }
 
     pub(super) fn meta_params(&mut self, field: Option<&Cell<'_, List<'_, Param<'_>>>>) {
+        self.meta_list(field, |w, p| w.write_param(p, None));
+    }
+
+    pub(super) fn meta_extended_params(
+        &mut self,
+        field: Option<&Cell<'_, List<'_, ExtendedParam<'_>>>>,
+    ) {
+        self.meta_list(field, |w, p| {
+            w.write_param_with(p.param(), None, p.nested());
+        });
+    }
+
+    fn meta_list<T: fmt::Display>(
+        &mut self,
+        field: Option<&Cell<'_, List<'_, T>>>,
+        mut write: impl FnMut(&mut Self, &T),
+    ) {
         match field {
             None => self.raw("null"),
             Some(Cell::Null) => self.raw("\"null\""),
@@ -221,7 +243,7 @@ impl<'a> JsonWriter<'a> {
             Some(Cell::Value(list)) => {
                 if list.iter().all(|c| c.value().is_some()) {
                     self.write_array_iter(list.iter().filter_map(Cell::value), |w, p| {
-                        w.write_param(p, None);
+                        write(w, p);
                     });
                 } else {
                     self.write_joined_tsv(list);

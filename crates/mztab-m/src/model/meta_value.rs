@@ -6,7 +6,7 @@ use super::List;
 use super::colunit::ColUnit;
 use crate::id::{AssayId, InstrumentId, MsRunId, ProtocolId, SampleId, StudyVariableId};
 use crate::meta::key::MtdKey;
-use crate::param::Param;
+use crate::param::{ExtendedParam, Param};
 use crate::value::cell::Cell;
 use crate::value::text::{Raw, Text};
 use crate::vocab::field::{Datatype, PublicationItem};
@@ -28,6 +28,8 @@ pub enum MtdValue<'a> {
     Param(Cell<'a, Param<'a>>),
     /// `ValueKind::ParamList`.
     ParamList(Cell<'a, List<'a, Param<'a>>>),
+    /// `ValueKind::ExtendedParamList`.
+    ExtendedParamList(Cell<'a, List<'a, ExtendedParam<'a>>>),
     /// `ValueKind::Publication`.
     Publication(Cell<'a, List<'a, PublicationItem<'a>>>),
     /// `ValueKind::InstrumentRef`.
@@ -98,6 +100,8 @@ pub enum ValueRef<'r, 'a> {
     Param(&'r Cell<'a, Param<'a>>),
     /// See [`MtdValue::ParamList`].
     ParamList(&'r Cell<'a, List<'a, Param<'a>>>),
+    /// See [`MtdValue::ExtendedParamList`].
+    ExtendedParamList(&'r Cell<'a, List<'a, ExtendedParam<'a>>>),
     /// See [`MtdValue::Publication`].
     Publication(&'r Cell<'a, List<'a, PublicationItem<'a>>>),
     /// See [`MtdValue::InstrumentRef`].
@@ -126,6 +130,7 @@ impl MtdValue<'_> {
             Self::Text(c) => ValueRef::Text(c),
             Self::Param(c) => ValueRef::Param(c),
             Self::ParamList(c) => ValueRef::ParamList(c),
+            Self::ExtendedParamList(c) => ValueRef::ExtendedParamList(c),
             Self::Publication(c) => ValueRef::Publication(c),
             Self::InstrumentRef(c) => ValueRef::InstrumentRef(c),
             Self::SampleRef(c) => ValueRef::SampleRef(c),
@@ -150,6 +155,7 @@ impl MtdValue<'_> {
             K::Text => Self::Text(empty()),
             K::Param => Self::Param(empty()),
             K::ParamList => Self::ParamList(empty()),
+            K::ExtendedParamList => Self::ExtendedParamList(empty()),
             K::Publication => Self::Publication(empty()),
             K::InstrumentRef => Self::InstrumentRef(empty()),
             K::SampleRef => Self::SampleRef(empty()),
@@ -191,6 +197,7 @@ mod tests {
             K::Text,
             K::Param,
             K::ParamList,
+            K::ExtendedParamList,
             K::Publication,
             K::InstrumentRef,
             K::SampleRef,
@@ -209,6 +216,9 @@ mod tests {
                 ValueRef::Text(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
                 ValueRef::Param(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
                 ValueRef::ParamList(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
+                ValueRef::ExtendedParamList(c) => {
+                    c.invalid().is_some_and(|r| r.as_str().is_empty())
+                }
                 ValueRef::Publication(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
                 ValueRef::InstrumentRef(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),
                 ValueRef::SampleRef(c) => c.invalid().is_some_and(|r| r.as_str().is_empty()),

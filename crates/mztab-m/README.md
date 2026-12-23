@@ -4,7 +4,7 @@ Lossless reader, writer, and validator for [mzTab-M](https://github.com/HUPO-PSI
 metabolomics files (TSV and optional JSCH JSON).
 
 **Status: pre-`1.0` (0.1).** APIs, finding codes, and severities track the
-pinned `2.1.0-M` specification draft (`e66c19e`). `2.0.0-M` files are also read
+pinned `2.1.0-M` specification draft (`cfc0e33`). `2.0.0-M` files are also read
 and validated under 2.0 rules.
 
 - `#![no_std]` + `alloc`, **zero runtime dependencies**, zero `unsafe`. Builds

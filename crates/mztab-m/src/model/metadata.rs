@@ -11,7 +11,7 @@ use crate::id::{
     StudyVariableId,
 };
 use crate::meta::key::MtdKey;
-use crate::param::Param;
+use crate::param::{ExtendedParam, Param};
 use crate::value::cell::Cell;
 use crate::value::text::{Raw, Text};
 use crate::vocab::field::{Datatype, PublicationItem};
@@ -162,7 +162,7 @@ pub struct MsRun<'a> {
     /// `ms_run[n]-hash_method`.
     pub hash_method: Field<'a, Param<'a>>,
     /// `ms_run[n]-parameters` (2.1).
-    pub parameters: Field<'a, List<'a, Param<'a>>>,
+    pub parameters: Field<'a, List<'a, ExtendedParam<'a>>>,
     /// `ms_run[n]-usi_identifier` (2.0 only; removed in 2.1).
     pub usi_identifier: Field<'a, Text<'a>>,
 }
@@ -183,7 +183,7 @@ pub struct Assay<'a> {
     /// `assay[n]-protocol_refs` (2.1).
     pub protocol_refs: Field<'a, List<'a, ProtocolId>>,
     /// `assay[n]-parameters` (2.1).
-    pub parameters: Field<'a, List<'a, Param<'a>>>,
+    pub parameters: Field<'a, List<'a, ExtendedParam<'a>>>,
 }
 
 /// `study_variable[n]` and its properties.
@@ -234,7 +234,7 @@ pub struct Protocol<'a> {
     /// `protocol[n]-description`.
     pub description: Field<'a, Text<'a>>,
     /// `protocol[n]-parameters`.
-    pub parameters: Field<'a, List<'a, Param<'a>>>,
+    pub parameters: Field<'a, List<'a, ExtendedParam<'a>>>,
 }
 
 /// `cv[n]-*`.

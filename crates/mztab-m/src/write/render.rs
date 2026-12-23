@@ -9,7 +9,7 @@ use crate::model::colunit::{ColUnit, SpectraRef};
 use crate::model::meta_value::ValueRef;
 use crate::model::rows::{SmeRow, SmfRow, SmlRow};
 use crate::model::table::{SmeColumn, SmeId, SmfColumn, SmfId, SmlColumn, SmlId};
-use crate::param::Param;
+use crate::param::{ExtendedParam, Param};
 use crate::value::NULL;
 use crate::value::cell::Cell;
 use crate::value::decimal::Decimal;
@@ -54,6 +54,14 @@ macro_rules! render_as_str {
 render_as_str! { Decimal<'_>, Profile, Datatype }
 
 impl Render for Param<'_> {
+    const BRACKETS: bool = true;
+
+    fn render(&self, out: &mut Out<'_>) -> Result<(), WriteError> {
+        out.display(self)
+    }
+}
+
+impl Render for ExtendedParam<'_> {
     const BRACKETS: bool = true;
 
     fn render(&self, out: &mut Out<'_>) -> Result<(), WriteError> {
@@ -195,6 +203,7 @@ pub(super) fn render_value(value: ValueRef<'_, '_>, out: &mut Out<'_>) -> Result
         ValueRef::Text(c) => c.render(out),
         ValueRef::Param(c) => c.render(out),
         ValueRef::ParamList(c) => c.render(out),
+        ValueRef::ExtendedParamList(c) => c.render(out),
         ValueRef::Publication(c) => c.render(out),
         ValueRef::InstrumentRef(c) => c.render(out),
         ValueRef::SampleRef(c) => c.render(out),
