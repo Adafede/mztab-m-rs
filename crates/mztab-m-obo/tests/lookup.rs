@@ -415,6 +415,37 @@ fn owned_ontology_matches_borrowed_behavior() {
 /// PSI-MS gives some terms several value types (`MS:1003276`: string,
 /// integer and float), any of which a value may have.
 #[test]
+fn owned_ontologies_differ_when_any_part_differs() {
+    use mztab_m_obo::OwnedOntology;
+
+    let base = "ontology: ms\ndata-version: 1\n\n\
+                [Term]\nid: MS:1\nname: root\n\
+                [Term]\nid: MS:2\nname: leaf\nis_a: MS:1\nsynonym: \"l\" EXACT []\n\
+                xref: value-type:xsd\\:int\n";
+    let parsed = OwnedOntology::parse(base);
+    assert_eq!(parsed, OwnedOntology::parse(base));
+    for (what, from, to) in [
+        ("version", "data-version: 1", "data-version: 2"),
+        ("namespace", "ontology: ms", "ontology: uo"),
+        ("term count", "[Term]\nid: MS:1\nname: root\n", ""),
+        ("accession", "id: MS:1\n", "id: MS:0\n"),
+        ("name", "name: leaf", "name: twig"),
+        (
+            "obsolete",
+            "name: leaf\n",
+            "name: leaf\nis_obsolete: true\n",
+        ),
+        ("value type", "xsd\\:int", "xsd\\:float"),
+        ("synonym", "\"l\" EXACT", "\"m\" EXACT"),
+        ("parent", "is_a: MS:1", "is_a: MS:9"),
+    ] {
+        assert!(base.contains(from), "{what}");
+        let other = OwnedOntology::parse(&base.replacen(from, to, 1));
+        assert!(parsed != other, "{what}");
+    }
+}
+
+#[test]
 fn term_with_several_value_types_has_none_to_check() {
     let obo = Ontology::parse(
         "[Term]\nid: MS:1003276\nname: other attribute value\n\

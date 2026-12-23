@@ -364,6 +364,74 @@ fn parameter_study_variable_checks_undeclared_cv_and_obsolete_term() {
 }
 
 #[test]
+fn an_exclusive_rule_ignores_ancestors_that_no_term_matched() {
+    /// `MS:1009999` is both a database name and a database file format.
+    /// "database name" descends from "search database details", which the
+    /// term itself does not.
+    struct TwoBranches;
+    impl TermLookup for TwoBranches {
+        fn covers(&self, prefix: &str) -> bool {
+            prefix == "MS"
+        }
+        fn term(&self, accession: &str) -> Option<Term<'_>> {
+            (accession == "MS:1009999").then_some(Term {
+                name: "both",
+                obsolete: false,
+                value_type: None,
+                synonyms: &[],
+            })
+        }
+        fn is_descendant(&self, accession: &str, ancestor: &str) -> bool {
+            matches!(
+                (accession, ancestor),
+                ("MS:1009999", "MS:1001013" | "MS:1001347") | ("MS:1001013", "MS:1001011")
+            )
+        }
+    }
+
+    let doc = with_value("database[1]", "[MS, MS:1009999, both, ]");
+    let findings = validate::semantic(&parse(&doc).mztab, &Config::default(), &TwoBranches);
+    assert!(
+        findings.iter().any(|f| f.code == Code::CvRuleXor),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn a_unit_with_an_undeclared_vocabulary_is_located_at_its_own_line() {
+    let doc = BASE
+        .replace(
+            "best_id_confidence_value=[UO, UO:0000186, dimensionless unit, ]\n",
+            "best_id_confidence_value=[ZZ, ZZ:1, x, ]\n",
+        )
+        .replace(
+            "MTD\tcolunit-small_molecule_evidence\t",
+            "MTD\tcolunit-small_molecule_feature\texp_mass_to_charge=[YY, YY:1, x, ]\n\
+             MTD\tcolunit-small_molecule_evidence\texp_mass_to_charge=[XX, XX:1, x, ]\n\
+             MTD\tcolunit-small_molecule_evidence\t",
+        );
+    let line_of = |text: &str| {
+        let found = doc.lines().position(|l| l.ends_with(text));
+        found.map(|n| n + 1).expect("the line is in the document")
+    };
+    let expected = [
+        line_of("best_id_confidence_value=[ZZ, ZZ:1, x, ]"),
+        line_of("feature\texp_mass_to_charge=[YY, YY:1, x, ]"),
+        line_of("evidence\texp_mass_to_charge=[XX, XX:1, x, ]"),
+    ];
+    let findings = validate::semantic(&parse(&doc).mztab, &Config::default(), &NoTerms);
+    let lines: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.code == Code::CvUndeclared)
+        .filter_map(|f| match f.location {
+            Location::Text { line, .. } => usize::try_from(line).ok(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lines, expected, "{findings:?}");
+}
+
+#[test]
 fn xor_subsumption_and_opt_cv_column_prefix_cases() {
     struct SubsumedDbTerms;
     impl TermLookup for SubsumedDbTerms {

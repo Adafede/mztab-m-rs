@@ -57,17 +57,19 @@ fn what_json_cannot_carry_is_refused() {
     );
     let unknown_column = BASE.replace("\topt_global_note", "\tnot_a_column");
     assert!(unwritable(&unknown_column), "unknown column");
-    let extra_cell: String = BASE
-        .lines()
-        .map(|l| {
-            if l.starts_with("SML\t1\t") {
-                format!("{l}\textra\n")
-            } else {
-                format!("{l}\n")
-            }
-        })
-        .collect();
-    assert!(unwritable(&extra_cell), "row with an extra cell");
+    for prefix in ["SML\t", "SMF\t", "SME\t"] {
+        let extra_cell: String = BASE
+            .lines()
+            .map(|l| {
+                if l.starts_with(prefix) {
+                    format!("{l}\textra\n")
+                } else {
+                    format!("{l}\n")
+                }
+            })
+            .collect();
+        assert!(unwritable(&extra_cell), "{prefix}row with an extra cell");
+    }
     let gap = BASE.replace("abundance_assay[1]", "abundance_assay[7]");
     assert!(unwritable(&gap), "abundance ids differ from the metadata");
     let mut failing = FailAfter(0);

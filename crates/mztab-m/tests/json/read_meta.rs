@@ -407,6 +407,65 @@ fn indices_survive_without_ids() {
 }
 
 #[test]
+fn the_first_of_a_repeated_parameter_member_is_read() {
+    let parsed = json::parse(
+        r#"{"metadata": {"quantification_method": {
+            "cv_label": "MS", "cv_label": "UO",
+            "cv_accession": "MS:1001834", "cv_accession": "UO:0000001",
+            "name": "LC-MS label-free quantitation analysis", "name": "length unit",
+            "value": "a", "value": "b"}}}"#,
+    );
+    let tsv = mztab_m::to_string(&parsed.mztab).expect("writable");
+    assert_eq!(
+        tsv,
+        "MTD\tquantification_method\t[MS, MS:1001834, LC-MS label-free quantitation analysis, a]\n"
+    );
+}
+
+#[test]
+fn every_kind_of_repeated_row_member_is_reported_once() {
+    let parsed = json::parse(
+        r#"{"smallMoleculeSummary": [{
+            "prefix": "SML", "prefix": "SML",
+            "header_prefix": "SMH", "header_prefix": "SMH",
+            "comment": [], "comment": [],
+            "sml_id": 1,
+            "reliability": "2", "reliability": "3",
+            "abundance_assay": [1.0],
+            "abundance_study_variable": [1.0], "abundance_study_variable": [2.0],
+            "opt": [], "opt": [],
+            "made_up": 1, "also_made_up": 2, "made_up": 3}]}"#,
+    );
+    let repeated: Vec<String> = parsed
+        .findings
+        .iter()
+        .filter(|f| format!("{:?}", f.detail).contains("a member only once"))
+        .map(|f| f.location.to_string())
+        .collect();
+    assert_eq!(
+        repeated,
+        [
+            "/smallMoleculeSummary/0/prefix",
+            "/smallMoleculeSummary/0/header_prefix",
+            "/smallMoleculeSummary/0/comment",
+            "/smallMoleculeSummary/0/reliability",
+            "/smallMoleculeSummary/0/abundance_study_variable",
+            "/smallMoleculeSummary/0/opt",
+            "/smallMoleculeSummary/0/made_up",
+        ],
+        "{:?}",
+        parsed.findings
+    );
+    let row = parsed.mztab.sml.as_ref().and_then(|t| t.rows.first());
+    assert_eq!(
+        row.and_then(|r| r.reliability.value())
+            .map(ToString::to_string),
+        Some(String::from("2")),
+        "the first is read"
+    );
+}
+
+#[test]
 fn repeated_members_and_columns() {
     let parsed = json::parse(
         r#"{"metadata": {"title": "a", "title": "b"},

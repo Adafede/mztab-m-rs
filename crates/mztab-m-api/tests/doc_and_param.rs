@@ -44,6 +44,26 @@ name: compound identification confidence level\n\
 ";
 
 #[test]
+fn vocabularies_answer_only_for_what_they_hold() {
+    use mztab_m::cv::TermLookup as _;
+
+    let vocab = Vocabularies::parse(&["ontology: ms\n\
+\n\
+[Term]\n\
+id: MS:1000044\n\
+name: dissociation method\n\
+\n\
+[Term]\n\
+id: MS:1000133\n\
+name: collision-induced dissociation\n\
+is_a: MS:1000044 ! dissociation method\n"]);
+    assert!(vocab.covers("MS"));
+    assert!(!vocab.covers("UO"));
+    assert!(vocab.is_descendant("MS:1000133", "MS:1000044"));
+    assert!(!vocab.is_descendant("MS:1000044", "MS:1000133"));
+}
+
+#[test]
 fn vocabularies_reuse_owned_ontology_and_check_synonyms() {
     let vocab = Vocabularies::parse(&[MINI_OBO]);
     assert_eq!(vocab.term_count(), 7);
@@ -530,6 +550,76 @@ fn document_covers_section_only_and_error_paths() {
     assert!(write_document(&bad_mtd_json, Format::Tsv, Some(b"MTD\ttitle\ta\n")).is_err());
     let mut bad_tsv = FailSink;
     assert!(mztab_m_api::write_document_to(&valid_min, Format::Tsv, None, &mut bad_tsv).is_err());
+}
+
+fn as_input(table: &mztab_m_api::TableData) -> TableInput<'_> {
+    TableInput {
+        columns: table
+            .columns
+            .iter()
+            .map(|c| {
+                let cells = c.values.iter().map(Option::as_deref).collect();
+                (c.name.as_str(), cells)
+            })
+            .collect(),
+    }
+}
+
+/// What `parse_document` returned for `text`, written again, or why it
+/// cannot be written.
+fn rewritten(text: &str) -> String {
+    let parsed = parse_document(text.as_bytes(), Format::Tsv);
+    let metadata: Vec<(&str, &str)> = parsed
+        .metadata
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let input = DocumentInput {
+        metadata: &metadata,
+        sml: parsed.sml.as_ref().map(as_input),
+        smf: parsed.smf.as_ref().map(as_input),
+        sme: parsed.sme.as_ref().map(as_input),
+        ..DocumentInput::default()
+    };
+    write_document(&input, Format::Tsv, None).unwrap_or_else(|e| e.to_string())
+}
+
+#[test]
+fn a_document_read_as_columns_writes_back_unchanged() {
+    let full = include_str!("../../mztab-m/tests/golden/full.canonical.mztab");
+    assert_eq!(rewritten(full), full);
+
+    // Columns the specification does not know keep their own cells, and
+    // an index that is not a plain positive number is not an index.
+    let odd = "MTD\tmzTab-version\t2.1.0-M\n\
+\n\
+SMH\tSML_ID\tfirst\tabundance_assay[01]\tabundance_assay[x]\n\
+SML\t1\ta\tb\tc\n";
+    assert_eq!(rewritten(odd), odd);
+}
+
+#[test]
+fn a_base_document_keeps_one_value_per_key_and_every_unit() {
+    let base = "MTD\tmzTab-version\t2.1.0-M\n\
+MTD\ttitle\told\n\
+MTD\tcolunit-small_molecule\topt_global_a=[UO, UO:0000010, second, ]\n";
+    let input = DocumentInput {
+        metadata: &[
+            ("title", "new"),
+            (
+                "colunit-small_molecule",
+                "opt_global_b=[UO, UO:0000031, minute, ]",
+            ),
+        ],
+        ..DocumentInput::default()
+    };
+    assert_eq!(
+        write_document(&input, Format::Tsv, Some(base.as_bytes())).expect("merge"),
+        "MTD\tmzTab-version\t2.1.0-M\n\
+MTD\ttitle\tnew\n\
+MTD\tcolunit-small_molecule\topt_global_a=[UO, UO:0000010, second, ]\n\
+MTD\tcolunit-small_molecule\topt_global_b=[UO, UO:0000031, minute, ]\n"
+    );
 }
 
 #[test]

@@ -188,6 +188,7 @@ mod tests {
             "[M+2H]2+",
             "[M-H]-",
             "[M+NH4]+",
+            "[01M+H]+",
         ] {
             assert!(is_adduct(ok), "{ok}");
         }

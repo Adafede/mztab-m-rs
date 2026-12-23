@@ -119,6 +119,14 @@ fn reusable_vocabularies_validate() {
     assert_eq!(vocab.len(), 1);
     assert!(!vocab.is_empty());
     assert_eq!(vocab.term_count(), 1);
+    let two = mztab_m_wasm::Vocabularies::new(vec![
+        "ontology: ms\n\n[Term]\nid: MS:1\nname: x\n\n[Term]\nid: MS:2\nname: y\n".to_owned(),
+        "ontology: uo\n\n[Term]\nid: UO:1\nname: z\n".to_owned(),
+    ]);
+    assert_eq!((two.len(), two.term_count()), (2, 3));
+    let none = mztab_m_wasm::Vocabularies::new(Vec::new());
+    assert!(none.is_empty());
+    assert_eq!((none.len(), none.term_count()), (0, 0));
     let ok = b"MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[MS, MS:1, alt, ]\n";
     let bad = b"MTD\tmzTab-version\t2.1.0-M\nMTD\tcustom[1]\t[MS, MS:999, nope, ]\n";
     assert!(!vocab.validate(ok, None).contains("MZT-X005"));

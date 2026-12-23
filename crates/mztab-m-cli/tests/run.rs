@@ -168,6 +168,68 @@ fn validate_reports_and_exits_by_severity() {
 }
 
 #[test]
+fn the_exit_code_follows_the_worst_finding_and_the_threshold() {
+    // `bad.mztab` has one finding, `MZT-S006`.
+    for (fail_on, severity, expected) in [
+        ("warning", "error", FINDINGS),
+        ("warning", "warning", FINDINGS),
+        ("warning", "info", OK),
+        ("info", "error", FINDINGS),
+        ("info", "warning", FINDINGS),
+        ("info", "info", FINDINGS),
+        ("info", "off", OK),
+    ] {
+        let mut io = fake();
+        let level = format!("MZT-S006={severity}");
+        let args = [
+            "validate",
+            "--fail-on",
+            fail_on,
+            "--severity",
+            &level,
+            "bad.mztab",
+        ];
+        assert_eq!(
+            exec(&mut io, &args),
+            expected,
+            "{fail_on} with one {severity}"
+        );
+    }
+}
+
+#[test]
+fn vocabularies_are_read_only_for_the_semantic_layer() {
+    let mut io = fake();
+    let args = [
+        "validate",
+        "--layer",
+        "structure",
+        "--cv",
+        "absent.obo",
+        "base.mztab",
+    ];
+    assert_eq!(exec(&mut io, &args), OK, "{}", io.err);
+
+    let mut io = fake();
+    let args = ["validate", "--cv", "absent.obo", "base.mztab"];
+    assert_eq!(exec(&mut io, &args), FAILED, "{}", io.err);
+}
+
+#[test]
+fn one_file_prints_its_findings_and_several_print_one_list() {
+    let mut io = fake();
+    let args = ["validate", "--format", "json", "bad.mztab"];
+    assert_eq!(exec(&mut io, &args), FINDINGS);
+    assert!(io.out.starts_with("[{\"code\":\"MZT-S006\""), "{}", io.out);
+    assert_eq!(io.out.lines().count(), 1, "{}", io.out);
+
+    let mut io = fake();
+    let args = ["validate", "bad.mztab", "base.mztab"];
+    assert_eq!(exec(&mut io, &args), FINDINGS);
+    assert!(!io.out.contains("\"findings\""), "{}", io.out);
+}
+
+#[test]
 fn validate_layers_formats_and_vocabularies() {
     let mut io = fake();
     let args = [

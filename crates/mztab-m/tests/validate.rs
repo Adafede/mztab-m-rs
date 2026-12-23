@@ -150,6 +150,67 @@ fn findings_on_models_built_in_code_carry_model_paths() {
 }
 
 #[test]
+fn an_invalid_unit_is_located_at_its_own_line_of_its_table() {
+    let mut model = parse(BASE).mztab;
+    model.layout = SourceLayout::default();
+    let invalid = || Cell::Invalid(Raw::new("x"));
+    model
+        .metadata
+        .colunit_small_molecule_feature
+        .push(invalid());
+    model
+        .metadata
+        .colunit_small_molecule_evidence
+        .push(invalid());
+    let findings = validate::structure(&model, &Config::default());
+    let at: Vec<String> = findings
+        .iter()
+        .filter(|f| f.code == Code::InvalidValue)
+        .map(|f| f.location.to_string())
+        .collect();
+    assert_eq!(
+        at,
+        [
+            "metadata.colunit-small_molecule_feature[2]",
+            "metadata.colunit-small_molecule_evidence[2]",
+        ]
+    );
+}
+
+#[test]
+fn version_two_requires_its_fields_whatever_tables_are_present() {
+    let only_metadata: String = BASE
+        .replace("MTD\tmzTab-version\t2.1.0-M", "MTD\tmzTab-version\t2.0.0-M")
+        .lines()
+        .filter(|l| {
+            l.starts_with("MTD\t")
+                && !l.starts_with("MTD\tmzTab-profile\t")
+                && !l.starts_with("MTD\tsmall_molecule-quantification_unit\t")
+                && !l.starts_with("MTD\tsmall_molecule_feature-quantification_unit\t")
+        })
+        .flat_map(|l| [l, "\n"])
+        .collect();
+    let findings = validate::all(&only_metadata, &Config::default(), &NoTerms);
+    let missing: Vec<String> = findings
+        .iter()
+        .filter(|f| f.code == Code::MissingField)
+        .map(|f| f.detail.to_string())
+        .collect();
+    assert!(
+        missing
+            .iter()
+            .any(|d| d.contains("small_molecule-quantification_unit")),
+        "{missing:?}"
+    );
+    assert!(
+        !missing
+            .iter()
+            .any(|d| d.contains("small_molecule_feature-quantification_unit")),
+        "{missing:?}"
+    );
+}
+
+#[test]
 fn more_model_paths() {
     let mut model = parse(BASE).mztab;
     model.layout = SourceLayout::default();
