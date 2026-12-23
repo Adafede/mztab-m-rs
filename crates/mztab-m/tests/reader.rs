@@ -179,6 +179,14 @@ fn fixtures_round_trip() {
     let _broken = check("broken.mztab", BROKEN, &[1, 7]);
 }
 
+#[test]
+fn a_comment_that_is_not_utf8_round_trips_decoded() {
+    let input = b"MTD\tmzTab-version\t2.1.0-M\nCOM\tna\xEFve\n";
+    let parsed = check("comment", input, &[1, 7]);
+    let codes: Vec<Code> = parsed.findings.iter().map(|f| f.code).collect();
+    assert!(codes.contains(&Code::Utf8), "{codes:?}");
+}
+
 /// Every placed metadata value occupies its key, and only values of the
 /// key's kind are accepted.
 #[test]

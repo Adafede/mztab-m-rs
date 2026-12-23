@@ -97,7 +97,13 @@ impl Typer {
             Detail::None,
         ));
         let lossy = String::from_utf8_lossy(bytes).into_owned();
-        sink(Event::Unrecognized(info, Raw::owned(lossy)));
+        // The decoded text of a comment is still a comment, which is what
+        // it reads back as once written.
+        if lossy.split('\t').next() == Some("COM") {
+            sink(Event::Comment(info, Raw::owned(lossy)));
+        } else {
+            sink(Event::Unrecognized(info, Raw::owned(lossy)));
+        }
     }
 
     /// The line's text, if it differs from the canonical form of its event.
