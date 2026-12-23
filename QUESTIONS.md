@@ -27,7 +27,7 @@ Each entry below requires a maintainer or HUPO-PSI community decision that canno
 - **Options:**
   1. Keep `MZT-T024` as `Error`, `MZT-T025` as `Warning`, `MZT-T026` as `Warning`.
   2. Demote `MZT-T024` to `Warning` or promote `MZT-T025`/`MZT-T026` to `Error`.
-- **Consequence:** Changing `MZT-T025` to `Error` fails official 2.1 examples (`lipidcompass`, `manual_null_null_lipidomics_v2.1`).
+- **Consequence:** Changing `MZT-T025` to `Error` fails five official examples (four 2.0 files and the 2.1 `lipidcompass` file).
 - **Recommendation:** Keep `MZT-T024 = Error`, `MZT-T025 = Warning`, `MZT-T026 = Warning`; callers needing strict ordering override via `Config::with_severity`.
 
 ## H-03: Nullability and scheme checking for `charge`, `best_id_confidence_value`, and `reliability` (`D-011`, `D-012`, `D-015`)
@@ -63,7 +63,7 @@ Each entry below requires a maintainer or HUPO-PSI community decision that canno
 - **Options:**
   1. Keep `u32` row IDs (`0` permitted) and signed non-zero `i32` charge (`D-080`).
   2. Require positive (`>= 1`) row IDs and/or positive-only `charge` per FREF prose.
-- **Consequence:** Rejecting negative `charge` breaks four official corpus files (`MTBLS263`, `msdial_*`) and disagrees with `jmzTab-m`.
+- **Consequence:** Rejecting negative `charge` breaks six official corpus files (`MTBLS263`, `msdial_5*`, `masster*`) and disagrees with `jmzTab-m`.
 - **Recommendation:** Keep signed non-zero `charge` (`D-080`); confirm upstream whether row ID `0` is prohibited.
 
 ## H-07: Release metadata and registry publication (`D-074`, `D-076`, `CITATION.cff`)

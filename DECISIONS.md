@@ -14,9 +14,6 @@ Status values:
 - `PROPOSED`: a default is recorded, but nothing is binding until it is approved.
 - `DECIDED`: approved.
 
-Each entry follows the same format: ID, status, the sources involved, a
-description of the issue, the options, and the proposal.
-
 Sources were pinned on 2026-11-17 (mzTab-M moved to upstream `main` on
 2026-12-23):
 
@@ -48,8 +45,8 @@ Abbreviations used for the sources:
 - **Sources:** SPEC `:document-version: 2.1.0-InDevelopment July 2025 (DEVELOPMENT)`;
   the README says "Current Version 2.1.0 (in development, 2026)"; the validation
   profiles page says "under active development … may change before the 2.1 release".
-- **Issue:** you asked for v2.1. The repository covers 2.1, but only as an
-  unreleased draft. The only released version is 2.0.0-M.
+- **Issue:** 2.1 exists only as an unreleased draft. The only released
+  version is 2.0.0-M.
 - **Proposal:** target `2.1.0-M` at the pinned commit. Also read `2.0.0-M` files
   and validate them under a 2.0 rule set, since 2.1 claims to be backwards
   compatible. Pin the spec commit in code (`SPEC_COMMIT`), and re-run the
@@ -64,18 +61,13 @@ Abbreviations used for the sources:
 - **Proposal:** use this precedence: SPEC prose (RFC 2119 keywords), then FREF
   "Mandatory/Nullable" tables, then JSCH. Every override is logged here.
 
-### D-003: Corpus files with non-2.x-conformant versions — PROPOSED
+### D-003: Versions other than 2.0.0-M and 2.1.0-M — PROPOSED
 
-- `examples/2.0/masster_0.5.25_null.mztab` declares `mzTab-version 2.2.0-M` and
-  uses CRLF line endings.
-- `examples/2.0/progenesis_…json` declares `2.2.0-M`.
-- Four files under `examples/2.1/` (`xcms+MsIO_*_onlySMF.mztab` and others)
-  declare `2.0.0-M`.
 - **Proposal:** dispatch the rule set on the declared version. An unknown minor
   version such as `2.2.0-M` gets a warning and falls back to the newest known
   rule set. Accept CRLF and record it so the writer can round-trip it.
 
-### D-004: JSON representation has two incompatible dialects in the corpus — DECIDED (M6, default; see D-071)
+### D-004: JSON representation has two incompatible dialects in the corpus — DECIDED (default; see D-071)
 
 - `progenesis_…json` follows JSCH keys (`mzTab-version`, `smallMoleculeSummary`,
   `small_molecule-quantification_unit`).
@@ -86,7 +78,6 @@ Abbreviations used for the sources:
 - **Proposal:** JSON support follows JSCH only. MetaboScape's dialect gets a
   structured "unknown key" error and no silent aliasing. JSON goes in an optional
   `json` feature, because a hand-rolled JSON parser in core would cost size.
-  Decide in Phase 1.
 
 ## Structure: schema vs. prose conflicts
 
@@ -269,7 +260,7 @@ differential test harness expects each one.
 | J-14 | All stable columns are required; column order is free. | FREF: "All MANDATORY", "order MUST". | See D-010. | OPEN |
 | J-15 | Does not check uniqueness of SML/SMF/SME_ID, the ambiguity-code range, or duplicate indexed MTD keys. | IDs are "within file unique"; JSCH min 1 / max 3. | ERROR for each. | PROPOSED |
 | J-16 | Adduct regex is not applied to SME `adduct_ion`. | JSCH has the pattern on SME. | Apply it. | PROPOSED |
-| J-17 | Uses its own error codes (1000–3023). | No normative code registry exists in the spec repo. | Our own stable codes. Each one maps to its jmzTab-m code(s) where one exists, so differential tests can compare. | PROPOSED (adopted in M1: `Code::jmztab`) |
+| J-17 | Uses its own error codes (1000–3023). | No normative code registry exists in the spec repo. | Our own stable codes. Each one maps to its jmzTab-m code(s) where one exists, so differential tests can compare. | PROPOSED (`Code::jmztab`) |
 | J-18 | A parameter with a label but no accession (or the reverse) is accepted as a CV parameter. | `[CV label, accession, name, value]`; the spec does not define half-CV parameters. | Rejected by the grammar (D-050); the cell is kept as `Invalid` and reported (`MZT-S002`). The corpus has no such parameter. | PROPOSED |
 | J-19 | Emits 2065 (unreferenced `instrument[n]`) and 2066 (unreferenced `sample[n]`). | Declared `instrument` and `sample` elements are not required to be referenced. | Do not report unreferenced `instrument` or `sample` elements. | PROPOSED |
 | J-20 | Rejects valid 2.1 `ms_run[n]-parameters` (1009), omits 2052 when 2056 fires, accepts SML-only abundance columns in `SFH`, and accepts unindexed `ms_run[n]-scan_polarity` and `study_variable[1]_refs`. | `ms_run[n]-parameters` is valid in 2.1; `abundance_study_variable` and `abundance_variation_study_variable` belong to `SMH` only; `scan_polarity` requires `[1-n]`. | Accept `ms_run[n]-parameters`, emit both `MZT-T011` (2052) and `MZT-T014` (2056) for `M+S+F`, and report SML-only abundance columns in `SFH` (`MZT-T004`) and unindexed/misnamed MTD keys (`MZT-T002`). | PROPOSED |
@@ -287,26 +278,16 @@ differential test harness expects each one.
 
 ### D-030: No local JVM — OPEN
 
-- **Issue:** differential testing against jmzTab-m needs Java. None is installed
-  here. The options are a bioconda or Docker `jmztab-m` container, or a CI-only
-  job.
+- **Issue:** differential testing against jmzTab-m needs Java (JDK 25) and
+  its Maven dependencies.
 - **Proposal:** use a CI job (`.github/workflows/oracle.yml`, see D-066) that builds the pinned `third_party/jmzTab-m` CLI and commits its outputs under `crates/mztab-m/tests/oracle/`, so local `cargo test` needs no JVM.
-
-### D-031: Template `uses: $/…` — RETRACTED (2026-11-17)
-
-- **Original claim (Phase 0):** every rusti-graben workflow had a bug, because
-  it used `uses: $/.github/actions/setup` instead of `./`.
-- **This was wrong.** `$/` is GitHub's self-repository syntax. zizmor 1.32
-  (the `self-repository` audit) recommends it and flags `./` as a finding.
-- **Action:** the template is kept as-is. No upstream report is needed.
 
 ## Repository
 
-### D-040: Test corpora as pinned git submodules, not vendored copies — PROPOSED (M0)
+### D-040: Test corpora as pinned git submodules, not vendored copies — PROPOSED
 
-- **Origin:** Originally planned as vendored copies, `third_party/mzTab-M`
-  (pinned to `cfc0e33`) and `third_party/jmzTab-m` (pinned to `182e909`) are
-  tracked as git submodules instead.
+- `third_party/mzTab-M` (pinned to `cfc0e33`) and `third_party/jmzTab-m`
+  (pinned to `182e909`) are git submodules.
 - **Why:**
   - Provenance is exact.
   - The upstream licences (CC-BY-4.0, Apache-2.0) stay intact.
@@ -319,19 +300,9 @@ differential test harness expects each one.
   - wasm tests embed corpus files with `include_str!` from `third_party/`.
 - **Attribution:** `NOTICE` carries it.
 
-### D-041: Template files not adopted — PROPOSED (M0)
+## Model and grammars
 
-- **Agent files:** `AGENTS.md`, `CLAUDE.md`, `.agents/` and `skills/` are not
-  adopted (T8).
-- **`.vscode/settings.json`:** initially skipped in the sandbox; adopted when
-  adopting `rusti-graben` updates on the polish branch.
-- **`CITATION.cff` and `codemeta.json`:** `CITATION.cff` was adopted once author
-  contact and ORCID details were provided (`doi`/`version`/`date-released` remain
-  open in `QUESTIONS.md` `H-07` until release); `codemeta.json` is not adopted yet.
-
-## Model and grammars (M1)
-
-### D-050: Parameter grammar details — PROPOSED (M1)
+### D-050: Parameter grammar details — PROPOSED
 
 - **SPEC §6 "Params"** fixes the four-field shape, says unavailable fields
   are empty, and says a name containing commas MUST be quoted. It says
@@ -347,13 +318,11 @@ differential test harness expects each one.
   field.
 - **Writer form:** `[label, accession, name, value]` with `", "` separators,
   absent fields empty, quotes only when the text has a comma or a
-  leading/trailing space. jmzTab-m writes the same shape.
-- **Open consequence (M3):** the corpus mixes spacing styles (`[,,x,]`,
-  `[, , x, x]`, `[x,x,x,]`). The typed `Param` does not keep them, so a
-  byte-exact round trip of non-canonical files needs the lexeme kept
-  elsewhere. Decided in M3 together with `SourceLayout` (D-054).
+  leading/trailing space. jmzTab-m writes the same shape. The corpus mixes
+  spacing styles (`[,,x,]`, `[, , x, x]`); a line that is not canonical is
+  kept verbatim for the round trip (D-061).
 
-### D-051: Row ids are non-negative 32-bit integers — PROPOSED (M1)
+### D-051: Row ids are non-negative 32-bit integers — PROPOSED
 
 - **FREF:** `SML_ID`, `SMF_ID`, `SME_ID` are "Integer", unique within the
   file. No range is given. JSCH gives `minimum: 1` on several indices but not
@@ -362,7 +331,7 @@ differential test harness expects each one.
   reported. `0` is accepted by the type; whether it is legal is left to the
   validator (pending, no corpus file uses it).
 
-### D-052: `proptest` is a native-only dev-dependency — PROPOSED (M1)
+### D-052: `proptest` is a native-only dev-dependency — PROPOSED
 
 - **What:** property tests (round trips, totality of the grammars) in
   `crates/mztab-m/tests/properties.rs`.
@@ -375,7 +344,7 @@ differential test harness expects each one.
   other integration tests run on wasm; doctests run natively only, as for
   any crate.
 
-### D-053: The model follows the field reference types literally — PROPOSED (M1)
+### D-053: The model follows the field reference types literally — PROPOSED
 
 - Every metadata field FREF types as "Parameter List" or "… List" is a
   `|`-separated list in the model, even where the corpus only ever has one
@@ -388,18 +357,7 @@ differential test harness expects each one.
   (`mzTab-id`, `study_variable[n]_refs`, `instrument[n]-analyzer` without an
   index), which the validator will report.
 
-### D-054: Deferred from M1 — PROPOSED (M1)
-
-These §3 items depend on the reader's design and land with it:
-
-- comment anchors and `SourceLayout` (line endings, BOM, blank lines, MTD
-  and column order, parameter spacing): M2 (record) and M3 (honour);
-- `MzTab::into_owned`: M2, together with the borrowed reader;
-- byte ranges in `Location::Text`: dropped. Line, column and cell number
-  locate every finding. Adding a byte range later is a breaking change,
-  acceptable before 1.0 if it is ever needed.
-
-### D-055: `allow-expect-in-tests` in `clippy.toml` — PROPOSED (M1)
+### D-055: `allow-expect-in-tests` in `clippy.toml` — PROPOSED
 
 - **Template:** `expect_used` is warned workspace-wide and CI denies
   warnings, so tests must avoid `.expect()`.
@@ -409,9 +367,9 @@ These §3 items depend on the reader's design and land with it:
 - **Change:** `clippy.toml` sets `allow-expect-in-tests = true`. Library code
   is unaffected: `expect_used` still fires outside `#[test]` / `cfg(test)`.
 
-## Reader (M2)
+## Reader
 
-### D-056: Spaces around cells and list items — PROPOSED (M2)
+### D-056: Spaces around cells and list items — PROPOSED
 
 - **Implements J-01.** jmzTab-m trims silently. SPEC defines no padding.
 - **Rule:** a cell or `|`-list item with leading or trailing spaces gets
@@ -421,7 +379,7 @@ These §3 items depend on the reader's design and land with it:
 - **Round trip:** the typed value of a trimmed cell has no spaces, so such
   cells are not written back byte-exact.
 
-### D-057: `study_variable_group[n]-datatype` is a closed vocabulary — PROPOSED (M2)
+### D-057: `study_variable_group[n]-datatype` is a closed vocabulary — PROPOSED
 
 - **FREF** types it as "Parameter". Its own prose lists `xsd:string`,
   `xsd:integer`, `xsd:decimal`, `xsd:boolean`, `xsd:date`, `xsd:time`,
@@ -430,7 +388,7 @@ These §3 items depend on the reader's design and land with it:
 - **Choice:** prose wins (D-002). The model has a `Datatype` enum; any other
   value is reported (`MZT-S007`). To report upstream as an FREF defect.
 
-### D-058: Reader design, as built — PROPOSED (M2)
+### D-058: Reader design, as built — PROPOSED
 
 - **One typer, two drivers.** `parse`/`parse_bytes` and `StreamReader` feed
   the same line typer. `parse_bytes` collects the events with the same
@@ -450,10 +408,8 @@ These §3 items depend on the reader's design and land with it:
   layout, with a finding.
 - **Codes added:** `MZT-S007`–`S013`, `MZT-T002`–`T008`. Each was checked on
   the corpus; `tests/golden/corpus.txt` records the counts per file.
-- **Not yet in the layout** (M3): MTD key order, MTD trailing tabs, per-line
-  endings outside extra lines. The events carry all of them.
 
-### D-059: Line coverage of generic code — PROPOSED (M2)
+### D-059: Line coverage of generic code — PROPOSED
 
 - **Finding:** LLVM's line summary credits a generic function with its
   *best single* instantiation, not the union of all of them. A branch that
@@ -464,9 +420,9 @@ These §3 items depend on the reader's design and land with it:
   instantiation of each remaining generic function through every branch. No
   coverage exclusions were needed.
 
-## Writer (M3)
+## Writer
 
-### D-060: Canonical form — PROPOSED (M3)
+### D-060: Canonical form — PROPOSED
 
 - **Metadata:** field-reference order, with each element's fields together
   (`assay[1]`, `assay[1]-…`, then `assay[2]`); the 2.0-only fields last
@@ -482,7 +438,7 @@ These §3 items depend on the reader's design and land with it:
 - `tests/golden/full.canonical.mztab` is the canonical form of the full
   fixture.
 
-### D-061: `SourceLayout` and byte-exact round trips — PROPOSED (M3)
+### D-061: `SourceLayout` and byte-exact round trips — PROPOSED
 
 - **What is recorded:** for every source line, which model item it carries
   (a metadata key, an unknown key, a header, the next row of a table, or a
@@ -498,13 +454,12 @@ These §3 items depend on the reader's design and land with it:
   later section or else at the end.
 - **Guarantee, as tested:** `write(read(f)) == f` byte for byte for every
   input, except lines that are not UTF-8, which come back decoded lossily
-  (U+FFFD). Checked on all 21 corpus files, both fixtures, a proptest over
+  (U+FFFD). Checked on all 24 corpus files, both fixtures, a proptest over
   generated documents, and the `roundtrip` fuzz target.
 - **Cost:** reading renders each line once to compare it with its source
-  (no allocation: a comparing `fmt::Write`). Measured in M8.
-- **Replaces** the M2 list of extra lines in `SourceLayout` with `lines`.
+  (no allocation: a comparing `fmt::Write`).
 
-### D-062: The writer refuses what would not read back — PROPOSED (M3)
+### D-062: The writer refuses what would not read back — PROPOSED
 
 - `write` returns `Result<(), WriteError>` instead of `fmt::Result`,
   because some models built or edited in code cannot be written
@@ -520,16 +475,16 @@ These §3 items depend on the reader's design and land with it:
   the first writer refused.
 - **No `WriteConfig`.** Nothing needs configuring when writing TSV.
 
-### D-063: Round trips of a model without layout — PROPOSED (M3)
+### D-063: Round trips of a model without layout — PROPOSED
 
 - `read(write(m)) == m` (layouts ignored) holds for every model the reader
   produces, except rows shorter than their header (`MZT-S010`), whose
   missing cells are written as `null` and come back as values. Tested on
   the corpus, the fixtures and generated documents.
 
-## Structure validator (M4)
+## Structure validator
 
-### D-064: Validation API and locations — PROPOSED (M4)
+### D-064: Validation API and locations — PROPOSED
 
 - `validate::syntax(&str)`, `validate::structure(&MzTab)` and
   `validate::all(&str)`, each taking a `Config` (per-code severity
@@ -546,7 +501,7 @@ These §3 items depend on the reader's design and land with it:
   2.0 files get the 2.0 mandatory set (D-014) and no profile errors, only
   the inferred profile as information (J-12).
 
-### D-065: Rules as implemented — PROPOSED (M4)
+### D-065: Rules as implemented — PROPOSED
 
 The OPEN decisions above are implemented on their proposals; each is one
 place in `validate/` to change if you decide otherwise.
@@ -578,10 +533,8 @@ place in `validate/` to change if you decide otherwise.
   one; `M+F` rows have null `SME_ID_REFS`; with features and evidence, every
   SME row is referenced by an SMF row. "Identified" SMF rows (which MUST
   reference SME) are not checked: the spec does not define "identified".
-- Not checked yet: `spectra_ref` against the run's `id_format`, URIs
-  (RFC 3986) and emails. CV rules are M5.
 
-### D-066: Oracle harness, as built — PROPOSED (M4)
+### D-066: Oracle harness, as built — PROPOSED
 
 - `.github/workflows/oracle.yml` builds the jmzTab-m CLI from the pinned
   submodule (Java 25, `./mvnw -pl cli -am package`), runs it over every
@@ -600,12 +553,12 @@ place in `validate/` to change if you decide otherwise.
   `disagreements_with_jmztab_are_explained` runs un-ignored in `cargo test`;
   every disagreement matches `expected-disagreements.tsv`.
 
-## Semantic validator and CV (M5)
+## Semantic validator and CV
 
-### D-067: Semantic checks, as built — PROPOSED (M5)
+### D-067: Semantic checks, as built — PROPOSED
 
 - **API:** `validate::semantic(&MzTab, &Config, &dyn TermLookup)`,
-  and `validate::all` now takes the lookup too. `cv::NoTerms` holds no
+  and `validate::all` takes the lookup too. `cv::NoTerms` holds no
   vocabulary; then only the checks that need no terms run.
 - `TermLookup` answers `covers(prefix)`, `term(accession)` (name,
   obsolete), `is_descendant(accession, ancestor)` (strict) and, optionally,
@@ -640,10 +593,10 @@ place in `validate/` to change if you decide otherwise.
   lists, which `isRepeatable="false"` read literally would forbid (D-002).
 - A rule's absence check (a MUST field with no value) is the structure
   layer's (`T009`), not repeated here.
-- Not checked: unit (`has_units`) and value-type (`value-type`) qualifiers
-  of terms; `spectra_ref` against the `id_format` term (table-1).
+- Units (`has_units`) are not checked; value types and `spectra_ref` are
+  (D-075).
 
-### D-068: CV-mapping rules: generated, with corrections — PROPOSED (M5)
+### D-068: CV-mapping rules: generated, with corrections — PROPOSED
 
 - `crates/mztab-m/src/cv/rules.rs` is generated from the pinned
   `schema/mzTab_2_1-M_mapping.xml` by `tests/cv_rules.rs`, which fails when
@@ -667,7 +620,7 @@ place in `validate/` to change if you decide otherwise.
   `[MS, MS:1001477, SpectraST,]`, therefore breaks the rule: a defect in
   the example, reported as `X007` when the lookup holds PSI-MS.
 
-### D-069: `mztab-m-obo` — PROPOSED (M5)
+### D-069: `mztab-m-obo` — PROPOSED
 
 - A zero-dependency (besides `mztab-m`), `no_std + alloc`, zero-copy OBO
   1.4 reader: `Ontology::parse(&str)` never fails. It keeps `[Term]`
@@ -680,9 +633,9 @@ place in `validate/` to change if you decide otherwise.
 - `version(prefix)` is the `data-version` for every prefix the file
   covers.
 - The OBO files themselves are not vendored or downloaded by the crates
-  (PLAN: no network I/O); the CLI (M7) will take them as paths.
+  (no network I/O); the CLI takes them as paths.
 
-### D-070: The base test document is semantically clean — PROPOSED (M5)
+### D-070: The base test document is semantically clean — PROPOSED
 
 - `tests/fixtures/full.mztab` now declares every CV it uses (eleven more
   `cv[n]`), and its `sample_processing[1]` uses MSIO terms as the field
@@ -695,17 +648,16 @@ place in `validate/` to change if you decide otherwise.
   MS-DIAL GC-MS file, whose `scan_polarity` accessions are `MS: 1000130`
   (with a space), which no allowed term matches.
 
-## JSON (M6)
+## JSON
 
-### D-071: Direct typed JSCH JSON codec — PROPOSED (M6, updated M15)
+### D-071: Direct typed JSCH JSON codec — PROPOSED
 
 - Feature `json` (off by default): `json::parse(&str) -> Parsed<'static>`,
   `json::parse_bytes(&[u8]) -> Parsed<'static>`, `json::write`, and
   `json::to_string`. JSCH dialect only (D-004); a document with the snake_case
   table keys (MetaboScape) gets `S017` and nothing is read. A hand-rolled RFC
   8259 parser (nesting limit 128; a leading BOM is skipped).
-- **Direct codec (M15):** Originally (M6), JSON routed through canonical TSV
-  text in both directions. Both `json::write` and `json::parse` now convert
+- **Direct codec:** `json::write` and `json::parse` convert
   directly between JSCH JSON and typed `MzTab` model values without emitting or
   parsing an intermediate TSV document. Typed JSON values construct `Param`,
   `Decimal`, `Text`, `ColUnit`, `SpectraRef`, indexed ids, and table rows
@@ -768,9 +720,9 @@ place in `validate/` to change if you decide otherwise.
   member (warning, ignored), other dialect, a string with a tab or line
   feed (or ending a line with a carriage return), which TSV cannot carry.
 
-## CLI and WASM demo (M7)
+## CLI and WASM demo
 
-### D-072: The `mztab-m` command and the browser demo — PROPOSED (M7)
+### D-072: The `mztab-m` command and the browser demo — PROPOSED
 
 - **`mztab-m-cli`** (binary `mztab-m`): `validate`, `fmt`, `convert`,
   `inspect`. Dependencies: `mztab-m-api` only;
@@ -806,17 +758,15 @@ place in `validate/` to change if you decide otherwise.
   `./mk local:demo` builds `www/pkg` (not committed) and runs in CI. The
   crate is tested natively and on wasm32.
 
-## Benchmarks (M8)
+## Benchmarks
 
-### D-073: Benchmark crate and what the numbers say — PROPOSED (M8)
+### D-073: Benchmark crate and what the numbers say — PROPOSED
 
 - **`benches/` (`mztab-m-bench`, `publish = false`).** It holds a seeded
   synthetic generator (valid 2.1 `M+S+F+E` documents of any size, produced
   line by line), a criterion throughput bench and a dhat heap bench.
   `criterion`, `dhat` and `memchr` are dev-dependencies of this crate only.
-- **`criterion` uses `0.8` in `benches/Cargo.toml`** (initially pinned to
-  `0.5` because of an `alloca` link error under Xcode clang 21).
-  `criterion_group!` is not used, because its generated function has no
+- **`criterion_group!` is not used, because its generated function has no
   docs; the bench writes its `main` instead.
 - **No `memchr` feature in the core.** A
   `memchr` scan is 1.3–1.8× faster than the std split. But the scan is
@@ -824,13 +774,13 @@ place in `validate/` to change if you decide otherwise.
   layout, so the feature would gain a few percent at the cost of the core's
   first dependency. Recorded in `docs/BENCHMARKS.md`.
 - **The streaming bound is enforced:** the heap bench asserts a peak under
-  2 MiB while streaming a ~1 GB synthetic document. It measured 0.87 MB.
+  2 MiB while streaming a ~1 GB synthetic document.
 - **The jmzTab-m comparison is not done.** It needs the jmzTab-m CLI built
   and hyperfine.
 
-## Release preparation (M9)
+## Release preparation
 
-### D-074: What would be published, and how — PROPOSED (M9)
+### D-074: What would be published, and how — PROPOSED
 
 - **Three crates would be published:** `mztab-m`, `mztab-m-obo` and
   `mztab-m-cli`. The names were free on crates.io on 2026-11-19. The demo
@@ -852,7 +802,7 @@ place in `validate/` to change if you decide otherwise.
   enforces it; the core's README is its crate documentation, with doctested
   examples; `docs/DESIGN.md` explains the architecture.
 
-## Closing the gaps (after M9)
+## Later rules
 
 ### D-075: URIs, e-mails, spectrum references, value types, comments, lossy conversion — PROPOSED
 
@@ -897,8 +847,7 @@ place in `validate/` to change if you decide otherwise.
     TSV, they follow the metadata; their original position is not kept.
   - A layout that holds only comments locates findings by model path, as
     an empty one does.
-  - Canonical TSV (`fmt`, `convert`) now keeps comments, after the
-    metadata, instead of dropping them.
+  - Canonical TSV (`fmt`, `convert`) keeps comments, after the metadata.
 - **Lossy conversion:** `MzTab::strip_unknown` drops unknown metadata lines,
   unknown or repeated columns with their cells, and cells beyond a row's
   header. It reports the counts. `mztab-m convert --lossy` (and the
@@ -916,7 +865,7 @@ place in `validate/` to change if you decide otherwise.
   - write canonically (optionally lossy);
   - flat finding `Record`s;
   - `inspect` facts.
-  The CLI and the WASM demo now use it, as do the bindings.
+  The CLI, the WASM demo and the bindings use it.
 - **Python (`bindings/python`, root `pyproject.toml` + `uv.lock`, package `mztab-m`, module `mztab_m`):**
   - PyO3 0.30 with the stable ABI from Python 3.9, so one wheel per
     platform covers every Python version;
@@ -984,16 +933,14 @@ place in `validate/` to change if you decide otherwise.
     is a defect.
 - **What it finds:**
   - Each file gets one `X010`: its declared PSI-MS version is not 4.2.17.
-  - The rest are real problems in the files:
-    - riken: `MS:1001582` (the software XCMS) labelled "accurate mass",
-      1238 times in one file;
-    - masster: the generic "small molecule confidence measure" carrying
-      the tool's own score names, which the rules also reject as an
-      identification method;
+  - The rest are real problems in the files, counted per file in
+    `tests/golden/psi-ms.txt`. The most frequent:
+    - names PSI-MS has since changed (`mzML file` → `mzML format`), in
+      five 2.0 files;
     - LDA: descriptions in place of term names;
-    - MTBLS263: a spectral-similarity term as a confidence measure;
-    - MS-DIAL GC-MS: `MS: 1000130` with a space;
-    - names PSI-MS has since changed (`mzML file` → `mzML format`).
+    - MTBLS263: terms the mapping rules do not allow where they stand
+      (`MZT-X007`, 137 times);
+    - MS-DIAL GC-MS: `MS: 1000130` with a space.
   - The base test document finds one name (the fixture's "CID", now
     accepted), one information (its group unit, "dimensionless unit", is
     not a time, mass or concentration unit) and its old declared version.
@@ -1032,8 +979,8 @@ place in `validate/` to change if you decide otherwise.
 
 - **Sources:** FREF (`smf-charge`, `sme-charge`) describes `charge` as
   positive integers for both positive and negative polarity modes, whereas
-  JSCH types it as integer and four real-world corpus files (`MTBLS263`,
-  `msdial_*`) plus `jmzTab-m` emit/accept negative values (`-1`). Neutral `0`
+  JSCH types it as integer and six corpus files (`MTBLS263`, `msdial_5*`,
+  `masster*`) plus `jmzTab-m` emit/accept negative values (`-1`). Neutral `0`
   has no defined polarity or m/z charge state for an observed/theoretical ion.
 - **Choice:** `SmfRow::charge` and `SmeRow::charge` keep `i32` so signed
   charges parse losslessly without breaking corpus files, while SMF/SME row
@@ -1121,7 +1068,7 @@ place in `validate/` to change if you decide otherwise.
   error).
 - **Corpus check:** zero corpus files emit `rank = 0`.
 
-## Purity pass (after M9)
+## Bindings and adapters
 
 ### D-087: No `extension-module` feature and no build script for the Python binding — PROPOSED
 
@@ -1154,7 +1101,7 @@ place in `validate/` to change if you decide otherwise.
   - `Settings::parse(layer, overrides)` and `Settings::named_layer`;
   - `canonical(bytes, format)` and `inspect(bytes, format)`.
 
-  The adapters now only marshal host types. The host-side argument checks
+  The adapters only marshal host types. The host-side argument checks
   (types, `NA`, lengths) stay in each binding, because they are
   host-specific.
 - **Parity:** `bindings/parity/cases.tsv` lists validation cases with the
@@ -1185,7 +1132,7 @@ place in `validate/` to change if you decide otherwise.
 - **Evidence:** callgrind instructions for `parse_bytes` fell 4.7 % on the
   13.6 MB corpus file and 3.2 % on the 1.17 MB one (`docs/BENCHMARKS.md`).
 
-## Numerical and scientific hardening
+## Numerical rules
 
 ### D-090: Accept `"0"` and `"1"` for `xsd:boolean` study-variable values — PROPOSED
 
