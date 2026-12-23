@@ -1,6 +1,6 @@
 //! Metadata element cross-references and study-variable grouping rules.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 
 use crate::diag::code::Code;
 use crate::id::StudyVariableId;
@@ -58,6 +58,13 @@ pub(super) fn references(mztab: &MzTab<'_>, report: &mut Report<'_, '_>) {
         check_refs(report, protocols, &assay.protocol_refs, |id| {
             m.protocol.contains_key(id)
         });
+        let mut listed = BTreeSet::new();
+        let refs = assay.protocol_refs.iter().filter_map(|c| c.value());
+        for &id in refs.flatten().filter_map(|c| c.value()) {
+            if !listed.insert(id) {
+                report.add(Code::DuplicateReference, protocols, label(id));
+            }
+        }
     }
     for (n, sv) in m.study_variable.iter() {
         let assays = Site::Value(MtdKey::StudyVariable(n, StudyVariableKey::AssayRefs));

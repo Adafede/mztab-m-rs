@@ -258,7 +258,7 @@ codes! {
     /// A spectrum reference does not have the form its run's `id_format`
     /// term prescribes (spec table 1, e.g. `index=N` for "multiple peak
     /// list nativeID format").
-    SpectraRefFormat = "MZT-T038", Structure, Should, Format # "table-1",
+    SpectraRefFormat = "MZT-T038", Structure, Must, Format # "table-1",
         jmztab [1026, 2021, 2050, 2051], "spectrum reference does not match the run's id_format";
     /// An SML identification list column (`chemical_formula`, `smiles`,
     /// `inchi`, `chemical_name`, `uri`, or `theoretical_neutral_mass`) has a
@@ -277,6 +277,16 @@ codes! {
     /// `retention_time_in_seconds_start` is greater than `retention_time_in_seconds_end`.
     RetentionTimeRange = "MZT-T043", Structure, Must, FieldReference # "smf-retention_time_in_seconds_start",
         jmztab [], "retention_time_in_seconds_start must not exceed retention_time_in_seconds_end";
+    /// In a 2.1 file, an `MTD` line comes before the `mzTab-version` line.
+    VersionNotFirst = "MZT-T044", Structure, Must, FieldReference # "mztab-version",
+        jmztab [], "`mzTab-version` is not the first metadata line";
+    /// An `assay[n]-protocol_refs` list names a protocol more than once.
+    DuplicateReference = "MZT-T045", Structure, Must, Format # "protocol_specific_reporting",
+        jmztab [], "protocol listed more than once";
+    /// In a 2.1 file, a publication identifier is not a PMID (digits only),
+    /// a DOI name (starting with `10.`) or an absolute URI.
+    PublicationId = "MZT-T046", Structure, Must, FieldReference # "publication1-n",
+        jmztab [], "publication identifier is not a PMID, a DOI name or an absolute URI";
     /// A CV parameter's label is not declared by any `cv[n]-label`.
     CvUndeclared = "MZT-X001", Semantic, Should, FieldReference # "cv1-n-label",
         jmztab [3013], "CV label is not declared";

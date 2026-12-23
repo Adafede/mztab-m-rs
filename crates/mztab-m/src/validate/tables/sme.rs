@@ -14,7 +14,7 @@ use crate::model::table::{SmeColumn, SmeId};
 use crate::param::Param;
 use crate::validate::label;
 use crate::validate::patterns::{is_uri, native_id_ok};
-use crate::validate::report::Report;
+use crate::validate::report::{Report, Site};
 use crate::value::cell::Cell;
 use crate::vocab::section::TableSection;
 use crate::vocab::version::RuleSet;
@@ -103,9 +103,15 @@ fn check_row(row: &SmeRow<'_>, ctx: &SmeCtx<'_>, r: &mut Rows<'_, '_, '_>) {
                 if let Some(ref_text) = &spectrum.reference
                     && native_id_ok(accession, ref_text.as_str()) == Some(false)
                 {
-                    r.add(
+                    // A MUST since 2.1; table 1 of 2.0 says "should".
+                    let severity = match r.report.rule_set {
+                        RuleSet::V2_0 => Severity::Warning,
+                        RuleSet::V2_1 => Severity::Error,
+                    };
+                    r.report.add_at(
                         Code::SpectraRefFormat,
-                        spectra_ref,
+                        severity,
+                        Site::Cell(r.section, r.row, spectra_ref),
                         label(alloc::format!("{} ({accession})", ref_text.as_str())),
                     );
                 }

@@ -669,6 +669,27 @@ fn charge_rejects_zero_and_allows_signed_in_smf_and_sme() {
 }
 
 #[test]
+fn a_malformed_spectrum_reference_is_an_error_only_under_2_1_rules() {
+    let malformed = BASE.replace(
+        "ms_run[1]:controllerType=0 controllerNumber=1 scan=200",
+        "ms_run[1]:scan=200",
+    );
+    for (version, severity) in [("2.1.0-M", Severity::Error), ("2.0.0-M", Severity::Warning)] {
+        let text = malformed.replace(
+            "mzTab-version\t2.1.0-M",
+            &format!("mzTab-version\t{version}"),
+        );
+        let findings = validate::all(&text, &Config::default(), &NoTerms);
+        let found: Vec<Severity> = findings
+            .iter()
+            .filter(|f| f.code == Code::SpectraRefFormat)
+            .map(|f| f.severity)
+            .collect();
+        assert_eq!(found, [severity], "{version}");
+    }
+}
+
+#[test]
 fn bare_ms_run_spectra_ref_validation() {
     let bare_ok = BASE.replace(
         "ms_run[1]:controllerType=0 controllerNumber=1 scan=200",

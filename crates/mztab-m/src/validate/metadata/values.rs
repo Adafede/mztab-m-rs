@@ -16,6 +16,8 @@ use crate::validate::patterns::{is_email, is_orcid, is_uri, matches_datatype};
 use crate::validate::report::{Report, Site};
 use crate::value::cell::Cell;
 use crate::value::text::Text;
+use crate::vocab::field::PublicationKind;
+use crate::vocab::version::RuleSet;
 
 /// Whether a value failed to type anywhere (the cell or a list item).
 fn has_invalid(value: ValueRef<'_, '_>) -> bool {
@@ -125,6 +127,21 @@ fn check_entry_value(
         }
         if matches!(key, MtdKey::Contact(_, ContactKey::Orcid)) && !is_orcid(text) {
             report.add(Code::Orcid, Site::Value(key), Detail::None);
+        }
+    }
+    if let ValueRef::Publication(Cell::Value(items)) = value
+        && report.rule_set == RuleSet::V2_1
+    {
+        for item in items.iter().filter_map(Cell::value) {
+            let accession = item.accession.as_str();
+            let conforms = match item.kind {
+                PublicationKind::Pubmed => accession.bytes().all(|b| b.is_ascii_digit()),
+                PublicationKind::Doi => accession.starts_with("10."),
+                PublicationKind::Uri => is_uri(accession),
+            };
+            if !conforms {
+                report.add(Code::PublicationId, Site::Value(key), Detail::None);
+            }
         }
     }
     if has_invalid(value) {

@@ -432,6 +432,30 @@ fn cases() -> Vec<(Code, Vec<u8>)> {
             d().set("ms_run[1]-parameters", "[, , a, [NEW, NEW:1, b, ]]")
                 .bytes(),
         ),
+        (
+            Code::VersionNotFirst,
+            d().drop_key("mzTab-version")
+                .add_mtd(&["MTD\tmzTab-version\t2.1.0-M"])
+                .bytes(),
+        ),
+        (
+            Code::DuplicateReference,
+            d().set("assay[1]-protocol_refs", "protocol[1]|protocol[1]")
+                .bytes(),
+        ),
+        (
+            Code::PublicationId,
+            d().set("publication[1]", "pubmed:PMC21063943").bytes(),
+        ),
+        (
+            Code::PublicationId,
+            d().set("publication[1]", "doi:https://doi.org/10.1007/x")
+                .bytes(),
+        ),
+        (
+            Code::PublicationId,
+            d().set("publication[1]", "uri:example.org/p").bytes(),
+        ),
         (Code::CvVersion, d().set("cv[1]-version", "4.0.0").bytes()),
         (
             Code::Uri,
@@ -706,6 +730,24 @@ fn clean_cases_of_the_draft() -> Vec<(Code, Vec<u8>)> {
                 "[, , a, b] | [, , c, [MS, MS:1000031, instrument model, ]]",
             )
             .bytes(),
+        ),
+        // The 2.0 specification does not order the metadata lines or
+        // define the form of a publication identifier.
+        (
+            Code::VersionNotFirst,
+            d().drop_key("mzTab-version")
+                .add_mtd(&["MTD\tmzTab-version\t2.0.0-M"])
+                .bytes(),
+        ),
+        (
+            Code::PublicationId,
+            d().set("mzTab-version", "2.0.0-M")
+                .set("publication[1]", "doi:xxxx")
+                .bytes(),
+        ),
+        (
+            Code::VersionNotFirst,
+            d().insert("MTD", "COM\ta comment").bytes(),
         ),
     ]
 }

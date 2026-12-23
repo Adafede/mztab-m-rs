@@ -876,7 +876,8 @@ place in `validate/` to change if you decide otherwise.
   - multiple peak lists: `index=…`;
   - ... 26 formats in all (24 in `NATIVE_IDS`, plus `MS:1000824` and `MS:1002303`).
   An `id_format` the table does not constrain (`MS:1001530` mzML ids, user
-  parameters) is not checked. The table says "should", hence a warning.
+  parameters) is not checked. Table 1 of 2.0 says "should", hence a warning
+  under 2.0 rules; 2.1 says MUST, hence an error (D-096).
 - **Value types (`X011`, error):** a CV parameter's value, when present,
   must match its term's XML Schema `value-type` (PSI-MS
   `xref: value-type:xsd\:int`, read by `mztab-m-obo` into
@@ -1242,7 +1243,7 @@ place in `validate/` to change if you decide otherwise.
   `n <= (1_u64 << 53)` when R build headers (`r-base-core`) are available to
   verify compilation.
 
-### D-096: Extended parameters — PROPOSED
+### D-096: Rules added with the spec pin `cfc0e33` — PROPOSED
 
 - **Extended parameters.** In `protocol[n]-parameters`,
   `ms_run[n]-parameters` and `assay[n]-parameters` the value of a parameter
@@ -1254,3 +1255,14 @@ place in `validate/` to change if you decide otherwise.
   spec's own examples write them. The nested parameter's CV label counts as
   used (`X001`/`X002`), and its term is looked up, but the field's
   CV-mapping rule applies to the outer parameter only.
+- **`MZT-T044`:** in a 2.1 file an `MTD` line before `mzTab-version` is an
+  error (FREF `mztab-version`). 2.0 does not order the metadata lines.
+- **`MZT-T045`:** a protocol listed twice in `assay[n]-protocol_refs` is an
+  error (FMT "Protocol-specific reporting").
+- **`MZT-T046`:** in a 2.1 file a `pubmed` accession that is not all digits,
+  a `doi` accession that does not start with `10.` and a `uri` accession
+  that is not an absolute URI are errors (FREF `publication1-n`). This also
+  covers the forbidden `doi:xxxx` placeholder and resolver prefixes.
+- **`MZT-T038`** is an error under 2.1 rules and stays a warning under 2.0.
+- **Corpus check:** no corpus file triggers `T044`, `T045`, `T046` or
+  `T038`.

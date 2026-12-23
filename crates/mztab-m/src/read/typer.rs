@@ -12,12 +12,15 @@ use crate::diag::finding::{Detail, Finding};
 use crate::diag::location::Location;
 use crate::meta::key::MtdKey;
 use crate::model::layout::{LineEnding, LineInfo, Verbatim};
+use crate::model::meta_value::MtdValue;
 use crate::model::rows::{SmeRow, SmfRow, SmlRow};
 use crate::model::table::{Header, SmeColumn, SmfColumn, SmlColumn};
 use crate::tsv::table::{self, RowSlots, TableRow};
 use crate::tsv::typing::Cx;
+use crate::value::cell::Cell;
 use crate::value::text::Raw;
 use crate::vocab::section::{Section, TableSection};
+use crate::vocab::version::RuleSet;
 use crate::write::line::{metadata_line, row_line, unknown_line};
 use crate::write::sink::{Compare, Out};
 
@@ -31,6 +34,8 @@ pub(super) struct Typer {
     current: Option<Section>,
     furthest: Option<Section>,
     seen_keys: BTreeSet<MtdKey>,
+    /// Whether an `MTD` line has been read.
+    in_metadata: bool,
     sml: Option<RowSlots<SmlColumn>>,
     smf: Option<RowSlots<SmfColumn>>,
     sme: Option<RowSlots<SmeColumn>>,
@@ -152,6 +157,13 @@ impl Typer {
         let mut cx = Cx::new(text, info.number, &mut self.findings);
         let Some(ts) = TableSection::from_section(section) else {
             let (entry, placed) = metadata(&mut cx, &mut self.seen_keys, text);
+            if let Some((MtdKey::Version, MtdValue::Version(Cell::Value(version)))) = &entry.typed
+                && self.in_metadata
+                && version.rule_set() == RuleSet::V2_1
+            {
+                cx.report(Code::VersionNotFirst, 0, 1, Detail::None);
+            }
+            self.in_metadata = true;
             return (Event::Metadata(info, entry), placed);
         };
         let event = match (ts, is_header) {
