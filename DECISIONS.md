@@ -769,8 +769,8 @@ place in `validate/` to change if you decide otherwise.
 - **`criterion_group!` is not used, because its generated function has no
   docs; the bench writes its `main` instead.
 - **No `memchr` feature in the core.** A
-  `memchr` scan is 1.3–1.8× faster than the std split. But the scan is
-  under a fifth of parse time, which goes to typing cells and recording the
+  `memchr` scan is 1.8–2.6× faster than the std split. But the scan is
+  about a fifth of parse time or less, which goes to typing cells and recording the
   layout, so the feature would gain a few percent at the cost of the core's
   first dependency. Recorded in `docs/BENCHMARKS.md`.
 - **The streaming bound is enforced:** the heap bench asserts a peak under
