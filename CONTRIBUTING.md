@@ -14,8 +14,10 @@ ones.
   `OPEN`: each is this project's reading of an ambiguous spot in the draft
   spec. If you know how the spec is meant to be read, say so in an issue.
 - **The jmzTab-m comparison.** `crates/mztab-m/tests/oracle.rs` compares
-  structural/syntactic findings against the 23 committed jmzTab-m outputs;
-  semantic comparison (`jmztabm-cli -s`) is not implemented.
+  structural/syntactic findings against the committed jmzTab-m outputs.
+  Most of them are missing since the spec pin moved (see
+  `crates/mztab-m/tests/oracle/awaiting-output.lst`), and semantic
+  comparison (`jmztabm-cli -s`) is not implemented.
 - **Bindings on other platforms.** The Python and R packages are tested on
   macOS arm64 and Linux CI; Python binding CI also runs on Windows, while R on
   Windows remains untested.

@@ -14,6 +14,10 @@
 //! assert_eq!(finding.to_string(), "error[MZT-S002] line 12, column 5: invalid parameter");
 //! ```
 //!
+//! A finding takes the severity of its code's requirement level unless a
+//! rule set asks less: `MZT-T038` is an error for a 2.1 file and a warning
+//! for a 2.0 file.
+//!
 //! # Codes are stable
 //!
 //! Codes are grouped by layer prefix (`MZT-S*` syntax, `MZT-T*` structure,

@@ -1,4 +1,5 @@
-//! Metadata keys ([`MtdKey`](crate::MtdKey)), subkeys, and their expected [`ValueKind`](crate::ValueKind).
+//! Metadata keys ([`MtdKey`](crate::MtdKey)), subkeys, and the
+//! [`ValueKind`](crate::ValueKind) each key's value is read as.
 //!
 //! This module sits strictly above Tier 1 primitives (`id`, `vocab`) and has
 //! no dependency on `model`.

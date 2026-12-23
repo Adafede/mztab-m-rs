@@ -257,7 +257,7 @@ codes! {
         jmztab [1017], "not an e-mail address";
     /// A spectrum reference does not have the form its run's `id_format`
     /// term prescribes (spec table 1, e.g. `index=N` for "multiple peak
-    /// list nativeID format").
+    /// list nativeID format"). A warning under 2.0 rules.
     SpectraRefFormat = "MZT-T038", Structure, Must, Format # "table-1",
         jmztab [1026, 2021, 2050, 2051], "spectrum reference does not match the run's id_format";
     /// An SML identification list column (`chemical_formula`, `smiles`,

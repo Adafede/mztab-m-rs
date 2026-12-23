@@ -1,6 +1,6 @@
 //! Generator and freshness check for `docs/findings.md`.
 //!
-//! Reads every variant from [`mztab_m::Code::ALL`] together with its doc
+//! Reads every variant of [`mztab_m::Code::ALL`] with its doc
 //! comment in `src/diag/code.rs` and checks that `docs/findings.md` matches the
 //! generated table. Run `./mk findings` (or set `BLESS=1`) to rewrite it.
 

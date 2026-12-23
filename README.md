@@ -46,12 +46,10 @@ Findings print to standard output and the count summary prints to standard
 error:
 
 ```text
-warning[MZT-S013] line 65, column 67, cell 3: leading or trailing spaces
+warning[MZT-S013] line 66, column 67, cell 3: leading or trailing spaces
 ...
-info[MZT-T011] document: profile inferred from the tables present: profile `M+S`
-info[MZT-T016] line 108, column 5, cell 2: field describes a table that is not present: `small_molecule_feature-quantification_unit`
-warning[MZT-X001] line 110, column 17, cell 3: CV label is not declared: `MIRIAM`
-0 errors, 11 warnings, 2 infos
+info[MZT-T016] line 109, column 5, cell 2: field describes a table that is not present: `small_molecule_feature-quantification_unit`
+0 errors, 10 warnings, 1 infos
 ```
 
 Try it without installing in the

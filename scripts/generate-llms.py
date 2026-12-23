@@ -70,7 +70,7 @@ LLMS_TXT = """# mztab-m-rs
 
 ## Optional
 
-- [Specification Example Corpus](https://zamboni-lab.github.io/mztab-m-rs/corpus.md): Per-file finding counts across the 21 pinned HUPO-PSI example files.
+- [Specification Example Corpus](https://zamboni-lab.github.io/mztab-m-rs/corpus.md): Per-file finding counts across the 24 pinned HUPO-PSI example files.
 - [Specification Decisions](https://zamboni-lab.github.io/mztab-m-rs/decisions.md): 90+ recorded spec ambiguities and jmzTab-m deviations (`D-*`, `J-*`).
 - [Contributing](https://zamboni-lab.github.io/mztab-m-rs/contributing.md): Local gates, commit rules, and AI-contribution expectations.
 - [Security](https://zamboni-lab.github.io/mztab-m-rs/security.md): Threat model and private vulnerability reporting.
