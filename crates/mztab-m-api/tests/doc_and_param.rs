@@ -593,6 +593,9 @@ fn parsed_metadata_keeps_each_value_as_written() {
 MTD\tmzTab-ID\tX\n\
 MTD\tpublication[1]\tpubmed:1|doi:10.1/x\n\
 MTD\tms_run[1]-location\tnull\n\
+MTD\tquantification_method\tnull\n\
+MTD\tsmall_molecule-quantification_unit\t[, , counts, ]\n\
+MTD\tsmall_molecule_feature-quantification_unit\tnot a parameter\n\
 MTD\tms_run[1]-parameters\t[, , a, b] | [MS, MS:1000031, instrument model, [MS, MS:1001911, Q Exactive, ]]\n\
 MTD\tmade_up\tkept\n";
     let parsed = parse_document(text.as_bytes(), Format::Tsv);
@@ -607,14 +610,180 @@ MTD\tmade_up\tkept\n";
             ("mzTab-version", "2.1.0-M"),
             ("mzTab-ID", "X"),
             ("publication[1]", "pubmed:1|doi:10.1/x"),
+            ("quantification_method", "null"),
             ("ms_run[1]-location", "null"),
             (
                 "ms_run[1]-parameters",
                 "[, , a, b]|[MS, MS:1000031, instrument model, [MS, MS:1001911, Q Exactive, ]]"
             ),
+            ("small_molecule-quantification_unit", "[, , counts, ]"),
+            (
+                "small_molecule_feature-quantification_unit",
+                "not a parameter"
+            ),
             ("made_up", "kept"),
         ]
     );
+}
+
+/// A sink that takes `left` more bytes. The stream-writer tests share it so
+/// that one instantiation of the writer runs every line.
+struct Limited {
+    text: String,
+    left: usize,
+}
+
+impl Limited {
+    const fn new(left: usize) -> Self {
+        Self {
+            text: String::new(),
+            left,
+        }
+    }
+}
+
+impl core::fmt::Write for Limited {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.left = self.left.checked_sub(s.len()).ok_or(core::fmt::Error)?;
+        self.text.push_str(s);
+        Ok(())
+    }
+}
+
+#[test]
+fn stream_writer_writes_the_document_that_the_whole_writer_writes() {
+    use mztab_m_api::{ColumnValues, DocumentStreamWriter, StreamTableInput};
+
+    let metadata = [
+        ("mzTab-version", "2.1.0-M"),
+        ("mzTab-ID", "S-1"),
+        ("title", "streamed"),
+    ];
+    let whole = write_document(
+        &DocumentInput {
+            metadata: &metadata,
+            sml: Some(TableInput {
+                columns: vec![
+                    ("SML_ID", vec![Some("1"), Some("2")]),
+                    ("chemical_name", vec![Some("glucose"), None]),
+                    ("reliability", vec![Some("2"), None]),
+                ],
+            }),
+            smf: Some(TableInput {
+                columns: vec![
+                    ("SMF_ID", vec![Some("1"), Some("2")]),
+                    ("exp_mass_to_charge", vec![Some("181.0709"), Some("0")]),
+                    ("charge", vec![Some("1"), None]),
+                    ("retention_time_in_seconds", vec![Some("12.5"), None]),
+                ],
+            }),
+            sme: Some(TableInput {
+                columns: vec![("SME_ID", vec![Some("7")])],
+            }),
+            comments: &["head"],
+            trailing_comments: &["tail"],
+        },
+        Format::Tsv,
+        None,
+    )
+    .expect("whole");
+
+    let mut writer = DocumentStreamWriter::new(Limited::new(usize::MAX));
+    writer
+        .write_metadata(&metadata, &["head"])
+        .expect("metadata");
+    writer
+        .write_sml(&StreamTableInput {
+            columns: vec![
+                ("SML_ID", ColumnValues::Int64(&[Some(1), Some(2)])),
+                // An empty string is a missing value, like `None`.
+                (
+                    "chemical_name",
+                    ColumnValues::Text(&[Some("glucose"), Some("")]),
+                ),
+                (
+                    "reliability",
+                    ColumnValues::DenseInt32 {
+                        values: &[2, i32::MIN],
+                        na_sentinel: Some(i32::MIN),
+                    },
+                ),
+            ],
+        })
+        .expect("sml");
+    writer
+        .write_smf(&StreamTableInput {
+            columns: vec![
+                (
+                    "SMF_ID",
+                    ColumnValues::DenseInt32 {
+                        values: &[1, 2],
+                        na_sentinel: None,
+                    },
+                ),
+                (
+                    "exp_mass_to_charge",
+                    ColumnValues::DenseFloat64(&[181.0709, -0.0]),
+                ),
+                ("charge", ColumnValues::Int32(&[Some(1), None])),
+                (
+                    "retention_time_in_seconds",
+                    ColumnValues::Float64(&[Some(12.5), None]),
+                ),
+            ],
+        })
+        .expect("smf");
+    writer
+        .write_sme(&StreamTableInput {
+            columns: vec![("SME_ID", ColumnValues::Int64(&[Some(7)]))],
+        })
+        .expect("sme");
+    assert_eq!(writer.finish(&["tail"]).expect("finish").text, whole);
+
+    let mut empty = DocumentStreamWriter::new(Limited::new(0));
+    empty.write_metadata(&[], &[]).expect("nothing to write");
+    assert_eq!(empty.finish(&[]).expect("finish").text, "");
+    assert!(ColumnValues::Text(&[]).is_empty());
+    assert!(!ColumnValues::Float64(&[None]).is_empty());
+}
+
+#[test]
+fn stream_writer_refuses_text_that_would_break_a_line() {
+    use mztab_m_api::{ColumnValues, DocumentStreamWriter, StreamTableInput};
+
+    let table = |name: &'static str, cell: &'static str| {
+        let cells: &'static [Option<&'static str>] = Box::leak(Box::new([Some(cell)]));
+        StreamTableInput {
+            columns: vec![(name, ColumnValues::Text(cells))],
+        }
+    };
+    let mut writer = DocumentStreamWriter::new(Limited::new(usize::MAX));
+    assert!(writer.write_metadata(&[], &["two\nlines"]).is_err());
+    assert!(writer.write_metadata(&[("title", "a\tb")], &[]).is_err());
+    assert!(writer.write_sml(&table("chemical\tname", "x")).is_err());
+    assert!(writer.write_sml(&table("chemical_name", "x\ty")).is_err());
+    assert!(writer.finish(&["two\rlines"]).is_err());
+
+    // A failing sink is an error at every step, never a silent loss.
+    let mut failing = DocumentStreamWriter::new(Limited::new(0));
+    assert!(failing.write_metadata(&[("title", "t")], &[]).is_err());
+    assert!(failing.write_metadata(&[], &["c"]).is_err());
+    assert!(failing.write_sml(&table("SML_ID", "1")).is_err());
+    assert!(failing.finish(&["c"]).is_err());
+
+    // The sink fails at the blank line before a table, at a row, and at
+    // the blank line before the trailing comments.
+    let title = [("title", "t")];
+    let mtd_len = "MTD\ttitle\tt\n".len();
+    let header_len = "SMH\tSML_ID\n".len();
+    let mut at_separator = DocumentStreamWriter::new(Limited::new(mtd_len));
+    at_separator.write_metadata(&title, &[]).expect("metadata");
+    assert!(at_separator.write_sml(&table("SML_ID", "1")).is_err());
+    let mut at_row = DocumentStreamWriter::new(Limited::new(header_len));
+    assert!(at_row.write_sml(&table("SML_ID", "1")).is_err());
+    let mut at_end = DocumentStreamWriter::new(Limited::new(mtd_len));
+    at_end.write_metadata(&title, &[]).expect("metadata");
+    assert!(at_end.finish(&["c"]).is_err());
 }
 
 #[test]

@@ -444,6 +444,20 @@ fn repeated_members_and_columns() {
 }
 
 #[test]
+fn a_plain_parameter_list_takes_null_and_text_items() {
+    let plain = json::parse(
+        r#"{"metadata": {"sample_processing": [
+            {"id": 1, "sample_processing": [null, "[, , p, ]"]}]}}"#,
+    );
+    assert!(plain.findings.is_empty(), "{:?}", plain.findings);
+    let tsv = mztab_m::to_string(&plain.mztab).expect("writable");
+    assert!(
+        tsv.contains("MTD\tsample_processing[1]\tnull|[, , p, ]"),
+        "{tsv}"
+    );
+}
+
+#[test]
 fn json_cr_id_padding_and_positional_array_edges() {
     // A carriage return may end any cell but the last of a line.
     let cr = json::parse(

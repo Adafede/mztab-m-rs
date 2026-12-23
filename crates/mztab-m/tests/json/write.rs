@@ -48,6 +48,13 @@ fn what_json_cannot_carry_is_refused() {
         "MTD\tms_run[1]-scan_polarity[0]\tx\nMTD\ttitle\t",
     );
     assert!(unwritable(&zero), "index 0 is not a key (fuzz)");
+    assert!(
+        matches!(
+            json::to_string(&parse("SMH\tSML_ID\tx\tx\nSML\t1\ta\tb\n").mztab),
+            Err(mztab_m::WriteError::Unwritable { reason, .. }) if reason == "header repeats a column"
+        ),
+        "repeated column"
+    );
     let unknown_column = BASE.replace("\topt_global_note", "\tnot_a_column");
     assert!(unwritable(&unknown_column), "unknown column");
     let extra_cell: String = BASE
