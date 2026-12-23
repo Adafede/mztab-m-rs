@@ -131,28 +131,9 @@ pub(crate) fn dfs_descendant<'a, I>(
 where
     I: Iterator<Item = (&'a str, u32)>,
 {
-    let mut has_any = false;
-    let mut has_internal = false;
-    for (parent_id, parent_idx) in parents_at(start_idx) {
-        has_any = true;
-        if parent_id == ancestor {
-            return true;
-        }
-        if parent_idx != EXTERNAL_PARENT {
-            has_internal = true;
-        }
-    }
-    if !has_any || !has_internal {
-        return false;
-    }
-    let mut seen = BTreeSet::new();
-    seen.insert(u32::try_from(start_idx).unwrap_or(u32::MAX));
-    let mut stack: Vec<u32> = Vec::new();
-    for (_, idx) in parents_at(start_idx) {
-        if idx != EXTERNAL_PARENT && seen.insert(idx) {
-            stack.push(idx);
-        }
-    }
+    let start = u32::try_from(start_idx).unwrap_or(u32::MAX);
+    let mut seen = BTreeSet::from([start]);
+    let mut stack = alloc::vec![start];
     while let Some(idx) = stack.pop() {
         let i = usize::try_from(idx).unwrap_or(usize::MAX);
         for (parent_id, parent_idx) in parents_at(i) {
