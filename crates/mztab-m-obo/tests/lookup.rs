@@ -411,3 +411,16 @@ fn owned_ontology_matches_borrowed_behavior() {
     assert!(mixed_o.is_descendant("MS:2", "EXT:1"));
     assert!(!mixed_o.is_descendant("MS:1", "EXT:3"));
 }
+
+/// PSI-MS gives some terms several value types (`MS:1003276`: string,
+/// integer and float), any of which a value may have.
+#[test]
+fn term_with_several_value_types_has_none_to_check() {
+    let obo = Ontology::parse(
+        "[Term]\nid: MS:1003276\nname: other attribute value\n\
+         relationship: has_value_type xsd:string ! The allowed value-type for this CV term\n\
+         relationship: has_value_type xsd:integer ! The allowed value-type for this CV term\n\
+         relationship: has_value_type xsd:float ! The allowed value-type for this CV term\n",
+    );
+    assert_eq!(obo.term("MS:1003276").and_then(|t| t.value_type), None);
+}

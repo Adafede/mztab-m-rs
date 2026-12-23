@@ -13,6 +13,7 @@ struct Entry<'a> {
     name: &'a str,
     obsolete: bool,
     value_type: Option<&'a str>,
+    typed: bool,
     synonyms: Vec<&'a str>,
     parents: Vec<&'a str>,
 }
@@ -132,7 +133,7 @@ fn parse_term_tag<'a>(id: &mut Option<&'a str>, entry: &mut Entry<'a>, tag: &str
         "is_obsolete" => entry.obsolete = target(value) == "true",
         "xref" => {
             if let Some(kind) = value_type(value) {
-                entry.value_type = Some(kind);
+                declare_value_type(entry, kind);
             }
         }
         "is_a" => {
@@ -148,11 +149,18 @@ fn parse_term_tag<'a>(id: &mut Option<&'a str>, entry: &mut Entry<'a>, tag: &str
                 .filter(|s| !s.is_empty())
             {
                 // PSI-MS since 4.1: `relationship: has_value_type xsd:int`.
-                entry.value_type = Some(kind);
+                declare_value_type(entry, kind);
             }
         }
         _ => {}
     }
+}
+
+/// Records a value type of a term. A term that declares several takes a
+/// value of any of them, so it is left with none to check against.
+fn declare_value_type<'a>(entry: &mut Entry<'a>, kind: &'a str) {
+    entry.value_type = (!entry.typed).then_some(kind);
+    entry.typed = true;
 }
 
 fn close<'a>(
