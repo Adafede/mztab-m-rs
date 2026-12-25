@@ -451,7 +451,19 @@ fn term_with_several_value_types_has_none_to_check() {
         "[Term]\nid: MS:1003276\nname: other attribute value\n\
          relationship: has_value_type xsd:string ! The allowed value-type for this CV term\n\
          relationship: has_value_type xsd:integer ! The allowed value-type for this CV term\n\
-         relationship: has_value_type xsd:float ! The allowed value-type for this CV term\n",
+         relationship: has_value_type xsd:float ! The allowed value-type for this CV term\n\
+         [Term]\nid: MS:1000511\nname: ms level\n\
+         xref: value-type:xsd\\:int \"The allowed value-type for this CV term.\"\n\
+         relationship: has_value_type xsd:int ! The allowed value-type for this CV term\n\
+         [Term]\nid: MS:1009999\nname: conflicting then repeated\n\
+         relationship: has_value_type xsd:int\n\
+         relationship: has_value_type xsd:float\n\
+         relationship: has_value_type xsd:int\n",
     );
     assert_eq!(obo.term("MS:1003276").and_then(|t| t.value_type), None);
+    assert_eq!(
+        obo.term("MS:1000511").and_then(|t| t.value_type),
+        Some("int")
+    );
+    assert_eq!(obo.term("MS:1009999").and_then(|t| t.value_type), None);
 }

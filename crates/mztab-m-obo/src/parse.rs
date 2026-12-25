@@ -156,11 +156,16 @@ fn parse_term_tag<'a>(id: &mut Option<&'a str>, entry: &mut Entry<'a>, tag: &str
     }
 }
 
-/// Records a value type of a term. A term that declares several takes a
-/// value of any of them, so it is left with none to check against.
+/// Records a value type of a term. Repeating the same type (for instance via
+/// both legacy `xref` and `has_value_type`) keeps it; distinct types leave no
+/// single type to check against.
 fn declare_value_type<'a>(entry: &mut Entry<'a>, kind: &'a str) {
-    entry.value_type = (!entry.typed).then_some(kind);
-    entry.typed = true;
+    if !entry.typed {
+        entry.value_type = Some(kind);
+        entry.typed = true;
+    } else if entry.value_type != Some(kind) {
+        entry.value_type = None;
+    }
 }
 
 fn close<'a>(
