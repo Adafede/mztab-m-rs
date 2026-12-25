@@ -26,11 +26,18 @@ const fn sme_col(c: SmeColumn) -> usize {
 }
 
 struct SmeCtx<'a> {
-    run_formats: BTreeMap<MsRunId, Option<&'a str>>,
+    run_formats: BTreeMap<MsRunId, (Option<&'a str>, Option<&'a str>)>,
     cols: SmeCols,
     positions: Positions,
     referenced: BTreeSet<SmeId>,
     must_be_referenced: bool,
+}
+
+fn cv_accession<'a>(field: &'a crate::model::Field<'a, Param<'a>>) -> Option<&'a str> {
+    match field.as_ref().and_then(Cell::value) {
+        Some(Param::Cv { accession, .. }) => Some(accession.as_str()),
+        _ => None,
+    }
 }
 
 pub(super) fn sme_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_, '_>) {
@@ -57,13 +64,7 @@ pub(super) fn sme_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_
         .metadata
         .ms_run
         .iter()
-        .map(|(id, run)| {
-            let acc = match run.id_format.as_ref().and_then(Cell::value) {
-                Some(Param::Cv { accession, .. }) => Some(accession.as_str()),
-                _ => None,
-            };
-            (id, acc)
-        })
+        .map(|(id, run)| (id, (cv_accession(&run.id_format), cv_accession(&run.format))))
         .collect();
     let ctx = SmeCtx {
         run_formats,
@@ -99,9 +100,9 @@ fn check_row(row: &SmeRow<'_>, ctx: &SmeCtx<'_>, r: &mut Rows<'_, '_, '_>) {
     {
         match ctx.run_formats.get(&spectrum.ms_run) {
             None => dangling.push(spectrum.ms_run),
-            Some(Some(accession)) => {
+            Some(&(Some(accession), file_format)) => {
                 if let Some(ref_text) = &spectrum.reference
-                    && native_id_ok(accession, ref_text.as_str()) == Some(false)
+                    && native_id_ok(accession, file_format, ref_text.as_str()) == Some(false)
                 {
                     // A MUST since 2.1; table 1 of 2.0 says "should".
                     let severity = match r.report.rule_set {
@@ -116,7 +117,7 @@ fn check_row(row: &SmeRow<'_>, ctx: &SmeCtx<'_>, r: &mut Rows<'_, '_, '_>) {
                     );
                 }
             }
-            Some(None) => {}
+            Some(&(None, _)) => {}
         }
     }
     if row.uri.value().is_some_and(|u| !is_uri(u.as_str())) {

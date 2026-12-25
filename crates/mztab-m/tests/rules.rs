@@ -706,6 +706,17 @@ fn more_cases() -> Vec<(Code, Vec<u8>)> {
         );
         cases.push((Code::SpectraRefFormat, edited.bytes()));
     }
+    cases.push((
+        Code::SpectraRefFormat,
+        d().set("ms_run[1]-format", "[MS, MS:1002441, Andi-MS format, ]")
+            .set(
+                "ms_run[1]-id_format",
+                "[MS, MS:1000776, scan number only nativeID format, ]",
+            )
+            .cell(sme, 1, "spectra_ref", "ms_run[1]:scan=0")
+            .cell(sme, 2, "spectra_ref", "ms_run[1]:scan=1")
+            .bytes(),
+    ));
     for email in ["@x.org", "a@", "a@org", "a@.org", "a@x.org.", "a b@x.org"] {
         cases.push((Code::Email, d().set("contact[1]-email", email).bytes()));
     }
@@ -830,6 +841,28 @@ fn clean_cases() -> Vec<(Code, Vec<u8>)> {
             Code::SpectraRefFormat,
             d().set("ms_run[1]-id_format", "[,, my format, ]")
                 .cell(sme, 1, "spectra_ref", "ms_run[1]:x")
+                .bytes(),
+        ),
+        (
+            Code::SpectraRefFormat,
+            d().set("ms_run[1]-format", "[MS, MS:1002441, Andi-MS format, ]")
+                .set(
+                    "ms_run[1]-id_format",
+                    "[MS, MS:1000776, scan number only nativeID format, ]",
+                )
+                .cell(sme, 1, "spectra_ref", "ms_run[1]:scan=1")
+                .cell(sme, 2, "spectra_ref", "ms_run[1]:scan=4")
+                .bytes(),
+        ),
+        (
+            Code::SpectraRefFormat,
+            d().set("ms_run[1]-format", "[MS, MS:1000566, ISB mzXML format, ]")
+                .set(
+                    "ms_run[1]-id_format",
+                    "[MS, MS:1000776, scan number only nativeID format, ]",
+                )
+                .cell(sme, 1, "spectra_ref", "ms_run[1]:scan=0")
+                .cell(sme, 2, "spectra_ref", "ms_run[1]:scan=1")
                 .bytes(),
         ),
         // RFC 3986 allows all of these.
