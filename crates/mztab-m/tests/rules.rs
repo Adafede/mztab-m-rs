@@ -749,6 +749,16 @@ fn clean_cases_of_the_draft() -> Vec<(Code, Vec<u8>)> {
             Code::VersionNotFirst,
             d().insert("MTD", "COM\ta comment").bytes(),
         ),
+        (
+            Code::VersionNotFirst,
+            d().add_mtd(&["MTD\tmzTab-version\t2.1.0-M"]).bytes(),
+        ),
+        (
+            Code::VersionNotFirst,
+            d().set("mzTab-version", "2.0.0-M")
+                .add_mtd(&["MTD\tmzTab-version\t2.1.0-M"])
+                .bytes(),
+        ),
     ]
 }
 

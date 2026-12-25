@@ -163,7 +163,9 @@ impl Typer {
         let mut cx = Cx::new(text, info.number, &mut self.findings);
         let Some(ts) = TableSection::from_section(section) else {
             let (entry, placed) = metadata(&mut cx, &mut self.seen_keys, text);
-            if let Some((MtdKey::Version, MtdValue::Version(Cell::Value(version)))) = &entry.typed
+            if placed
+                && let Some((MtdKey::Version, MtdValue::Version(Cell::Value(version)))) =
+                    &entry.typed
                 && self.in_metadata
                 && version.rule_set() == RuleSet::V2_1
             {
