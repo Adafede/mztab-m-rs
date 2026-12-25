@@ -914,3 +914,76 @@ fn stream_writer_writes_nan_and_rejects_infinity() {
         assert!(sparse.is_err());
     }
 }
+
+#[test]
+fn empty_string_cells_write_as_null_in_whole_and_json_writers() {
+    let metadata = [("mzTab-version", "2.1.0-M"), ("mzTab-ID", "EMPTY-1")];
+    let input = DocumentInput {
+        metadata: &metadata,
+        sml: Some(TableInput {
+            columns: vec![
+                ("SML_ID", vec![Some("1")]),
+                ("chemical_name", vec![Some("")]),
+                ("reliability", vec![Some("")]),
+                ("custom_col", vec![Some("")]),
+            ],
+        }),
+        smf: Some(TableInput {
+            columns: vec![("SMF_ID", vec![Some("1")]), ("custom_f", vec![Some("")])],
+        }),
+        sme: Some(TableInput {
+            columns: vec![("SME_ID", vec![Some("1")]), ("custom_e", vec![Some("")])],
+        }),
+        comments: &[],
+        trailing_comments: &[],
+    };
+    let tsv = write_document(&input, Format::Tsv, None).expect("tsv");
+    assert!(tsv.contains("SML\t1\tnull\tnull\tnull\n"), "{tsv}");
+    assert!(tsv.contains("SMF\t1\tnull\n"), "{tsv}");
+    assert!(tsv.contains("SME\t1\tnull\n"), "{tsv}");
+
+    let merged = write_document(
+        &input,
+        Format::Tsv,
+        Some(b"MTD\tmzTab-version\t2.1.0-M\nMTD\tmzTab-ID\tBASE\n"),
+    )
+    .expect("merged tsv");
+    assert!(merged.contains("SML\t1\tnull\tnull\tnull\n"), "{merged}");
+
+    let json_input = DocumentInput {
+        metadata: &metadata,
+        sml: Some(TableInput {
+            columns: vec![
+                ("SML_ID", vec![Some("1")]),
+                ("chemical_name", vec![Some("")]),
+                ("reliability", vec![Some("")]),
+            ],
+        }),
+        smf: None,
+        sme: None,
+        comments: &[],
+        trailing_comments: &[],
+    };
+    let json = write_document(&json_input, Format::Json, None).expect("json");
+    let parsed = parse_document(json.as_bytes(), Format::Json);
+    let sml = parsed.sml.expect("sml");
+    assert_eq!(sml.columns.get(1).map(|c| c.values.as_slice()), Some(&[None][..]));
+    assert_eq!(sml.columns.get(2).map(|c| c.values.as_slice()), Some(&[None][..]));
+
+    // An empty element inside a `|`-separated list stays invalid rather than becoming `null`.
+    let trailing_pipe = DocumentInput {
+        metadata: &metadata,
+        sml: Some(TableInput {
+            columns: vec![
+                ("SML_ID", vec![Some("1")]),
+                ("chemical_name", vec![Some("a|")]),
+            ],
+        }),
+        smf: None,
+        sme: None,
+        comments: &[],
+        trailing_comments: &[],
+    };
+    let pipe_tsv = write_document(&trailing_pipe, Format::Tsv, None).expect("pipe tsv");
+    assert!(pipe_tsv.contains("SML\t1\ta|\n"), "{pipe_tsv}");
+}

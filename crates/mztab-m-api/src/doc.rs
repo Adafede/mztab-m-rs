@@ -54,7 +54,7 @@ pub struct DocumentData {
 #[derive(Clone, Debug, Default)]
 pub struct TableInput<'a> {
     /// Columns in desired header order: `(header_label, values)`.
-    /// All columns must have the same length.
+    /// All columns must have the same length; `None` and empty strings write as `null` (SPEC §5.7).
     pub columns: Vec<(&'a str, Vec<Option<&'a str>>)>,
 }
 
@@ -421,14 +421,18 @@ fn split_list_str(s: &str) -> Vec<&str> {
     s.split('|').collect()
 }
 
-fn parse_cell<'a, T>(raw: Option<&'a str>, f: impl Fn(&'a str) -> Option<T>) -> Cell<'a, T> {
-    let Some(s) = raw else {
-        return Cell::Null;
-    };
+fn parse_item<'a, T>(s: &'a str, f: impl Fn(&'a str) -> Option<T>) -> Cell<'a, T> {
     if s == NULL {
         return Cell::Null;
     }
     f(s).map_or_else(|| Cell::Invalid(Raw::new(s)), Cell::Value)
+}
+
+fn parse_cell<'a, T>(raw: Option<&'a str>, f: impl Fn(&'a str) -> Option<T>) -> Cell<'a, T> {
+    let Some(s) = raw.filter(|s| !s.is_empty()) else {
+        return Cell::Null;
+    };
+    parse_item(s, f)
 }
 
 fn parse_text_cell(raw: Option<&str>) -> Cell<'_, Text<'_>> {
@@ -447,7 +451,7 @@ fn parse_list_cell<'a, T>(
     raw: Option<&'a str>,
     f: impl Fn(&'a str) -> Option<T>,
 ) -> Cell<'a, Vec<Cell<'a, T>>> {
-    let Some(s) = raw else {
+    let Some(s) = raw.filter(|s| !s.is_empty()) else {
         return Cell::Null;
     };
     if s == NULL {
@@ -455,9 +459,13 @@ fn parse_list_cell<'a, T>(
     }
     let items = split_list_str(s)
         .into_iter()
-        .map(|part| parse_cell(Some(part), &f))
+        .map(|part| parse_item(part, &f))
         .collect();
     Cell::Value(items)
+}
+
+fn unknown_cell(cell: Option<&str>) -> Raw<'_> {
+    Raw::new(cell.filter(|s| !s.is_empty()).unwrap_or(NULL))
 }
 
 fn fill_sml_row<'a>(
@@ -518,7 +526,7 @@ fn fill_sml_row<'a>(
                 row.abundance.push(parse_dec_cell(cell));
             }
             Column::Opt(_) => row.opt.push(parse_text_cell(cell)),
-            Column::Unknown(_) => row.unknown.push(Raw::new(cell.unwrap_or(NULL))),
+            Column::Unknown(_) => row.unknown.push(unknown_cell(cell)),
         }
     }
 }
@@ -566,7 +574,7 @@ fn fill_smf_row<'a>(
                 row.abundance.push(parse_dec_cell(cell));
             }
             Column::Opt(_) => row.opt.push(parse_text_cell(cell)),
-            Column::Unknown(_) => row.unknown.push(Raw::new(cell.unwrap_or(NULL))),
+            Column::Unknown(_) => row.unknown.push(unknown_cell(cell)),
         }
     }
 }
@@ -616,7 +624,7 @@ fn fill_sme_row<'a>(
                 row.id_confidence.push(parse_dec_cell(cell));
             }
             Column::Opt(_) => row.opt.push(parse_text_cell(cell)),
-            Column::Unknown(_) => row.unknown.push(Raw::new(cell.unwrap_or(NULL))),
+            Column::Unknown(_) => row.unknown.push(unknown_cell(cell)),
         }
     }
 }
