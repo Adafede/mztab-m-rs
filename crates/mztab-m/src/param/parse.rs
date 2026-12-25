@@ -40,6 +40,8 @@ pub enum ParamErrorKind {
     HalfCv,
     /// A field contains a tab or a line break.
     ControlChar,
+    /// An unquoted `[`, `]` or `|` appears in an extended parameter field.
+    UnquotedDelimiter,
 }
 
 /// A parameter that does not follow the grammar, and where.
@@ -71,6 +73,9 @@ impl fmt::Display for ParamError {
             ParamErrorKind::MissingName => "the name field is empty",
             ParamErrorKind::HalfCv => "a CV parameter needs both a label and an accession",
             ParamErrorKind::ControlChar => "tab or line break inside a parameter",
+            ParamErrorKind::UnquotedDelimiter => {
+                "unquoted `[`, `]` or `|` inside an extended parameter"
+            }
         };
         write!(f, "{what} (at byte {})", self.offset)
     }
@@ -85,18 +90,25 @@ const fn err(kind: ParamErrorKind, offset: usize) -> ParamError {
 /// One field: its text (if non-empty) and its start offset in the input.
 type Field<'a> = (Option<ParamText<'a>>, usize);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Plain,
+    ExtendedOuter,
+    ExtendedInner,
+}
+
 pub(super) fn parse_param(input: &str) -> Result<Param<'_>, ParamError> {
-    parse(input, false).map(|(param, _)| param)
+    parse(input, Mode::Plain).map(|(param, _)| param)
 }
 
 /// Parses a parameter whose value may be a nested parameter: an unquoted
 /// value that starts with `[`. The nested parameter is returned apart, and
 /// the outer one then has no value.
 pub(super) fn parse_extended(input: &str) -> Result<(Param<'_>, Option<Param<'_>>), ParamError> {
-    parse(input, true)
+    parse(input, Mode::ExtendedOuter)
 }
 
-fn parse(input: &str, nesting: bool) -> Result<(Param<'_>, Option<Param<'_>>), ParamError> {
+fn parse(input: &str, mode: Mode) -> Result<(Param<'_>, Option<Param<'_>>), ParamError> {
     let inner = input
         .strip_prefix('[')
         .ok_or_else(|| err(ParamErrorKind::MissingOpenBracket, 0))?
@@ -113,7 +125,7 @@ fn parse(input: &str, nesting: bool) -> Result<(Param<'_>, Option<Param<'_>>), P
             (value, _),
         ],
         nested,
-    ) = split_fields(inner, input.len(), nesting)?;
+    ) = split_fields(inner, input.len(), mode)?;
     let name = name.ok_or_else(|| err(ParamErrorKind::MissingName, name_at))?;
     let param = match (label, accession) {
         (Some(label), Some(accession)) => Param::Cv {
@@ -126,35 +138,47 @@ fn parse(input: &str, nesting: bool) -> Result<(Param<'_>, Option<Param<'_>>), P
         _ => return Err(err(ParamErrorKind::HalfCv, label_at)),
     };
     let nested = nested
-        .map(|(text, at)| parse_param(text).map_err(|e| err(e.kind, at + e.offset)))
+        .map(|(text, at)| {
+            parse(text, Mode::ExtendedInner)
+                .map(|(nested_param, _)| nested_param)
+                .map_err(|e| err(e.kind, at + e.offset))
+        })
         .transpose()?;
     Ok((param, nested))
 }
 
-/// The four fields and, with `nesting`, the text and input offset of a
-/// nested parameter in place of the fourth.
+/// The four fields and, with `Mode::ExtendedOuter`, the text and input offset
+/// of a nested parameter in place of the fourth.
 type Fields<'a> = ([Field<'a>; 4], Option<(&'a str, usize)>);
 
-fn split_fields(inner: &str, total_len: usize, nesting: bool) -> Result<Fields<'_>, ParamError> {
+fn split_fields(inner: &str, total_len: usize, mode: Mode) -> Result<Fields<'_>, ParamError> {
     let mut fields: [Field<'_>; 4] = [(None, 0), (None, 0), (None, 0), (None, 0)];
     let mut found = 0;
     let mut rest = inner;
     let mut base = 0;
+    let mut unquoted_delim = None;
+    let strict_delims = mode != Mode::Plain;
     // Every field but the last ends at a comma, so there are at most
     // `inner.len() + 1` fields. The bound makes termination evident rather
     // than a consequence of the offset arithmetic.
     for _ in 0..=inner.len() {
         let value = rest.trim_start_matches(' ');
-        if nesting && found == 3 && value.starts_with('[') {
+        if mode == Mode::ExtendedOuter && found == 3 && value.starts_with('[') {
+            if let Some(offset) = unquoted_delim {
+                return Err(err(ParamErrorKind::UnquotedDelimiter, offset));
+            }
             let at = base + (rest.len() - value.len()) + 1;
             return Ok((fields, Some((value.trim_end_matches(' '), at))));
         }
-        let (field, next) = scan_field(rest, base)?;
+        let scanned = scan_field(rest, base)?;
+        if strict_delims && unquoted_delim.is_none() {
+            unquoted_delim = scanned.unquoted_delim;
+        }
         if let Some(slot) = fields.get_mut(found) {
-            *slot = (field, base + 1);
+            *slot = (scanned.text, base + 1);
         }
         found += 1;
-        match next {
+        match scanned.next {
             Some((tail, next_base)) => {
                 rest = tail;
                 base = next_base;
@@ -165,20 +189,28 @@ fn split_fields(inner: &str, total_len: usize, nesting: bool) -> Result<Fields<'
     if found != 4 {
         return Err(err(ParamErrorKind::FieldCount { found }, total_len - 1));
     }
+    if let Some(offset) = unquoted_delim {
+        return Err(err(ParamErrorKind::UnquotedDelimiter, offset));
+    }
     Ok((fields, None))
 }
 
 /// Scans one field at the start of `rest` (located at `base` within `inner`).
 ///
-/// Returns the field text (`None` when empty) and, if a comma ends the field,
-/// the slice and `inner` byte offset after that comma. Offsets in errors are
-/// relative to the whole input, which has one leading `[`.
-type ScannedField<'a> = (Option<ParamText<'a>>, Option<(&'a str, usize)>);
+/// Returns the field text (`None` when empty), the byte offset of any unquoted
+/// `[`, `]` or `|`, and, if a comma ends the field, the slice and `inner` byte
+/// offset after that comma. Offsets in errors are relative to the whole input,
+/// which has one leading `[`.
+struct ScannedField<'a> {
+    text: Option<ParamText<'a>>,
+    unquoted_delim: Option<usize>,
+    next: Option<(&'a str, usize)>,
+}
 
 fn scan_field(rest: &str, base: usize) -> Result<ScannedField<'_>, ParamError> {
     let body = rest.trim_start_matches(' ');
     let body_at = base + (rest.len() - body.len());
-    let next = if let Some(quoted) = body.strip_prefix('"') {
+    if let Some(quoted) = body.strip_prefix('"') {
         let (inside, after_quote) = quoted
             .split_once('"')
             .ok_or_else(|| err(ParamErrorKind::UnclosedQuote, body_at + 1))?;
@@ -192,24 +224,31 @@ fn scan_field(rest: &str, base: usize) -> Result<ScannedField<'_>, ParamError> {
         } else {
             return Err(err(ParamErrorKind::StrayQuote, end_at + 1));
         };
-        let parsed =
+        let text =
             (!inside.is_empty()).then(|| ParamText::from_cow_unchecked(Cow::Borrowed(inside)));
-        return Ok((parsed, next));
-    } else {
-        let (prefix, after_comma) = body
-            .split_once(',')
-            .map_or((body, None), |(p, a)| (p, Some(a)));
-        let text = prefix.trim_end_matches(' ');
-        if let Some(q) = text.find('"') {
-            return Err(err(ParamErrorKind::StrayQuote, body_at + q + 1));
-        }
-        let next = after_comma.map(|a| (a, body_at + prefix.len() + 1));
-        // `text` has no quote and no control character (checked by caller), so
-        // only emptiness remains.
-        let parsed = (!text.is_empty()).then(|| ParamText::from_cow_unchecked(Cow::Borrowed(text)));
-        (parsed, next)
-    };
-    Ok(next)
+        return Ok(ScannedField {
+            text,
+            unquoted_delim: None,
+            next,
+        });
+    }
+    let (prefix, after_comma) = body
+        .split_once(',')
+        .map_or((body, None), |(p, a)| (p, Some(a)));
+    let text = prefix.trim_end_matches(' ');
+    if let Some(q) = text.find('"') {
+        return Err(err(ParamErrorKind::StrayQuote, body_at + q + 1));
+    }
+    let unquoted_delim = text.find(['[', ']', '|']).map(|d| body_at + d + 1);
+    let next = after_comma.map(|a| (a, body_at + prefix.len() + 1));
+    // `text` has no quote and no control character (checked by caller), so
+    // only emptiness remains.
+    let parsed = (!text.is_empty()).then(|| ParamText::from_cow_unchecked(Cow::Borrowed(text)));
+    Ok(ScannedField {
+        text: parsed,
+        unquoted_delim,
+        next,
+    })
 }
 
 #[cfg(test)]
@@ -300,6 +339,11 @@ mod tests {
             msg(ParamErrorKind::ControlChar, 1),
             "tab or line break inside a parameter (at byte 1)",
             "control"
+        );
+        assert_eq!(
+            msg(ParamErrorKind::UnquotedDelimiter, 4),
+            "unquoted `[`, `]` or `|` inside an extended parameter (at byte 4)",
+            "delimiter"
         );
     }
 }

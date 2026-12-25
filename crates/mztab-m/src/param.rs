@@ -212,7 +212,8 @@ impl fmt::Display for Param<'_> {
 ///
 /// The nested parameter is written unquoted in the value field, with all
 /// four fields, and is not itself nested. A quoted value that starts with
-/// `[` is plain text.
+/// `[` is plain text. Any field containing `,`, `[`, `]`, or `|` must be
+/// enclosed in double quotes (SPEC §6, "Parameter values").
 ///
 /// # Examples
 ///
@@ -374,6 +375,33 @@ mod tests {
         assert_eq!(
             fail("[, [, , a, ], n, ]"),
             Err((ParamErrorKind::FieldCount { found: 7 }, 17))
+        );
+        // Unquoted `[`, `]` or `|` in extended parameter fields must be rejected (SPEC §6 "Parameter values").
+        for (bad, offset) in [
+            ("[, , outer, [, , a] , [b]]", 18),
+            ("[, , a[1], v]", 6),
+            ("[, , a]1, v]", 6),
+            ("[, , a, x|y]", 9),
+            ("[, , a[1], x|y]", 6),
+            ("[, , a[1], [, , b, ]]", 6),
+            ("[, , outer, [, , a[1], v]]", 18),
+            ("[, , outer, [, , a, x|y]]", 21),
+            ("[, , a, foo[bar]]", 11),
+        ] {
+            assert_eq!(
+                fail(bad),
+                Err((ParamErrorKind::UnquotedDelimiter, offset)),
+                "{bad}"
+            );
+        }
+        // Quoted `[`, `]` and `|` remain valid in both outer and nested fields.
+        let quoted =
+            ExtendedParam::parse(r#"[, , "a[1]", [MS, MS:1, "b]c", "d|e"]]"#).expect("quoted");
+        assert_eq!(quoted.param().name().as_str(), "a[1]");
+        assert_eq!(quoted.nested().map(|p| p.name().as_str()), Some("b]c"));
+        assert_eq!(
+            quoted.nested().and_then(Param::value).map(ParamText::as_str),
+            Some("d|e")
         );
     }
 
