@@ -62,7 +62,7 @@ prepare_table <- function(df, arg) {
     stop(sprintf("`%s` columns must have non-empty names", arg), call. = FALSE)
   }
   cols <- lapply(df, function(col) {
-    if (is.double(col) || is.integer(col)) {
+    if (!is.object(col) && (is.double(col) || is.integer(col))) {
       return(col)
     }
     enc2utf8(as.character(col))

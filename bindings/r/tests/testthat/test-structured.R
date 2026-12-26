@@ -130,3 +130,15 @@ test_that("write_mztab_file surfaces mid-stream I/O errors", {
   expect_false(grepl("the output failed", err, fixed = TRUE))
 })
 
+test_that("write_mztab serializes factor and Date columns as text rather than raw codes", {
+  meta <- data.frame(key = c("mzTab-version", "mzTab-ID"), value = c("2.1.0-M", "S3"), stringsAsFactors = FALSE)
+  sml <- data.frame(
+    SML_ID = 1:2,
+    chemical_name = factor(c("Glucose", "Caffeine")),
+    opt_global_date = as.Date(c("2026-01-01", NA)),
+    stringsAsFactors = FALSE
+  )
+  tsv <- write_mztab(meta, sml = sml)
+  expect_true(grepl("SML\t1\tGlucose\t2026-01-01\n", tsv, fixed = TRUE))
+  expect_true(grepl("SML\t2\tCaffeine\tnull\n", tsv, fixed = TRUE))
+})
