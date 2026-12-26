@@ -351,8 +351,8 @@ differential test harness expects each one.
   item (`sample[n]-species[m]`, `id_confidence_measure[n]`). This is a
   lossless superset; the validator can narrow it.
 - List items are cells, so `null|HMDB:1` is kept item by item.
-- The two fields removed in 2.1 (`ms_run[n]-usi_identifier`,
-  `study_variable[n]-factors`) are kept so 2.0 files read losslessly.
+- The field removed in 2.1 (`study_variable[n]-factors`) is kept so 2.0
+  files read losslessly.
 - Unknown metadata keys are kept in source order. The corpus has several
   (`mzTab-id`, `study_variable[n]_refs`, `instrument[n]-analyzer` without an
   index), which the validator will report.
@@ -692,9 +692,8 @@ place in `validate/` to change if you decide otherwise.
   keeps as unknown metadata, such as `x[0]`, is refused. Also found by
   fuzzing: a repeated member is read once, the first, with `S015`; a TSV
   header that repeats a column is refused.) `MsRun.name` (JSCH, no TSV
-  key) is ignored; `ms_run[n]-usi_identifier` and
-  `study_variable[n]-factors` (TSV keys missing from JSCH 2.1) are
-  written under those names (the spec text wins, D-002).
+  key) is ignored; `study_variable[n]-factors` (a 2.0 TSV key missing from
+  JSCH 2.1) is written under that name (the spec text wins, D-002).
 - **Tables.** The union of known keys across all rows defines the header
   (unknown non-JSCH keys in any row emit `S016`). The abundance arrays
   (`abundance_assay`, `abundance_study_variable`,

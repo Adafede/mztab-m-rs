@@ -163,7 +163,7 @@ pub struct MsRun<'a> {
     pub hash_method: Field<'a, Param<'a>>,
     /// `ms_run[n]-parameters` (2.1).
     pub parameters: Field<'a, List<'a, ExtendedParam<'a>>>,
-    /// `ms_run[n]-usi_identifier` (2.0 only; removed in 2.1).
+    /// `ms_run[n]-usi_identifier` (2.1).
     pub usi_identifier: Field<'a, Text<'a>>,
 }
 

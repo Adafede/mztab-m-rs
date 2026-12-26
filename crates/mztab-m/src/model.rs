@@ -1,8 +1,8 @@
 //! The typed document model: [`MzTab`](crate::MzTab), [`Metadata`](crate::Metadata) and the three tables.
 //!
-//! The model follows the 2.1 field reference literally, plus the two fields
-//! that 2.0 had and 2.1 removed (`ms_run[n]-usi_identifier` and
-//! `study_variable[n]-factors`), so 2.0 files read losslessly.
+//! The model follows the 2.1 field reference literally, plus the field that
+//! 2.0 had and 2.1 removed (`study_variable[n]-factors`), so 2.0 files read
+//! losslessly.
 //!
 //! - A metadata field is a [`Field`]: `None` when the key is absent,
 //!   otherwise a [`Cell`] (value, `null`, or invalid text).

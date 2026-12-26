@@ -161,7 +161,7 @@ sub_keys! {
         HashMethod = "hash_method",
         /// `-parameters`.
         Parameters = "parameters",
-        /// `-usi_identifier` (2.0 only).
+        /// `-usi_identifier` (2.1).
         UsiIdentifier = "usi_identifier",
     }
 
