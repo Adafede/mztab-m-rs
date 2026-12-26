@@ -857,7 +857,7 @@ fn json_reader_handles_sme_spectra_ref_and_opt_edges() {
 
 #[test]
 fn json_spectra_ref_spaces_and_number_in_string_fields() {
-    // spectra_ref object preserves leading space in reference, trims trailing space.
+    // Leading whitespace after `:` in spectra_ref is rejected as ValueSyntax, matching TSV.
     let sr = json::parse(
         r#"{
   "smallMoleculeEvidence": [
@@ -865,7 +865,13 @@ fn json_spectra_ref_spaces_and_number_in_string_fields() {
   ]
 }"#,
     );
-    let sr_ref = sr
+    assert!(
+        sr.findings.iter().any(|f| f.code == Code::ValueSyntax
+            && f.location == pointer("/smallMoleculeEvidence/0/spectra_ref/0")),
+        "leading space after colon triggers ValueSyntax: {:?}",
+        sr.findings
+    );
+    let sr_item = sr
         .mztab
         .sme
         .as_ref()
@@ -877,17 +883,10 @@ fn json_spectra_ref_spaces_and_number_in_string_fields() {
         .value()
         .expect("refs")
         .first()
-        .expect("item")
-        .value()
-        .expect("sr")
-        .reference
-        .as_ref()
-        .map(mztab_m::PartText::as_str);
+        .expect("item");
     assert_eq!(
-        sr_ref,
-        Some(" scan=1"),
-        "leading space after colon is preserved: {:?}",
-        sr.findings
+        sr_item.invalid().map(mztab_m::Raw::as_str),
+        Some("ms_run[1]: scan=1")
     );
 
     // Value::Number rejected on strictly string JSCH fields with JsonShape.

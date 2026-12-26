@@ -126,6 +126,9 @@ pub struct SpectraRef<'a> {
 impl<'a> SpectraRef<'a> {
     /// Parses `ms_run[n]` or `ms_run[n]:{reference}`.
     ///
+    /// Leading or trailing whitespace around `:` (or on `reference`) is
+    /// rejected per the 2.1 field reference (`sme-spectra_ref`).
+    ///
     /// # Errors
     ///
     /// Returns a [`SpectraRefError`] if the run prefix or the reference is
@@ -140,6 +143,9 @@ impl<'a> SpectraRef<'a> {
         if let Some((run, reference)) = text.split_once("]:") {
             let ms_run = parse_run(run)?;
             let reference = PartText::new(reference).map_err(SpectraRefError::Reference)?;
+            if has_edge_whitespace(reference.as_str()) {
+                return Err(SpectraRefError::MsRun);
+            }
             return Ok(Self {
                 ms_run,
                 reference: Some(reference),
@@ -153,6 +159,10 @@ impl<'a> SpectraRef<'a> {
             reference: None,
         })
     }
+}
+
+pub(crate) fn has_edge_whitespace(s: &str) -> bool {
+    s.starts_with(char::is_whitespace) || s.ends_with(char::is_whitespace)
 }
 
 impl fmt::Display for SpectraRef<'_> {
@@ -230,6 +240,9 @@ mod tests {
             "run[1]:x",
             "ms_run[x]:y",
             "ms_run[]:y",
+            "ms_run[1] :scan=1",
+            "ms_run[1]: scan=1",
+            "ms_run[1]:scan=1 ",
         ] {
             assert_eq!(SpectraRef::parse(bad), Err(SpectraRefError::MsRun), "{bad}");
         }

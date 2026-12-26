@@ -717,6 +717,15 @@ fn more_cases() -> Vec<(Code, Vec<u8>)> {
             .cell(sme, 2, "spectra_ref", "ms_run[1]:scan=1")
             .bytes(),
     ));
+    cases.push((
+        Code::ValueSyntax,
+        d().set(
+            "ms_run[1]-id_format",
+            "[MS, MS:1001530, mzML unique identifier, ]",
+        )
+        .cell(sme, 1, "spectra_ref", "ms_run[1]: scan=1")
+        .bytes(),
+    ));
     for email in ["@x.org", "a@", "a@org", "a@.org", "a@x.org.", "a b@x.org"] {
         cases.push((Code::Email, d().set("contact[1]-email", email).bytes()));
     }

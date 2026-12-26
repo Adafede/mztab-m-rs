@@ -513,6 +513,14 @@ fn decode_spectra_ref_obj<'a>(
                     Cow::Owned(_) => PartText::owned(trimmed.to_owned()),
                 };
                 match parsed_part {
+                    Ok(t) if crate::model::colunit::has_edge_whitespace(t.as_str()) => {
+                        findings.push(Finding::new(
+                            Code::ValueSyntax,
+                            Location::Json(item_at.to_path()),
+                            Detail::Expected("`ms_run[n]` or `ms_run[n]:reference`"),
+                        ));
+                        Cell::Invalid(Raw::owned(format!("ms_run[{}]:{r}", id.get())))
+                    }
                     Ok(t) => Cell::Value(SpectraRef {
                         ms_run: id,
                         reference: Some(t),
