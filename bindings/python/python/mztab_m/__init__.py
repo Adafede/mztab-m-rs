@@ -9,7 +9,7 @@ and writer as the `mztab-m` command, in process.
 'MZT-S006'
 """
 
-from typing import Optional, TypedDict
+from typing import Optional, TypedDict, Union
 
 from ._native import (
     SPEC_COMMIT,
@@ -76,6 +76,26 @@ class InspectResult(TypedDict):
     reader_errors: int
 
 
+class ParamParts(TypedDict):
+    """Parsed fields of a parameter returned by :func:`parse_param`."""
+
+    cv_label: Optional[str]
+    accession: Optional[str]
+    name: str
+    value: Optional[str]
+
+
+class ParsedDocument(TypedDict):
+    """Structured document returned by :func:`parse` and :func:`read_file`."""
+
+    metadata: list[tuple[str, str]]
+    sml: Optional[Union[dict[str, list[Optional[str]]], list[dict[str, Optional[str]]]]]
+    smf: Optional[Union[dict[str, list[Optional[str]]], list[dict[str, Optional[str]]]]]
+    sme: Optional[Union[dict[str, list[Optional[str]]], list[dict[str, Optional[str]]]]]
+    comments: list[str]
+    findings: list[Finding]
+
+
 __all__ = [
     "SPEC_COMMIT",
     "SPEC_VERSION",
@@ -83,6 +103,8 @@ __all__ = [
     "CodeInfo",
     "Finding",
     "InspectResult",
+    "ParamParts",
+    "ParsedDocument",
     "Vocabularies",
     "canonical",
     "codes",

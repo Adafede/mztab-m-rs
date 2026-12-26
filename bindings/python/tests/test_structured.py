@@ -172,5 +172,20 @@ class StructuredApiTests(unittest.TestCase):
         self.assertEqual(unchecked["sml"], checked["sml"])
         self.assertEqual(unchecked["metadata"], checked["metadata"])
 
+    def test_exported_typed_dicts_and_empty_string_cells(self) -> None:
+        for name in ("Finding", "CodeInfo", "InspectResult", "ParamParts", "ParsedDocument"):
+            self.assertIn(name, mztab_m.__all__)
+            self.assertTrue(hasattr(mztab_m, name), name)
+
+        meta = [("mzTab-version", "2.1.0-M"), ("mzTab-ID", "EMPTY-PY")]
+        sml = {"SML_ID": ["1"], "chemical_name": [""], "reliability": [""]}
+        tsv = mztab_m.write(meta, sml=sml, format="tsv")
+        self.assertIn("SML\t1\tnull\tnull\n", tsv)
+        js = mztab_m.write(meta, sml=sml, format="json")
+        parsed = mztab_m.parse(js, format="json")
+        self.assertEqual(parsed["sml"]["chemical_name"], [None])
+        self.assertEqual(parsed["sml"]["reliability"], [None])
+
+
 if __name__ == "__main__":
     unittest.main()
