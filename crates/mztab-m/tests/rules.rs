@@ -773,31 +773,12 @@ fn clean_cases_of_the_draft() -> Vec<(Code, Vec<u8>)> {
     ]
 }
 
-/// Edits that are valid for one code: each must not report it.
-fn clean_cases() -> Vec<(Code, Vec<u8>)> {
+fn clean_spectra_ref_cases() -> Vec<(Code, Vec<u8>)> {
     let d = Doc::base;
-    let (sml, smf, sme) = (Section::Sml, Section::Smf, Section::Sme);
+    let sme = Section::Sme;
     vec![
-        // The default scheme accepts levels 1-4 (the base has 2 and 4).
-        (
-            Code::ReliabilityValue,
-            d().drop_keys("small_molecule-identification_reliability")
-                .bytes(),
-        ),
-        (
-            Code::StudyVariableDatatype,
-            d().set("study_variable_group[1]-datatype", "xsd:dateTime")
-                .set("study_variable[1]", "2020-01-01T12:00:00")
-                .bytes(),
-        ),
-        // A column missing from the header has no null cells.
-        (Code::NullValue, d().drop_column(sme, "rank").bytes()),
-        (
-            Code::ReliabilityMissing,
-            d().drop_column(sml, "reliability").bytes(),
-        ),
         // Spec table 1: a Thermo id; a file id (IDREF); any string for
-        // mzML ids.
+        // mzML ids; Andi-MS positive scan; mzXML non-negative scan.
         (
             Code::SpectraRefFormat,
             d().set(
@@ -865,6 +846,32 @@ fn clean_cases() -> Vec<(Code, Vec<u8>)> {
                 .cell(sme, 2, "spectra_ref", "ms_run[1]:scan=1")
                 .bytes(),
         ),
+    ]
+}
+
+/// Edits that are valid for one code: each must not report it.
+fn clean_cases() -> Vec<(Code, Vec<u8>)> {
+    let d = Doc::base;
+    let (sml, smf, sme) = (Section::Sml, Section::Smf, Section::Sme);
+    let mut cases = vec![
+        // The default scheme accepts levels 1-4 (the base has 2 and 4).
+        (
+            Code::ReliabilityValue,
+            d().drop_keys("small_molecule-identification_reliability")
+                .bytes(),
+        ),
+        (
+            Code::StudyVariableDatatype,
+            d().set("study_variable_group[1]-datatype", "xsd:dateTime")
+                .set("study_variable[1]", "2020-01-01T12:00:00")
+                .bytes(),
+        ),
+        // A column missing from the header has no null cells.
+        (Code::NullValue, d().drop_column(sme, "rank").bytes()),
+        (
+            Code::ReliabilityMissing,
+            d().drop_column(sml, "reliability").bytes(),
+        ),
         // RFC 3986 allows all of these.
         (
             Code::Uri,
@@ -905,7 +912,9 @@ fn clean_cases() -> Vec<(Code, Vec<u8>)> {
             d().add_mtd(&["MTD\tms_run[1]-fragmentation_method[2]\t[MS, MS:1000133, CID, ]"])
                 .bytes(),
         ),
-    ]
+    ];
+    cases.extend(clean_spectra_ref_cases());
+    cases
 }
 
 #[test]

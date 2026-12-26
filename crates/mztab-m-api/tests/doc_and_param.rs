@@ -967,8 +967,14 @@ fn empty_string_cells_write_as_null_in_whole_and_json_writers() {
     let json = write_document(&json_input, Format::Json, None).expect("json");
     let parsed = parse_document(json.as_bytes(), Format::Json);
     let sml = parsed.sml.expect("sml");
-    assert_eq!(sml.columns.get(1).map(|c| c.values.as_slice()), Some(&[None][..]));
-    assert_eq!(sml.columns.get(2).map(|c| c.values.as_slice()), Some(&[None][..]));
+    assert_eq!(
+        sml.columns.get(1).map(|c| c.values.as_slice()),
+        Some(&[None][..])
+    );
+    assert_eq!(
+        sml.columns.get(2).map(|c| c.values.as_slice()),
+        Some(&[None][..])
+    );
 
     // An empty element inside a `|`-separated list stays invalid rather than becoming `null`.
     let trailing_pipe = DocumentInput {

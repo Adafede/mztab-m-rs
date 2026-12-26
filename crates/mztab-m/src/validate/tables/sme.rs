@@ -64,7 +64,12 @@ pub(super) fn sme_rows(mztab: &MzTab<'_>, rules: RuleSet, report: &mut Report<'_
         .metadata
         .ms_run
         .iter()
-        .map(|(id, run)| (id, (cv_accession(&run.id_format), cv_accession(&run.format))))
+        .map(|(id, run)| {
+            (
+                id,
+                (cv_accession(&run.id_format), cv_accession(&run.format)),
+            )
+        })
         .collect();
     let ctx = SmeCtx {
         run_formats,

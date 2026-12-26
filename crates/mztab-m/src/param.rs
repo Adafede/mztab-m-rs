@@ -400,7 +400,10 @@ mod tests {
         assert_eq!(quoted.param().name().as_str(), "a[1]");
         assert_eq!(quoted.nested().map(|p| p.name().as_str()), Some("b]c"));
         assert_eq!(
-            quoted.nested().and_then(Param::value).map(ParamText::as_str),
+            quoted
+                .nested()
+                .and_then(Param::value)
+                .map(ParamText::as_str),
             Some("d|e")
         );
     }

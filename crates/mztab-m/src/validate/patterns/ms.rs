@@ -247,14 +247,8 @@ mod tests {
             ok("MS:1000768", "controllerType=0 controllerNumber=1 scan=0"),
             Some(false)
         );
-        assert_eq!(
-            ok("MS:1000769", "function=1 process=0 scan=0"),
-            Some(true)
-        );
-        assert_eq!(
-            ok("MS:1000769", "function=0 process=0 scan=0"),
-            Some(false)
-        );
+        assert_eq!(ok("MS:1000769", "function=1 process=0 scan=0"), Some(true));
+        assert_eq!(ok("MS:1000769", "function=0 process=0 scan=0"), Some(false));
         assert_eq!(ok("MS:1000824", "scan=1"), Some(false));
         assert_eq!(
             ok("MS:1002303", "123e4567-e89b-12d3-a456-426614174000"),
@@ -276,18 +270,12 @@ mod tests {
             ok("MS:1000823", "declaration=0 collection=0 scan=1"),
             Some(true)
         );
-        assert_eq!(
-            ok("MS:1000929", "source=run1 start=1 end=10"),
-            Some(true)
-        );
+        assert_eq!(ok("MS:1000929", "source=run1 start=1 end=10"), Some(true));
         assert_eq!(
             ok("MS:1001480", "jobRun=1 spotLabel=A1 spectrum=2"),
             Some(true)
         );
-        assert_eq!(
-            ok("MS:1002532", "frame=1 scan=2 frameType=0"),
-            Some(true)
-        );
+        assert_eq!(ok("MS:1002532", "frame=1 scan=2 frameType=0"), Some(true));
         assert_eq!(ok("MS:1001526", "databasekey=-42"), Some(true));
         assert_eq!(
             ok("MS:1001526", "databasekey=9223372036854775807"),
