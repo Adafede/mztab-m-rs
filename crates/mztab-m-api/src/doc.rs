@@ -771,10 +771,16 @@ fn build_mztab<'a>(
                 merged.push((k.as_str().to_string(), v.as_str().to_string()));
             }
             for &(k, v) in input.metadata {
-                let is_repeatable = k.starts_with("colunit-");
-                if !is_repeatable
-                    && let Some((_, slot_val)) = merged.iter_mut().find(|(ek, _)| ek == k)
-                {
+                let slot = if k.starts_with("colunit-") {
+                    v.split_once('=').map(|(c, _)| c.trim()).and_then(|target| {
+                        merged.iter_mut().find(|(ek, ev)| {
+                            ek == k && ev.split_once('=').map(|(c, _)| c.trim()) == Some(target)
+                        })
+                    })
+                } else {
+                    merged.iter_mut().find(|(ek, _)| ek == k)
+                };
+                if let Some((_, slot_val)) = slot {
                     *slot_val = v.to_string();
                 } else {
                     merged.push((k.to_string(), v.to_string()));

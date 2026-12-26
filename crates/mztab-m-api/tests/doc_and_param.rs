@@ -620,6 +620,27 @@ MTD\ttitle\tnew\n\
 MTD\tcolunit-small_molecule\topt_global_a=[UO, UO:0000010, second, ]\n\
 MTD\tcolunit-small_molecule\topt_global_b=[UO, UO:0000031, minute, ]\n"
     );
+
+    let update_same_col = DocumentInput {
+        metadata: &[
+            (
+                "colunit-small_molecule",
+                "opt_global_a=[UO, UO:0000031, minute, ]",
+            ),
+            (
+                "colunit-small_molecule",
+                "opt_global_b=[UO, UO:0000010, second, ]",
+            ),
+        ],
+        ..DocumentInput::default()
+    };
+    assert_eq!(
+        write_document(&update_same_col, Format::Tsv, Some(base.as_bytes())).expect("update"),
+        "MTD\tmzTab-version\t2.1.0-M\n\
+MTD\ttitle\told\n\
+MTD\tcolunit-small_molecule\topt_global_a=[UO, UO:0000031, minute, ]\n\
+MTD\tcolunit-small_molecule\topt_global_b=[UO, UO:0000010, second, ]\n"
+    );
 }
 
 #[test]
