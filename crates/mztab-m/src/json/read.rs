@@ -321,7 +321,7 @@ fn comments<'a>(node: &Value<'a>, cx: &mut ReadCx) -> SourceLayout<'a> {
                 continue;
             }
         };
-        if msg.contains(['\n', '\r']) {
+        if msg.contains('\n') || msg.ends_with('\r') {
             cx.report(Code::JsonText, &here, Detail::None);
             continue;
         }

@@ -235,13 +235,30 @@ fn comments_travel() {
         "the same document, comments after the metadata"
     );
     assert!(tsv.contains("\nCOM\tfirst\nCOM\tlast\n\nSMH"), "{tsv}");
-    let shapes = json::parse(r#"{"comment": [{"msg": null}, {"msg": 3}, {"msg": "a\nb"}]}"#);
+    let shapes =
+        json::parse(r#"{"comment": [{"msg": null}, {"msg": 3}, {"msg": "a\nb"}, {"msg": "a\r"}]}"#);
     let codes: Vec<Code> = shapes.findings.iter().map(|f| f.code).collect();
-    assert_eq!(codes, [Code::JsonShape, Code::JsonText], "bad comments");
+    assert_eq!(
+        codes,
+        [Code::JsonShape, Code::JsonText, Code::JsonText],
+        "bad comments"
+    );
     assert_eq!(
         shapes.mztab.layout.lines.len(),
         1,
         "an empty comment is kept"
+    );
+
+    let cr_tsv = "COM\ta\rb\nMTD\tmzTab-version\t2.1.0-M\n";
+    let cr_parsed = parse(cr_tsv);
+    assert!(cr_parsed.findings.is_empty(), "{:?}", cr_parsed.findings);
+    let cr_json = json::to_string(&cr_parsed.mztab).expect("interior CR comment writes to JSON");
+    let cr_back = json::parse(&cr_json);
+    assert!(cr_back.findings.is_empty(), "{:?}", cr_back.findings);
+    assert_eq!(
+        cr_back.mztab.comments().collect::<Vec<_>>(),
+        vec!["COM\ta\rb"],
+        "interior CR comment round-trips through JSON"
     );
 }
 

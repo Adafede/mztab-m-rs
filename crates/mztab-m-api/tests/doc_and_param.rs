@@ -873,7 +873,28 @@ fn stream_writer_refuses_text_that_would_break_a_line() {
     assert!(writer.write_metadata(&[("title", "a\tb")], &[]).is_err());
     assert!(writer.write_sml(&table("chemical\tname", "x")).is_err());
     assert!(writer.write_sml(&table("chemical_name", "x\ty")).is_err());
-    assert!(writer.finish(&["two\rlines"]).is_err());
+    assert!(writer.finish(&["trailing\r"]).is_err());
+
+    // Interior CR in comments is accepted consistently across stream, whole TSV, and JSON writers.
+    let mut cr_stream = DocumentStreamWriter::new(String::new());
+    cr_stream
+        .write_metadata(&[("mzTab-version", "2.1.0-M")], &["a\rb"])
+        .expect("interior CR header comment");
+    let cr_stream_tsv = cr_stream
+        .finish(&["c\rd"])
+        .expect("interior CR trailing comment");
+    let cr_in = DocumentInput {
+        metadata: &[("mzTab-version", "2.1.0-M")],
+        comments: &["a\rb"],
+        trailing_comments: &["c\rd"],
+        ..DocumentInput::default()
+    };
+    let cr_whole_tsv = write_document(&cr_in, Format::Tsv, None).expect("whole tsv");
+    assert_eq!(cr_stream_tsv, cr_whole_tsv);
+    let cr_json = write_document(&cr_in, Format::Json, None).expect("json");
+    let cr_parsed = parse_document(cr_json.as_bytes(), Format::Json);
+    assert!(cr_parsed.findings.is_empty(), "{:?}", cr_parsed.findings);
+    assert_eq!(cr_parsed.comments, vec!["a\rb", "c\rd"]);
 
     // A failing sink is an error at every step, never a silent loss.
     let mut failing = DocumentStreamWriter::new(Limited::new(0));

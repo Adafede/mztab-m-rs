@@ -1005,7 +1005,7 @@ fn check_no_tsv_control(label: &str, value: &str) -> Result<(), Error> {
 }
 
 fn check_no_line_break(label: &str, value: &str) -> Result<(), Error> {
-    if value.contains(['\n', '\r']) {
+    if value.contains('\n') || value.ends_with('\r') {
         return Err(Error::Input(alloc::format!(
             "{label} contains a line break"
         )));
