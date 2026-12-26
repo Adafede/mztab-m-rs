@@ -1284,3 +1284,55 @@ fn nested_lexer_errors_and_owned_meta_strings() {
         owned_meta.findings
     );
 }
+
+#[test]
+fn publication_item_objects_with_unwritable_tsv_chars_emit_json_text_and_stay_writable() {
+    let cases = [
+        r#"{"metadata":{"mzTab-version":"2.1.0-M","mzTab-ID":"x","publication":[{"id":1,"publication_items":[{"type":"doi","accession":"10.1234/a\nb"}]}]}}"#,
+        r#"{"metadata":{"mzTab-version":"2.1.0-M","mzTab-ID":"x","publication":[{"id":1,"publication_items":[{"type":"doi","accession":"10.1234/a\tb"}]}]}}"#,
+        r#"{"metadata":{"mzTab-version":"2.1.0-M","mzTab-ID":"x","publication":[{"id":1,"publication_items":[{"type":"doi","accession":"10.1234/a\r"}]}]}}"#,
+        r#"{"metadata":{"mzTab-version":"2.1.0-M","mzTab-ID":"x","publication":[{"id":1,"publication_items":[{"type":"doi\n","accession":"10.1234/a"}]}]}}"#,
+        r#"{"metadata":{"mzTab-version":"2.1.0-M","mzTab-ID":"x","publication":[{"id":1,"publication_items":[{"type":"doi","accession":"10.1234/a|b\nc"}]}]}}"#,
+    ];
+    for input in cases {
+        let parsed = json::parse(input);
+        let json_texts: Vec<_> = parsed
+            .findings
+            .iter()
+            .filter(|f| f.code == Code::JsonText)
+            .collect();
+        assert_eq!(
+            json_texts.len(),
+            1,
+            "{input}: expected single JsonText, got {:?}",
+            parsed.findings
+        );
+        assert_eq!(
+            json_texts.first().map(|f| &f.location),
+            Some(&pointer("/metadata/publication/0/publication_items/0")),
+            "{input}"
+        );
+        assert!(
+            mztab_m::to_string(&parsed.mztab).is_ok(),
+            "{input}: parsed MzTab must remain TSV-writable"
+        );
+        assert!(
+            json::to_string(&parsed.mztab).is_ok(),
+            "{input}: parsed MzTab must remain JSON-writable"
+        );
+    }
+
+    // Trailing CR on a non-last PublicationItem is mid-line before `|` and remains TSV-writable.
+    let mid_cr = json::parse(
+        r#"{"metadata":{"mzTab-version":"2.1.0-M","mzTab-ID":"x","publication":[{"id":1,"publication_items":[{"type":"doi","accession":"10.1234/a\r"},{"type":"doi","accession":"10.1234/b"}]}]}}"#,
+    );
+    assert!(
+        !mid_cr.findings.iter().any(|f| f.code == Code::JsonText),
+        "non-last CR is mid-line, not JsonText: {:?}",
+        mid_cr.findings
+    );
+    assert!(
+        mztab_m::to_string(&mid_cr.mztab).is_ok(),
+        "non-last CR stays TSV-writable"
+    );
+}

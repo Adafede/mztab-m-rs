@@ -282,7 +282,7 @@ enum MetaScanItem {
 fn scan_meta_array<'n, 'a>(
     raw_items: &[(u32, &'n Value<'a>, Path)],
     cx: &mut ReadCx,
-    visit: &mut dyn FnMut(&'n Value<'a>, &Path, &mut Vec<Finding>) -> MetaScanItem,
+    mut visit: impl FnMut(&'n Value<'a>, bool, &Path, &mut Vec<Finding>) -> MetaScanItem,
 ) -> bool {
     if raw_items.is_empty() {
         return false;
@@ -292,8 +292,9 @@ fn scan_meta_array<'n, 'a>(
     let mut bad_line_at: Option<Path> = None;
     let mut aborted = false;
     for (idx, item, here) in raw_items {
+        let is_last = usize::try_from(*idx).unwrap_or(usize::MAX) == last;
         let bad_chars = if let Value::String(s) = item
-            && has_bad_tsv_chars(s, usize::try_from(*idx).unwrap_or(usize::MAX) == last)
+            && has_bad_tsv_chars(s, is_last)
         {
             bad_line_at.get_or_insert_with(|| here.clone());
             true
@@ -315,7 +316,7 @@ fn scan_meta_array<'n, 'a>(
             aborted = true;
             continue;
         }
-        match visit(item, here, &mut cx.findings) {
+        match visit(item, is_last, here, &mut cx.findings) {
             MetaScanItem::Ok => {}
             MetaScanItem::Pipe => {
                 // Only `Value::Object` returns `Pipe`, and `bad_chars` is only set for `Value::String`.
@@ -343,7 +344,7 @@ fn read_meta_refs<'a>(
     let element = kind.element();
     let raw_items = items(node, at, cx);
     let mut parsed = Vec::with_capacity(raw_items.len());
-    if !scan_meta_array(&raw_items, cx, &mut |item, here, findings| {
+    if !scan_meta_array(&raw_items, cx, |item, _is_last, here, findings| {
         match item {
             Value::Null => parsed.push(RefItem::Null),
             Value::String(s) => parsed.push(RefItem::Str(s)),
@@ -433,7 +434,7 @@ fn read_meta_publications<'a>(
     }
     let raw_items = items(node, at, cx);
     let mut parsed = Vec::with_capacity(raw_items.len());
-    if !scan_meta_array(&raw_items, cx, &mut |item, here, findings| {
+    if !scan_meta_array(&raw_items, cx, |item, is_last, here, findings| {
         match item {
             Value::Null => parsed.push(PubRaw::Null),
             Value::String(s) => parsed.push(PubRaw::Str(s)),
@@ -449,7 +450,12 @@ fn read_meta_publications<'a>(
                     _ => None,
                 };
                 match (field("type"), field("accession")) {
-                    (Some(kind), Some(acc)) if kind.contains('|') || acc.contains('|') => {
+                    (Some(kind), Some(acc))
+                        if kind.contains('|')
+                            || acc.contains('|')
+                            || has_bad_tsv_chars(kind, false)
+                            || has_bad_tsv_chars(acc, is_last) =>
+                    {
                         return MetaScanItem::Pipe;
                     }
                     (Some(kind), Some(acc)) => parsed.push(PubRaw::Pair(kind, acc)),
