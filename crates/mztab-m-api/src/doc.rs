@@ -737,6 +737,19 @@ fn build_table<'a, S: Copy, R: Default>(
     Ok(Table { header, rows })
 }
 
+fn comment_source_line(body: &str) -> SourceLine<'static> {
+    let text = if body.is_empty() {
+        String::from("COM")
+    } else {
+        alloc::format!("COM\t{body}")
+    };
+    SourceLine {
+        content: LineContent::Extra(ExtraLine::Comment(Raw::owned(text))),
+        ending: LineEnding::Lf,
+        verbatim: None,
+    }
+}
+
 fn build_mztab<'a>(
     input: &'a DocumentInput<'a>,
     base: Option<&[u8]>,
@@ -803,22 +816,10 @@ fn build_mztab<'a>(
         ) {
             insert_at += 1;
         }
-        let header_comments = input.comments.iter().map(|&body| {
-            let text = if body.is_empty() {
-                String::from("COM")
-            } else {
-                alloc::format!("COM\t{body}")
-            };
-            SourceLine {
-                content: LineContent::Extra(ExtraLine::Comment(Raw::owned(text))),
-                ending: LineEnding::Lf,
-                verbatim: None,
-            }
-        });
-        mztab
-            .layout
-            .lines
-            .splice(insert_at..insert_at, header_comments);
+        mztab.layout.lines.splice(
+            insert_at..insert_at,
+            input.comments.iter().map(|c| comment_source_line(c)),
+        );
     }
     Ok(mztab)
 }
@@ -839,7 +840,7 @@ pub fn write_document_to(
     if format == Format::Tsv && base.is_none() {
         return stream_tsv(input, out);
     }
-    let mztab = build_mztab(input, base)?;
+    let mut mztab = build_mztab(input, base)?;
     match format {
         Format::Tsv => {
             let text = mztab_m::to_string(&mztab).map_err(Error::Write)?;
@@ -861,6 +862,12 @@ pub fn write_document_to(
             Ok(())
         }
         Format::Json => {
+            mztab.layout.lines.extend(
+                input
+                    .trailing_comments
+                    .iter()
+                    .map(|c| comment_source_line(c)),
+            );
             let text = json::to_string(&mztab).map_err(Error::Write)?;
             out.write_str(&text)
                 .map_err(|_| Error::Write(mztab_m::WriteError::Fmt))

@@ -1053,4 +1053,22 @@ fn base_merge_places_header_and_trailing_comments_in_documented_sections() {
             Err(mztab_m_api::Error::Write(_))
         ));
     }
+
+    // JSON output preserves both header and trailing comments and validates line breaks.
+    let js_both = write_document(&with_new_table, Format::Json, None).expect("json both");
+    let parsed_both = parse_document(js_both.as_bytes(), Format::Json);
+    assert_eq!(parsed_both.comments, vec!["HDR", "TRL"]);
+
+    let js_only_trl = write_document(&no_nl, Format::Json, None).expect("json trl");
+    let parsed_trl = parse_document(js_only_trl.as_bytes(), Format::Json);
+    assert_eq!(parsed_trl.comments, vec!["TRL"]);
+
+    let bad_trl = DocumentInput {
+        trailing_comments: &["bad\nline"],
+        ..DocumentInput::default()
+    };
+    assert!(matches!(
+        write_document(&bad_trl, Format::Json, None),
+        Err(mztab_m_api::Error::Write(_))
+    ));
 }
