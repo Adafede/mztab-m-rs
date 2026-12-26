@@ -993,3 +993,64 @@ fn empty_string_cells_write_as_null_in_whole_and_json_writers() {
     let pipe_tsv = write_document(&trailing_pipe, Format::Tsv, None).expect("pipe tsv");
     assert!(pipe_tsv.contains("SML\t1\ta|\n"), "{pipe_tsv}");
 }
+
+#[test]
+fn base_merge_places_header_and_trailing_comments_in_documented_sections() {
+    let base_mtd_only = b"MTD\tmzTab-version\t2.1.0-M\nMTD\tmzTab-ID\tOLD\n";
+    let with_new_table = DocumentInput {
+        metadata: &[("mzTab-ID", "NEW")],
+        sml: Some(TableInput {
+            columns: vec![("SML_ID", vec![Some("1")])],
+        }),
+        comments: &["HDR"],
+        trailing_comments: &["TRL"],
+        ..DocumentInput::default()
+    };
+    let out = write_document(&with_new_table, Format::Tsv, Some(base_mtd_only)).expect("tsv");
+    assert_eq!(
+        out,
+        "MTD\tmzTab-version\t2.1.0-M\nMTD\tmzTab-ID\tNEW\nCOM\tHDR\n\nSMH\tSML_ID\nSML\t1\n\nCOM\tTRL\n"
+    );
+
+    let base_with_table =
+        b"MTD\tmzTab-version\t2.1.0-M\nMTD\tmzTab-ID\tOLD\nCOM\tBASE\n\nSMH\tSML_ID\nSML\t1\n";
+    let add_comments = DocumentInput {
+        metadata: &[("mzTab-ID", "NEW")],
+        comments: &["HDR", ""],
+        trailing_comments: &["TRL"],
+        ..DocumentInput::default()
+    };
+    let out_with_table =
+        write_document(&add_comments, Format::Tsv, Some(base_with_table)).expect("tsv");
+    assert_eq!(
+        out_with_table,
+        "MTD\tmzTab-version\t2.1.0-M\nMTD\tmzTab-ID\tNEW\nCOM\tBASE\nCOM\tHDR\nCOM\n\nSMH\tSML_ID\nSML\t1\n\nCOM\tTRL\n"
+    );
+
+    // Base without a trailing newline still gets a blank separator before trailing comments.
+    let no_nl = DocumentInput {
+        trailing_comments: &["TRL"],
+        ..DocumentInput::default()
+    };
+    let out_no_nl =
+        write_document(&no_nl, Format::Tsv, Some(b"MTD\tmzTab-version\t2.1.0-M")).expect("tsv");
+    assert_eq!(out_no_nl, "MTD\tmzTab-version\t2.1.0-M\n\nCOM\tTRL\n");
+
+    // Empty base with only trailing comments writes no leading blank line.
+    let out_empty = write_document(&no_nl, Format::Tsv, Some(b"")).expect("tsv");
+    assert_eq!(out_empty, "COM\tTRL\n");
+
+    // Sink failure while writing trailing newline / blank / comments reports Error::Write.
+    for cap in [24, 25, 26] {
+        let mut limited = Limited::new(cap);
+        assert!(matches!(
+            mztab_m_api::write_document_to(
+                &no_nl,
+                Format::Tsv,
+                Some(b"MTD\tmzTab-version\t2.1.0-M"),
+                &mut limited,
+            ),
+            Err(mztab_m_api::Error::Write(_))
+        ));
+    }
+}

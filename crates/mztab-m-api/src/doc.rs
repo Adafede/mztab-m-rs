@@ -5,10 +5,11 @@ use alloc::vec::Vec;
 use core::fmt::{self, Write as _};
 
 use mztab_m::{
-    AbundanceColumn, AmbiguityCode, AssayId, Cell, Column, Decimal, Header, IdConfidenceMeasureId,
-    IntoOwned as _, MsRunId, MzTab, NULL, OptColumn, OptName, OptTarget, Param, Raw, SmeColumn,
-    SmeId, SmeRow, SmfColumn, SmfId, SmfRow, SmlColumn, SmlId, SmlRow, SpectraRef, StudyVariableId,
-    Table, Text, TsvWriter, json,
+    AbundanceColumn, AmbiguityCode, AssayId, Cell, Column, Decimal, ExtraLine, Header,
+    IdConfidenceMeasureId, IntoOwned as _, LineContent, LineEnding, MsRunId, MzTab, NULL,
+    OptColumn, OptName, OptTarget, Param, Raw, SmeColumn, SmeId, SmeRow, SmfColumn, SmfId, SmfRow,
+    SmlColumn, SmlId, SmlRow, SourceLine, SpectraRef, StudyVariableId, Table, Text, TsvWriter,
+    json,
 };
 
 use super::ops::read_borrowed;
@@ -784,8 +785,40 @@ fn build_mztab<'a>(
     if let Some(sme) = &input.sme {
         mztab.sme = Some(build_table(sme, parse_sme_col, fill_sme_row)?.into_owned());
     }
-    for c in input.comments.iter().chain(input.trailing_comments.iter()) {
-        mztab.layout.push_comment((*c).to_string());
+    if !input.comments.is_empty() {
+        let mut insert_at = mztab
+            .layout
+            .lines
+            .iter()
+            .rposition(|line| {
+                matches!(
+                    line.content,
+                    LineContent::Metadata(_) | LineContent::UnknownMetadata
+                )
+            })
+            .map_or(0, |i| i + 1);
+        while matches!(
+            mztab.layout.lines.get(insert_at).map(|l| &l.content),
+            Some(LineContent::Extra(ExtraLine::Comment(_)))
+        ) {
+            insert_at += 1;
+        }
+        let header_comments = input.comments.iter().map(|&body| {
+            let text = if body.is_empty() {
+                String::from("COM")
+            } else {
+                alloc::format!("COM\t{body}")
+            };
+            SourceLine {
+                content: LineContent::Extra(ExtraLine::Comment(Raw::owned(text))),
+                ending: LineEnding::Lf,
+                verbatim: None,
+            }
+        });
+        mztab
+            .layout
+            .lines
+            .splice(insert_at..insert_at, header_comments);
     }
     Ok(mztab)
 }
@@ -807,13 +840,32 @@ pub fn write_document_to(
         return stream_tsv(input, out);
     }
     let mztab = build_mztab(input, base)?;
-    let text = match format {
-        Format::Tsv => mztab_m::to_string(&mztab),
-        Format::Json => json::to_string(&mztab),
+    match format {
+        Format::Tsv => {
+            let text = mztab_m::to_string(&mztab).map_err(Error::Write)?;
+            out.write_str(&text)
+                .map_err(|_| Error::Write(mztab_m::WriteError::Fmt))?;
+            if !input.trailing_comments.is_empty() {
+                if !text.is_empty() && !text.ends_with('\n') {
+                    out.write_str("\n")
+                        .map_err(|_| Error::Write(mztab_m::WriteError::Fmt))?;
+                }
+                let mut w = TsvWriter::new(out);
+                if !text.is_empty() {
+                    w.write_blank().map_err(Error::Write)?;
+                }
+                for c in input.trailing_comments {
+                    w.write_comment(c).map_err(Error::Write)?;
+                }
+            }
+            Ok(())
+        }
+        Format::Json => {
+            let text = json::to_string(&mztab).map_err(Error::Write)?;
+            out.write_str(&text)
+                .map_err(|_| Error::Write(mztab_m::WriteError::Fmt))
+        }
     }
-    .map_err(Error::Write)?;
-    out.write_str(&text)
-        .map_err(|_| Error::Write(mztab_m::WriteError::Fmt))
 }
 
 /// Writes a structured [`DocumentInput`] to a new `String`.
