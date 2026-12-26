@@ -6,14 +6,16 @@ reason and the condition under which it can go. The reasons are copied from
 the `reason = "..."` in the code; keep the two in sync.
 
 The workspace `deny.toml` has no duplicate-dependency skips or advisory ignores,
-and there are no mutation exclusions (`.cargo/mutants.toml`) or `refquiem: allow`
-markers. `bindings/r/src/rust/deny.toml` mirrors `deny.toml` with two documented
-`extendr-api 0.9.0` transitive exceptions listed below.
+and there are no `refquiem: allow` markers. `.cargo/mutants.toml` carries two
+`exclude_re` rules for performance-only JSON decode hints, and
+`bindings/r/src/rust/deny.toml` mirrors `deny.toml` with two documented
+`extendr-api 0.9.0` transitive exceptions; all are listed below.
 
 ## Active exceptions
 
 | Location | Lint | Reason | Removal condition |
 |---|---|---|---|
+| `.cargo/mutants.toml` (`exclude_re`) | `cargo-mutants` (`needs_(key\|str)`) | `` `needs_key` and `needs_str` say which JSON strings are worth decoding; asking for more only costs time `` | Never (behavioral equivalence; performance-only hint) |
 | `bindings/r/src/rust/deny.toml` | `RUSTSEC-2024-0436` (`paste 1.0.15`), `duplicate` `syn@2.0.119` | Pulled transitively by `extendr-api 0.9.0` and `extendr-macros 0.9.0` vs `readonly 0.2.14` | When `extendr-api` drops `paste` and aligns on `syn 3` |
 | `crates/mztab-m/src/id.rs` `IndexMap::get_or_insert_default` | `clippy::indexing_slicing` | `` `at` was just returned by `binary_search_by`, so it is in bounds `` | A non-indexing way to return the slot without a second lookup |
 | `crates/mztab-m/src/read/event.rs` `Event` | `clippy::large_enum_variant` | Events are consumed one at a time; boxing rows would cost an allocation per row | If a benchmark shows boxing is free |
