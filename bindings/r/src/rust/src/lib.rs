@@ -362,13 +362,7 @@ fn stream_r_table<W: fmt::Write>(
         } else if let Some(strs) = val.as_str_vector() {
             let vals = strs
                 .into_iter()
-                .map(|s| {
-                    if s == <&str>::na() {
-                        None
-                    } else {
-                        Some(s.to_owned())
-                    }
-                })
+                .map(|s| if s.is_na() { None } else { Some(s.to_owned()) })
                 .collect();
             cols_buf.push(ColBuf::Chars(vals));
         } else {
@@ -437,13 +431,7 @@ fn extract_table_as_text(obj: Nullable<List>) -> Result<Option<OwnedTable>> {
                 .collect()
         } else if let Some(strs) = val.as_str_vector() {
             strs.into_iter()
-                .map(|s| {
-                    if s == <&str>::na() {
-                        None
-                    } else {
-                        Some(s.to_owned())
-                    }
-                })
+                .map(|s| if s.is_na() { None } else { Some(s.to_owned()) })
                 .collect()
         } else {
             return Err(Error::Other(format!(

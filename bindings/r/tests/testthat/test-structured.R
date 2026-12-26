@@ -142,3 +142,17 @@ test_that("write_mztab serializes factor and Date columns as text rather than ra
   expect_true(grepl("SML\t1\tGlucose\t2026-01-01\n", tsv, fixed = TRUE))
   expect_true(grepl("SML\t2\tCaffeine\tnull\n", tsv, fixed = TRUE))
 })
+
+test_that("write_mztab preserves literal string NA distinct from NA_character_", {
+  meta <- data.frame(key = c("mzTab-version", "mzTab-ID"), value = c("2.1.0-M", "NA-STR"), stringsAsFactors = FALSE)
+  sml <- data.frame(
+    SML_ID = 1:2,
+    chemical_name = c("NA", NA_character_),
+    stringsAsFactors = FALSE
+  )
+  tsv <- write_mztab(meta, sml = sml)
+  expect_true(grepl("SML\t1\tNA\n", tsv, fixed = TRUE))
+  expect_true(grepl("SML\t2\tnull\n", tsv, fixed = TRUE))
+  js <- write_mztab(meta, sml = sml, format = "json")
+  expect_identical(read_mztab(js, format = "json")$sml$chemical_name, c("NA", NA_character_))
+})
