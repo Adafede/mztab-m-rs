@@ -558,22 +558,28 @@ fn mztabm_write_file(
         let t_refs: Vec<&str> = t_owned.iter().map(String::as_str).collect();
         if fmt == Format::Tsv && base.is_null() {
             let file = std::fs::File::create(path).map_err(api_err)?;
-            let sink = IoFmtWriter {
+            let mut sink = IoFmtWriter {
                 inner: BufWriter::with_capacity(256 * 1024, file),
                 io_err: None,
             };
-            let mut writer = DocumentStreamWriter::new(sink);
-            writer
-                .write_metadata(&meta_refs, &c_refs)
-                .map_err(api_err)?;
-            stream_r_table(&mut writer, sml, 0)?;
-            stream_r_table(&mut writer, smf, 1)?;
-            stream_r_table(&mut writer, sme, 2)?;
-            let mut finished = writer.finish(&t_refs).map_err(api_err)?;
-            if let Some(io_e) = finished.io_err.take() {
-                return Err(api_err(io_e));
+            let stream_res: Result<()> = (|| {
+                let mut writer = DocumentStreamWriter::new(&mut sink);
+                writer
+                    .write_metadata(&meta_refs, &c_refs)
+                    .map_err(api_err)?;
+                stream_r_table(&mut writer, sml, 0)?;
+                stream_r_table(&mut writer, smf, 1)?;
+                stream_r_table(&mut writer, sme, 2)?;
+                writer.finish(&t_refs).map_err(api_err)?;
+                Ok(())
+            })();
+            if let Err(e) = stream_res {
+                if let Some(io_e) = sink.io_err.take() {
+                    return Err(api_err(io_e));
+                }
+                return Err(e);
             }
-            finished.inner.flush().map_err(api_err)?;
+            sink.inner.flush().map_err(api_err)?;
             return Ok(true);
         }
         let summary_tbl = extract_table_as_text(sml)?;

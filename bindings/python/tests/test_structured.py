@@ -186,6 +186,16 @@ class StructuredApiTests(unittest.TestCase):
         self.assertEqual(parsed["sml"]["chemical_name"], [None])
         self.assertEqual(parsed["sml"]["reliability"], [None])
 
+    def test_write_file_surfaces_mid_stream_io_error(self) -> None:
+        dev_full = Path("/dev/full")
+        if not dev_full.exists():
+            self.skipTest("/dev/full not available")
+        meta = [("mzTab-version", "2.1.0-M"), ("mzTab-ID", "IO-ERR")]
+        # Exceed the 256 KiB BufWriter threshold so flush fails mid-stream.
+        sml = {"SML_ID": list(range(1, 50_000))}
+        with self.assertRaises(OSError):
+            mztab_m.write_file(str(dev_full), meta, sml=sml, format="tsv")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -625,33 +625,39 @@ fn write_file(
     let trailing_vec = trailing_comments.unwrap_or_default();
     if fmt == Format::Tsv && base.is_none() {
         let file = std::fs::File::create(path).map_err(|e| PyOSError::new_err(e.to_string()))?;
-        let sink = IoFmtWriter {
+        let mut sink = IoFmtWriter {
             inner: BufWriter::with_capacity(256 * 1024, file),
             io_err: None,
         };
-        let mut writer = DocumentStreamWriter::new(sink);
-        {
-            let meta_refs: Vec<(&str, &str)> = metadata
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.as_str()))
-                .collect();
-            let comment_refs: Vec<&str> = comments_vec.iter().map(String::as_str).collect();
-            writer
-                .write_metadata(&meta_refs, &comment_refs)
-                .map_err(|e| error(&e))?;
-        }
-        for (tbl_opt, kind) in [(sml, 0_u8), (smf, 1_u8), (sme, 2_u8)] {
-            if let Some(owned) = extract_stream_table(tbl_opt)? {
-                py.detach(|| stream_one_table(&mut writer, &owned, kind))
+        let stream_res: PyResult<()> = (|| {
+            let mut writer = DocumentStreamWriter::new(&mut sink);
+            {
+                let meta_refs: Vec<(&str, &str)> = metadata
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                let comment_refs: Vec<&str> = comments_vec.iter().map(String::as_str).collect();
+                writer
+                    .write_metadata(&meta_refs, &comment_refs)
                     .map_err(|e| error(&e))?;
             }
+            for (tbl_opt, kind) in [(sml, 0_u8), (smf, 1_u8), (sme, 2_u8)] {
+                if let Some(owned) = extract_stream_table(tbl_opt)? {
+                    py.detach(|| stream_one_table(&mut writer, &owned, kind))
+                        .map_err(|e| error(&e))?;
+                }
+            }
+            let trailing_refs: Vec<&str> = trailing_vec.iter().map(String::as_str).collect();
+            writer.finish(&trailing_refs).map_err(|e| error(&e))?;
+            Ok(())
+        })();
+        if let Err(e) = stream_res {
+            if let Some(io_e) = sink.io_err.take() {
+                return Err(PyOSError::new_err(io_e.to_string()));
+            }
+            return Err(e);
         }
-        let trailing_refs: Vec<&str> = trailing_vec.iter().map(String::as_str).collect();
-        let mut finished = writer.finish(&trailing_refs).map_err(|e| error(&e))?;
-        if let Some(io_e) = finished.io_err.take() {
-            return Err(PyOSError::new_err(io_e.to_string()));
-        }
-        return finished
+        return sink
             .inner
             .flush()
             .map_err(|e| PyOSError::new_err(e.to_string()));

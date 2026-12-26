@@ -114,3 +114,19 @@ test_that("validate = FALSE returns the data of validate = TRUE", {
   expect_identical(unchecked$sml, checked$sml)
   expect_identical(unchecked$metadata, checked$metadata)
 })
+
+test_that("write_mztab_file surfaces mid-stream I/O errors", {
+  skip_if_not(file.exists("/dev/full"))
+  meta <- data.frame(key = c("mzTab-version", "mzTab-ID"), value = c("2.1.0-M", "IO"), stringsAsFactors = FALSE)
+  sml <- data.frame(SML_ID = seq_len(50000L))
+  err <- tryCatch(
+    {
+      write_mztab_file("/dev/full", meta, sml = sml, format = "tsv")
+      NULL
+    },
+    error = conditionMessage
+  )
+  expect_false(is.null(err))
+  expect_false(grepl("the output failed", err, fixed = TRUE))
+})
+
