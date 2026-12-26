@@ -275,6 +275,21 @@ class StructuredApiTests(unittest.TestCase):
                 format="tsv",
             )
 
+    def test_write_and_write_file_accept_non_dict_mappings(self) -> None:
+        from collections import UserDict
+        from types import MappingProxyType
+
+        meta = [("mzTab-version", "2.1.0-M"), ("mzTab-ID", "MAP")]
+        proxy = MappingProxyType({"SML_ID": [1], "chemical_name": ["Glucose"]})
+        udict = UserDict({"SML_ID": [2], "chemical_name": ["Caffeine"]})
+        self.assertIn("SML\t1\tGlucose\n", mztab_m.write(meta, sml=proxy, format="tsv"))
+        js = mztab_m.write(meta, sml=udict, format="json")
+        self.assertEqual(mztab_m.parse(js, format="json")["sml"]["chemical_name"], ["Caffeine"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "out.mztab"
+            mztab_m.write_file(str(path), meta, sml=proxy, format="tsv")
+            self.assertIn("SML\t1\tGlucose\n", path.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

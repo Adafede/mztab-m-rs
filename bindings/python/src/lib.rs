@@ -393,13 +393,14 @@ fn extract_mixed_text_column(list: &Bound<'_, PyList>) -> PyResult<OwnedColumn> 
 
 type OwnedStreamTable = Vec<(String, OwnedColumn)>;
 
-fn extract_stream_table(obj: Option<&Bound<'_, PyDict>>) -> PyResult<Option<OwnedStreamTable>> {
-    let Some(dict) = obj else {
+fn extract_stream_table(obj: Option<&Bound<'_, PyMapping>>) -> PyResult<Option<OwnedStreamTable>> {
+    let Some(map) = obj else {
         return Ok(None);
     };
-    let mut cols = Vec::with_capacity(dict.len());
-    for (k, v) in dict.iter() {
-        let name: String = k.extract()?;
+    let items = map.items()?;
+    let mut cols = Vec::with_capacity(items.len());
+    for pair in items.iter() {
+        let (name, v): (String, Bound<'_, PyAny>) = pair.extract()?;
         let col = extract_stream_column(&v)?;
         cols.push((name, col));
     }
@@ -439,17 +440,15 @@ fn stream_one_table<W: fmt::Write>(
 
 type OwnedTable = Vec<(String, Vec<Option<String>>)>;
 
-fn extract_table(obj: Option<&Bound<'_, PyDict>>) -> PyResult<Option<OwnedTable>> {
-    let Some(dict) = obj else {
+fn extract_table(obj: Option<&Bound<'_, PyMapping>>) -> PyResult<Option<OwnedTable>> {
+    let Some(stream) = extract_stream_table(obj)? else {
         return Ok(None);
     };
-    let mut cols = Vec::with_capacity(dict.len());
-    for (k, v) in dict.iter() {
-        let name: String = k.extract()?;
-        let values = extract_stream_column(&v)?.into_text_vec()?;
-        cols.push((name, values));
-    }
-    Ok(Some(cols))
+    stream
+        .into_iter()
+        .map(|(name, col)| Ok((name, col.into_text_vec()?)))
+        .collect::<PyResult<OwnedTable>>()
+        .map(Some)
 }
 
 fn as_table_input(owned: Option<&OwnedTable>) -> Option<TableInput<'_>> {
@@ -593,9 +592,9 @@ fn read_file<'py>(
 fn write(
     py: Python<'_>,
     metadata: &Bound<'_, PyAny>,
-    sml: Option<&Bound<'_, PyDict>>,
-    smf: Option<&Bound<'_, PyDict>>,
-    sme: Option<&Bound<'_, PyDict>>,
+    sml: Option<&Bound<'_, PyMapping>>,
+    smf: Option<&Bound<'_, PyMapping>>,
+    sme: Option<&Bound<'_, PyMapping>>,
     comments: Option<Vec<String>>,
     trailing_comments: Option<Vec<String>>,
     format: &str,
@@ -661,9 +660,9 @@ fn write_file(
     py: Python<'_>,
     path: &str,
     metadata: &Bound<'_, PyAny>,
-    sml: Option<&Bound<'_, PyDict>>,
-    smf: Option<&Bound<'_, PyDict>>,
-    sme: Option<&Bound<'_, PyDict>>,
+    sml: Option<&Bound<'_, PyMapping>>,
+    smf: Option<&Bound<'_, PyMapping>>,
+    sme: Option<&Bound<'_, PyMapping>>,
     comments: Option<Vec<String>>,
     trailing_comments: Option<Vec<String>>,
     format: &str,
