@@ -196,6 +196,85 @@ class StructuredApiTests(unittest.TestCase):
         with self.assertRaises(OSError):
             mztab_m.write_file(str(dev_full), meta, sml=sml, format="tsv")
 
+    def test_mixed_large_ints_and_decimal_and_real_scalars(self) -> None:
+        from decimal import Decimal
+        import numbers
+
+        meta = [("mzTab-version", "2.1.0-M"), ("mzTab-ID", "NUM")]
+        big = 2**53 + 1
+        huge = 10**40
+        sml = {
+            "SML_ID": [1, 2, 3, 4],
+            "opt_global_mix": [1.5, big, -big, huge],
+        }
+        tsv = mztab_m.write(meta, sml=sml, format="tsv")
+        self.assertIn(f"SML\t2\t{big}\n", tsv)
+        self.assertIn(f"SML\t3\t-{big}\n", tsv)
+        self.assertIn(f"SML\t4\t{huge}\n", tsv)
+
+        dec_sml = {
+            "SML_ID": [1, 2, 3, 4, 5],
+            "abundance_assay[1]": [
+                Decimal("1e-7"),
+                Decimal("1E+20"),
+                Decimal("-1.25E-4"),
+                Decimal("NaN"),
+                Decimal("sNaN"),
+            ],
+        }
+        dec_tsv = mztab_m.write(meta, sml=dec_sml, format="tsv")
+        self.assertIn("SML\t1\t0.0000001\n", dec_tsv)
+        self.assertIn("SML\t2\t100000000000000000000\n", dec_tsv)
+        self.assertIn("SML\t3\t-0.000125\n", dec_tsv)
+        self.assertIn("SML\t4\tNaN\n", dec_tsv)
+        self.assertIn("SML\t5\tNaN\n", dec_tsv)
+        self.assertEqual(mztab_m.validate(dec_tsv, layer="syntax"), [])
+
+        for inf in (Decimal("Infinity"), Decimal("-Infinity")):
+            for fmt in ("tsv", "json"):
+                with self.assertRaises(ValueError):
+                    mztab_m.write(
+                        meta,
+                        sml={"SML_ID": [1], "abundance_assay[1]": [inf]},
+                        format=fmt,
+                    )
+
+        class FloatLike(numbers.Real):
+            def __init__(self, v: float) -> None:
+                self._v = v
+
+            def __float__(self) -> float:
+                return self._v
+
+            def __str__(self) -> str:
+                return repr(self._v)
+
+            __abs__ = __add__ = __ceil__ = __eq__ = __floor__ = __floordiv__ = (
+                __le__
+            ) = __lt__ = __mod__ = __mul__ = __neg__ = __pos__ = __pow__ = (
+                __radd__
+            ) = __rfloordiv__ = __rmod__ = __rmul__ = __round__ = __rpow__ = (
+                __rtruediv__
+            ) = __truediv__ = __trunc__ = lambda self, *a: NotImplemented
+
+        real_tsv = mztab_m.write(
+            meta,
+            sml={
+                "SML_ID": [1, 2],
+                "abundance_assay[1]": [FloatLike(1e-7), FloatLike(float("nan"))],
+            },
+            format="tsv",
+        )
+        self.assertIn("SML\t1\t0.0000001\n", real_tsv)
+        self.assertIn("SML\t2\tNaN\n", real_tsv)
+        self.assertEqual(mztab_m.validate(real_tsv, layer="syntax"), [])
+        with self.assertRaises(ValueError):
+            mztab_m.write(
+                meta,
+                sml={"SML_ID": [1], "abundance_assay[1]": [FloatLike(float("inf"))]},
+                format="tsv",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

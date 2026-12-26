@@ -300,6 +300,15 @@ fn extract_stream_column(val: &Bound<'_, PyAny>) -> PyResult<OwnedColumn> {
         for item in list.iter() {
             if item.is_none() {
                 out.push(None);
+            } else if item.is_instance_of::<pyo3::types::PyInt>() {
+                if item
+                    .extract::<i64>()
+                    .is_ok_and(|v| v.unsigned_abs() <= (1_u64 << 53))
+                {
+                    out.push(Some(item.extract::<f64>()?));
+                } else {
+                    return extract_mixed_text_column(&list);
+                }
             } else {
                 out.push(Some(item.extract::<f64>()?));
             }
@@ -322,9 +331,37 @@ fn extract_stream_column(val: &Bound<'_, PyAny>) -> PyResult<OwnedColumn> {
     extract_mixed_text_column(&list)
 }
 
+fn format_other_scalar(
+    item: &Bound<'_, PyAny>,
+    decimal_cls: &Bound<'_, PyAny>,
+    real_cls: &Bound<'_, PyAny>,
+    rational_cls: &Bound<'_, PyAny>,
+    buf: &mut String,
+) -> PyResult<String> {
+    if item.is_instance(decimal_cls)? {
+        if item.call_method0("is_nan")?.is_truthy()? {
+            return Ok(String::from("NaN"));
+        }
+        if item.call_method0("is_infinite")?.is_truthy()? {
+            return Err(PyValueError::new_err(
+                "an infinite number cannot be written in mzTab-M",
+            ));
+        }
+        return item.call_method1("__format__", ("f",))?.extract::<String>();
+    }
+    if item.is_instance(real_cls)? && !item.is_instance(rational_cls)? {
+        buf.clear();
+        fmt_f64_decimal(item.extract::<f64>()?, buf).map_err(|e| error(&e))?;
+        return Ok(buf.clone());
+    }
+    item.str()?.extract::<String>()
+}
+
 fn extract_mixed_text_column(list: &Bound<'_, PyList>) -> PyResult<OwnedColumn> {
+    let py = list.py();
     let mut out = Vec::with_capacity(list.len());
     let mut buf = String::new();
+    let mut numeric_types: Option<(Bound<'_, PyAny>, Bound<'_, PyAny>, Bound<'_, PyAny>)> = None;
     for item in list.iter() {
         if item.is_none() {
             out.push(None);
@@ -334,8 +371,21 @@ fn extract_mixed_text_column(list: &Bound<'_, PyList>) -> PyResult<OwnedColumn> 
             buf.clear();
             fmt_f64_decimal(item.extract()?, &mut buf).map_err(|e| error(&e))?;
             out.push(Some(buf.clone()));
-        } else {
+        } else if item.is_instance_of::<pyo3::types::PyInt>() {
             out.push(Some(item.str()?.extract::<String>()?));
+        } else {
+            let (dec_cls, real_cls, rat_cls) = if let Some(cached) = numeric_types.as_ref() {
+                cached
+            } else {
+                let dec = py.import("decimal")?.getattr("Decimal")?;
+                let numbers = py.import("numbers")?;
+                let real = numbers.getattr("Real")?;
+                let rational = numbers.getattr("Rational")?;
+                numeric_types.insert((dec, real, rational))
+            };
+            out.push(Some(format_other_scalar(
+                &item, dec_cls, real_cls, rat_cls, &mut buf,
+            )?));
         }
     }
     Ok(OwnedColumn::Text(out))
